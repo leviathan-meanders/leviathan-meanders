@@ -1,0 +1,54 @@
+# Throw-away build caches, kept under 2 GB and pruned weekly.
+.cache/
+
+# Node and Angular build output.
+node_modules/
+.angular/
+dist/
+coverage/
+.stryker-tmp/
+
+# Go and C++ build output.
+*.exe
+*.dll
+*.lib
+*.exp
+*.pdb
+*.obj
+*.o
+*.a
+*.so
+*.dylib
+build/
+cmake-build-*/
+out/
+coverage.out
+
+# Portable runtimes and permanent data stay outside Git.
+runtime/
+leviathan-meanders-vault/
+*.onnx
+*.gguf
+*.db
+*.sqlite
+*.sqlite3
+pgdata/
+jetstream/
+
+# Secrets and local settings.
+.env
+.env.*
+*.key
+*.pem
+portable.toml
+
+# Banned shell: PowerShell files must never enter this repo.
+*.ps1
+*.psm1
+*.psd1
+
+# Editor and OS noise.
+.vscode/
+.idea/
+Thumbs.db
+Desktop.ini

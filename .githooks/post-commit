@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# Push main and tags to GitHub after every commit.
+# Skip once with: LM_SKIP_AUTOSYNC=1 git commit ...
+set -u
+
+if [ "${LM_SKIP_AUTOSYNC:-0}" = "1" ]; then
+  exit 0
+fi
+
+# Never push in the middle of a rebase, merge, or cherry-pick.
+git_dir="$(git rev-parse --git-dir 2>/dev/null)" || exit 0
+for marker in rebase-merge rebase-apply MERGE_HEAD CHERRY_PICK_HEAD; do
+  if [ -e "$git_dir/$marker" ]; then
+    echo "[auto-sync] Skipped: git is busy ($marker)."
+    exit 0
+  fi
+done
+
+branch="$(git symbolic-ref --quiet --short HEAD 2>/dev/null)" || exit 0
+if [ -z "$branch" ]; then
+  exit 0
+fi
+
+if ! git remote get-url origin >/dev/null 2>&1; then
+  echo "[auto-sync] Skipped: no origin remote."
+  exit 0
+fi
+
+echo "[auto-sync] Pushing $branch and tags to origin..."
+if git push --follow-tags -u origin "$branch"; then
+  echo "[auto-sync] Done."
+else
+  echo "[auto-sync] Push failed. Your commit is safe." >&2
+  echo "[auto-sync] Run: git pull --rebase" >&2
+  echo "[auto-sync] Then run: git push -u origin $branch" >&2
+fi

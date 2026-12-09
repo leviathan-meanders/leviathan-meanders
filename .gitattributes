@@ -1,0 +1,26 @@
+# Every text file uses LF line endings so Bash scripts work on Windows.
+* text=auto eol=lf
+
+*.sh text eol=lf
+.githooks/* text eol=lf
+*.md text eol=lf
+*.go text eol=lf
+*.ts text eol=lf
+*.html text eol=lf
+*.scss text eol=lf
+*.json text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+
+# Binary files must never have their line endings changed.
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.woff2 binary
+*.onnx binary
+*.gguf binary
+*.dll binary
+*.exe binary
+*.zip binary
