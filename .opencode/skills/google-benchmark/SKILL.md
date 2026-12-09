@@ -14,6 +14,9 @@ A benchmark is a scale. Without it, "faster" is only a feeling.
 - Every database query that runs on a page load.
 - Every function that a profile shows above 5% of total time.
 
+Every hot-path benchmark runs the C++23 engine. There is no Go
+fallback to benchmark.
+
 Cold setup code does not need one. Say why in the pull request.
 
 ## 2. C++23 and CUDA rules

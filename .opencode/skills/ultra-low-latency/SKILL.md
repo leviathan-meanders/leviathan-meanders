@@ -8,6 +8,9 @@ description: Apply when writing or reviewing hot loops, concurrency, SIMD, or CU
 Latency is the time from click to answer. We protect it with simple
 rules and measure it with benchmarks.
 
+Every hot path is C++23. Go must not provide a slower fallback path. If
+the engine is missing, the job fails; it does not run a Go version.
+
 ## 1. Memory and CPU cache
 
 - Keep hot data in one contiguous block, not a tree of pointers.

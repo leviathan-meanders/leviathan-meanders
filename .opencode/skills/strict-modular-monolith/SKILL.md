@@ -1,24 +1,26 @@
 ---
 name: strict-modular-monolith
-description: Apply when adding, moving, or reviewing code across modules. Enforces the seven bounded modules, one database schema per module, ports-only calls, and no cross-schema joins.
+description: Apply when adding, moving, or reviewing code across modules. Enforces the nine bounded modules, one database schema per module, ports-only calls, C++ hot-path ownership, and no cross-schema joins.
 ---
 
 # Skill: Strict modular monolith
 
-One binary, seven modules, hard walls between them. This is a modular
+One host, nine modules, hard walls between them. This is a modular
 monolith, not a set of services and not a ball of mud.
 
-## 1. The seven modules
+## 1. The nine modules
 
 | Module | Owns | Database schema |
 |---|---|---|
-| `mod_shell` | app start, Job Object, settings, Gin API, MCP | `shell` |
-| `mod_corpus` | import, clean, chunk, store content | `corpus` |
-| `mod_graph` | links, topics, knowledge graph | `graph` |
-| `mod_discover` | opportunities, gaps, clusters, ranking | `discover` |
-| `mod_gate` | duplicate checks, rule checks, quality gates | `gate` |
-| `mod_learn` | outcomes, XGBoost training, evaluation | `learn` |
-| `mod_telemetry` | read-only connectors, metrics | `telemetry` |
+| `mod_shell` | runtime, settings, security, jobs, MCP, model manager, plugin registry, Aegis, policy | `shell` |
+| `mod_corpus` | WordPress and XenForo content, cleaning, chunking, storage, NLP, embeddings, retrieval, search model | `corpus` |
+| `mod_graph` | link graph, knowledge graph, topics, PageRank | `graph` |
+| `mod_discover` | content and link methods, opportunities, clusters, rankings, evidence | `discover` |
+| `mod_gate` | duplicate checks, cannibalization, 12-family checks, placement safety, exports | `gate` |
+| `mod_ledger` | plans, reservations, blueprints, published inventory, page states, topic groups, outcomes | `ledger` |
+| `mod_learn` | XGBoost, feature store, ranking model, evaluation, autotuner | `learn` |
+| `mod_telemetry` | read-only connectors and metrics | `telemetry` |
+| `mod_bridge` | signed suggestion batches and feedback for the two CMS plugins | `bridge` |
 
 Each module has one owner and one spec in `specs/`.
 
@@ -35,16 +37,19 @@ Each module has one owner and one spec in `specs/`.
   that reach inside another module.
 - Long workflows go through Temporal, not a chain of hidden retries.
 
-Example: seven shops on one street. Each has its own stockroom. One
+Example: nine shops on one street. Each has its own stockroom. One
 shop asks another through the front counter, never by walking into the
 back room.
 
-## 3. The engine boundary
+## 3. The C++ hot-path boundary
 
-- `engine_cpp/` is stateless. It receives a request, returns a result,
-  and keeps nothing between calls.
-- Go owns all state, all scheduling, and all database writes.
-- The C ABI between Go and C++ is small, fixed-width, and versioned.
+- Every hot path is C++23 in `engine_cpp/`. Go must not implement a
+  hot-path algorithm.
+- There is no Go fallback. If the C++ engine is missing or fails, the
+  job fails with a clear error and a Repair action.
+- Go owns HTTP, MCP, settings, jobs, database access, orchestration, and
+  plugin delivery.
+- The C ABI or IPC frame is small, fixed-width, versioned, and checked.
 - CUDA work runs in short slices that respect the 3.8 GB soft cap.
 
 ## 4. The API and UI boundary
@@ -64,8 +69,8 @@ back room.
 ## 6. What blocks
 
 A change blocks when it crosses a schema, adds a dependency cycle,
-puts state in the engine, lets the UI reach past `mod_shell`, or
-changes a contract without a version bump.
+puts state in the engine, moves a hot path into Go, lets the UI reach
+past `mod_shell`, or changes a contract without a version bump.
 
 ## 7. Output
 

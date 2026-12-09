@@ -57,7 +57,7 @@ It is the plain-English audit trail for Baby Step 2.
 | `clean-room-ip-review` | `clean-room-ip-review` | Merged |
 | `code-review` | `code-review` | Merged |
 | `concurrency-idempotency-review` | `concurrency-idempotency-review` | Rewritten for Go |
-| `container-deploy-review` | `portable-runtime-review` | Replaced |
+| `container-deploy-review` | `web-app-runtime-review` | Replaced |
 | `database-rls-review` | `database-review` | Renamed, rewritten for Go |
 | `documentation-review` | `documentation-review` | Kept |
 | `frontend-state-review` | `frontend-state-review` | Rewritten for Angular |
@@ -98,7 +98,7 @@ These pairs did the same job, so they became one skill:
 
 | Old idea | New skill | Why |
 |---|---|---|
-| Container deploy with memory caps | `portable-runtime-review` | We ship portable binaries, not containers |
+| Container deploy with memory caps | `web-app-runtime-review` | We ship an installed web app, not containers |
 | OpenEvolve with a Python host tool | `candidate-evolution` | Python is banned, so we built the loop in Go |
 | OpenSearch for vectors | `caching-consistency-review` | pgvector is the one vector store |
 | Caffeine caches | `caching-consistency-review` | Go memory caches with size and TTL |
