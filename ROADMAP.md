@@ -28,19 +28,21 @@ Goal: a safe, empty shell that pushes itself to GitHub.
 Done when: a commit appears on GitHub with no manual push.
 Status: DONE on 2026-12-09. Commit `9fe1258`.
 
-## [ ] Baby Step 2 - Merge the agent skills
+## [x] Baby Step 2 - Merge the agent skills
 
 Goal: one skill folder with no duplicates and no dead tech.
 
-- [ ] List every skill in `leviathan/.opencode/skills/`.
-- [ ] List every skill in `meanders/.claude/skills/`.
-- [ ] Write a plain-English table: keep, merge, or drop.
-- [ ] Remove every Java, Gradle, container, and PowerShell rule.
-- [ ] Write the merged skills into `.opencode/skills/`.
-- [ ] Check that every skill is plain Markdown with no banned tech.
-- [ ] Commit and confirm the GitHub auto-sync.
+- [x] List every skill in `leviathan/.opencode/skills/` (18).
+- [x] List every skill in `meanders/.claude/skills/` (31).
+- [x] Write a plain-English table: keep, merge, or rewrite.
+- [x] Remove every Java, Gradle, container, and PowerShell lesson.
+- [x] Write the merged skills into `.opencode/skills/` (40 skills).
+- [x] Check that every skill is plain Markdown with no banned tech.
+- [x] Record the merge in `docs/skills-merge.md`.
+- [x] Commit and confirm the GitHub auto-sync.
 
 Done when: one skill folder covers both products with no repeats.
+Status: DONE on 2026-12-09. 40 skills, 9 pairs merged.
 
 ## [ ] Baby Step 3 - Hard-blocking quality gates
 
@@ -107,8 +109,8 @@ Done when: a fresh clone builds, passes, and the old repos are safe.
 
 ## Current status
 
-- Done: Baby Step 1.
-- Next: Baby Step 2.
+- Done: Baby Steps 1 and 2.
+- Next: Baby Step 3.
 - Waiting for: your `NEXT`.
 - Repo: https://github.com/thulaen/leviathan-meanders
 - Branch: `main`

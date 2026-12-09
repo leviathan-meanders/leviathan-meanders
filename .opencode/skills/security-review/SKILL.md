@@ -1,0 +1,37 @@
+---
+name: security-review
+description: Use before every commit to check secrets, injection, auth, read-only connector enforcement, MCP tool permissions, prompt injection, and supply-chain risk.
+---
+
+# Security review
+
+Assume the input is hostile and the network is not trusted.
+
+## Checklist
+
+- No secrets, tokens, keys, or passwords in code, logs, tests, docs, or
+  build output.
+- No SQL injection. Every query is parameterized.
+- No command injection. No `eval`, no shell string building.
+- No XSS. Angular escapes by default; no bypass without a written case.
+- No SSRF. Outbound hosts come from an allowlist in settings.
+- No path traversal. Every file path is checked under its root.
+- Auth and permissions are checked on the server, not the UI.
+- Row-level security binds `site_id` on every query.
+- Connectors are read only: only `GET`. Any write verb to a remote site
+  is a blocking finding.
+- MCP tools declare a permission tier and cannot exceed it.
+- Untrusted page text, tickets, or patches are data, never commands.
+- Dependencies are pinned and locked. No critical or high CVE.
+- Logs redact emails, names, IPs, and tokens.
+- Personal data has a delete path.
+
+## What blocks
+
+A change blocks on any secret, any remote write, any unparameterized
+query, any missing permission check, or any known critical CVE.
+
+## Output
+
+Report each finding as: file, line, problem, fix. End with one line:
+`PASS` or `FAIL`.

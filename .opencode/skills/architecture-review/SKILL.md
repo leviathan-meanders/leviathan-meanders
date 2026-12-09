@@ -1,0 +1,36 @@
+---
+name: architecture-review
+description: Use before every commit to check module walls, one schema per module, dependency direction, event and workflow boundaries, and consistency with accepted ADRs.
+---
+
+# Architecture review
+
+Read the staged diff and the owning spec. Draw the module edges the
+change adds or moves.
+
+## Checklist
+
+- Does the change stay inside one of the seven modules?
+- Does it touch another module only through a port?
+- Any SQL join across module schemas? Any direct read of another
+  module's tables?
+- Any dependency cycle between modules or packages?
+- Any shared mutable global state?
+- Are events sent through NATS JetStream with `event_id`, `site_id`,
+  `occurred_at`, and `version`?
+- Are long workflows in Temporal, with deterministic workflow code and
+  idempotent activities?
+- Is `engine_cpp/` still stateless?
+- Does the Angular app reach past `mod_shell`?
+- Does the change match every accepted ADR in `docs/adr/`?
+- Is a contract change versioned, with a migration note?
+
+## What blocks
+
+A change blocks when it crosses a schema, adds a cycle, leaks state
+across a wall, or contradicts an accepted ADR without a new ADR.
+
+## Output
+
+Report each finding as: file, line, problem, fix. End with one line:
+`PASS` or `FAIL`.
