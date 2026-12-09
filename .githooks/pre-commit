@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
+# Run the commit gate before every commit.
+set -u
+
+ROOT="$(git rev-parse --show-toplevel)" || exit 1
+exec bash "$ROOT/scripts/gate.sh"

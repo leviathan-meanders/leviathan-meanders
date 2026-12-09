@@ -61,17 +61,21 @@ commit is on GitHub.
 
 Goal: a working gate that can check every later step.
 
-- [ ] Write `specs/00-gates.md` with test cases, edge cases, BDD, and
+- [x] Write `specs/00-gates.md` with test cases, edge cases, BDD, and
       clean-room notes.
-- [ ] Build `.githooks/pre-commit` in Bash.
-- [ ] Build `scripts/gate.sh` as the one gate entry point.
+- [x] Build `.githooks/pre-commit` in Bash.
+- [x] Build `scripts/gate.sh` as the one gate entry point.
+- [x] Add 17 fixture tests for the commit gate.
+- [x] Enforce the fast mechanical rules: no `.ps1`, no Java/Python/
+      Gradle, UTF-8/LF, 400 lines, 80 characters, cache under 2 GB, no
+      secrets, Apache header, and spec sections.
+- [x] Add shell and Go function-length checks.
+- [ ] Add C++ and TypeScript function-length checks.
 - [ ] Enforce the 18-skill gate and the signed receipt.
-- [ ] Enforce the mechanical rules: no `.ps1`, no Java/Python/Gradle,
-      UTF-8/LF, 400/60/80, cache under 2 GB, no secrets, Apache header.
 - [ ] Enforce the C++ safety profile: clang-tidy, sanitizers, fuzzing,
       MC/DC, and no Go fallback.
 - [ ] Run the core reviews and one independent adversarial reviewer.
-- [ ] Commit and push.
+- [x] Commit and push.
 
 Done when: a bad file cannot be committed, and a good file is checked
 by the gate.
