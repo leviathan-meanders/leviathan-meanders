@@ -423,6 +423,10 @@ The other skills in `.opencode/skills/` are domain reviews. They run
 when their path is touched. No skill is silently skipped when its area
 changes.
 
+Reviewers run in waves of four concurrent read-only subagents. The 12
+reviewer skills run in three waves: 4, 4, and 4. The tree is frozen
+during the review. Any edit invalidates the receipt.
+
 ### 11.2 The receipt
 
 The gate writes a receipt signed with the local vault key: HMAC-SHA256
@@ -450,8 +454,9 @@ Every commit also passes:
 Before Claude delivers a draft, the plugin runs its check skills in
 subagents: AIO/GEO, information gain, snippet, above-the-fold,
 anti-AI-slop, anti-cannibalization, anti-duplication, internal linking,
-title/body, and requirements. A check reports PASS or FAIL with
-reasons. Claude fixes every FAIL before delivery.
+title/body, and requirements. They run in waves of 4, 3, and 3. A
+check reports PASS or FAIL with reasons. Claude fixes every FAIL
+before delivery.
 
 ### 11.5 Failure and waivers
 
@@ -511,7 +516,15 @@ a written, time-limited waiver, and it must live in `docs/waivers/`.
 - Before work: read this file, the owning spec, and the plugin skills.
 - Split work into small vertical slices.
 - One writer per file at a time.
-- At most two subagents at once: one writer and one reviewer.
+- Reviews run in waves of four concurrent read-only subagents.
+- The 12 reviewer skills run in three waves:
+  - Wave 1: code, architecture, performance, security.
+  - Wave 2: maintainability, clean-room, spec-compliance, resilience.
+  - Wave 3: defect-hunting, race-conditions, regression, adversarial.
+- The 6 builder skills are attested from the locked skill hashes, not
+  subagents.
+- The Claude plugin checks run in waves of 4, 3, and 3.
+- The tree is frozen during review. Any edit invalidates the receipt.
 - The reviewer uses a separate session and did not write the change.
 - A reviewer reports PASS or FAIL with reasons. No silent passes.
 - Agents never edit `.githooks/`, `AGENTS.md`, `CLAUDE.md`,

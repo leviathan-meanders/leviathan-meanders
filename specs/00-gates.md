@@ -91,6 +91,17 @@ touched. No required skill may be skipped.
 The `adversarial-review` runs in a session that did not write the
 change. Its session ID must differ from the author session ID.
 
+Reviewers run in waves of four concurrent read-only subagents. The 12
+reviewer skills run in three waves:
+
+- Wave 1: code, architecture, performance, security.
+- Wave 2: maintainability, clean-room, spec-compliance, resilience.
+- Wave 3: defect-hunting, race-conditions, regression, adversarial.
+
+The tree is frozen during the review. Any edit invalidates the receipt.
+The 6 builder skills are attested from the locked skill hashes, not
+subagents. The Claude plugin checks run in waves of 4, 3, and 3.
+
 ### 3.3 The receipt
 
 The gate writes one receipt per tree. It contains:
@@ -273,6 +284,12 @@ the fix. It never prints a secret or a real domain.
 | TC-47 | Add two new specs in one commit | Blocked |
 | TC-48 | Use an expired waiver | Blocked |
 | TC-49 | Add a requirement with no test case | Blocked |
+| TC-50 | Start five reviewer subagents at once | Blocked; max four |
+| TC-51 | Start four reviewer subagents at once | Allowed |
+| TC-52 | Run all 12 reviewers across three waves | Passes |
+| TC-53 | Edit the tree during a wave | Receipt invalidated, blocked |
+| TC-54 | Run five Claude plugin checks at once | Blocked; max four |
+| TC-55 | Run the Claude checks in waves of 4, 3, 3 | Passes |
 
 ## 5. Edge cases
 
@@ -303,6 +320,9 @@ the fix. It never prints a secret or a real domain.
 | E-23 | Missing `clang-tidy` | Fail closed |
 | E-24 | Missing `gofmt` | Fail closed |
 | E-25 | Engine crash | Fail with a Repair action |
+| E-26 | A reviewer stalls | Watchdog; the wave continues |
+| E-27 | A reviewer fails | Gate fails after the wave |
+| E-28 | Two waves overlap | Blocked; wait for the current wave |
 
 ## 6. BDD scenarios
 
@@ -372,6 +392,18 @@ Given a clean Windows or Linux machine,
 When the installer runs, the app starts, stops, updates, and uninstalls,
 Then every step works, the vault survives, and no child process remains
 after stop.
+
+**BDD-13: Four reviewers at a time.**
+Given 12 reviewer skills must run,
+When the gate starts the review,
+Then four run at once, then the next four, then the last four, and
+never five at once.
+
+**BDD-14: The tree changes during review.**
+Given a review wave is running,
+When the writer edits the tree,
+Then the receipt is invalid and the gate blocks the commit until the
+reviews run again on the new tree.
 
 ## 7. Clean-room implementation notes
 
@@ -452,6 +484,10 @@ after stop.
 | REQ-00-058 | Packages build on Linux | TC-42 | E-16 |
 | REQ-00-059 | Uninstall preserves the vault | TC-43 | E-15, E-16 |
 | REQ-00-060 | Stop leaves no child process | TC-44 | E-15, E-16 |
+| REQ-00-061 | Reviewers run in waves of four | TC-50, TC-51 | E-26 |
+| REQ-00-062 | 12 reviewers across three waves | TC-52 | E-28 |
+| REQ-00-063 | Tree frozen during review | TC-53 | E-26 |
+| REQ-00-064 | Claude checks in waves of 4, 3, 3 | TC-54, TC-55 | E-28 |
 
 ## 9. Open questions
 
