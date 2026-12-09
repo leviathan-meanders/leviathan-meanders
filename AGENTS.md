@@ -22,6 +22,9 @@ owner before doing anything this file does not allow.
 ## 2. The hard laws (never break these)
 
 1. Size: max 400 lines per file, 60 lines per function, 80 chars/line.
+   This applies to code, scripts, and configs only. Markdown docs
+   (`.md`) have no size limit and may be as long and detailed as
+   needed.
 2. Encoding: UTF-8, no byte-order mark, Unix line endings (LF).
 3. Shell: Bash only. PowerShell is banned. No `.ps1` file, no `pwsh`,
    no `powershell`.
@@ -32,8 +35,10 @@ owner before doing anything this file does not allow.
 7. One long-lived branch: `main`. No worktrees.
 8. Every commit auto-pushes to GitHub. See section 12.
 
-Example for law 1: a 1000-line file is like a 1000-page letter with no
-chapters. We split it into short files a person can read in one sitting.
+Example for law 1: a 1000-line code file is like a 1000-page manual
+with no chapters. We split the code into short files a person can read
+in one sitting. A long, well-organised guide is fine, because docs are
+meant to explain things fully.
 
 ## 3. What we are building
 

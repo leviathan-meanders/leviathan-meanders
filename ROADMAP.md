@@ -37,7 +37,7 @@ Goal: one skill folder with no duplicates and no dead tech.
 - [ ] Write a plain-English table: keep, merge, or drop.
 - [ ] Remove every Java, Gradle, container, and PowerShell rule.
 - [ ] Write the merged skills into `.opencode/skills/`.
-- [ ] Check the 400 line, 60 line, and 80 character limits.
+- [ ] Check that every skill is plain Markdown with no banned tech.
 - [ ] Commit and confirm the GitHub auto-sync.
 
 Done when: one skill folder covers both products with no repeats.
@@ -49,9 +49,10 @@ Goal: a robot guard that refuses bad commits.
 - [ ] Add `.githooks/pre-commit` in Bash.
 - [ ] Add `scripts/gate.sh` as the one gate entry point.
 - [ ] Reject any `*.ps1` file and any `pwsh` or `powershell` call.
-- [ ] Reject any file over 400 lines.
+- [ ] Reject any code file over 400 lines.
 - [ ] Reject any function over 60 lines.
-- [ ] Reject any line over 80 characters.
+- [ ] Reject any code line over 80 characters.
+- [ ] Allow Markdown docs to be as long and detailed as needed.
 - [ ] Reject a `.cache/` folder that is 2 GB or larger.
 - [ ] Reject secrets, private names, and large binary files.
 - [ ] Run the linters for Go, C++, and Angular.
@@ -117,7 +118,8 @@ Done when: a fresh clone builds, passes, and the old repos are safe.
 
 1. Plain English, with a short everyday example.
 2. Bash only. No PowerShell, no `.ps1`, no `pwsh`.
-3. Max 400 lines per file, 60 per function, 80 chars per line.
+3. Max 400 lines per file, 60 per function, 80 chars per line,
+   for code, scripts, and configs only. Markdown docs are unlimited.
 4. 16 GB RAM, 8 GB app cap, 6 GB VRAM, 45 GB free disk.
 5. Cache under 2 GB in `./.cache/`, pruned after 7 days.
 6. Apache-2.0. Go + Gin, C++23 + CUDA, XGBoost, NATS,
