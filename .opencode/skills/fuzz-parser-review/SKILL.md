@@ -11,7 +11,8 @@ Every parser will meet a hostile input. Make sure it survives.
 
 - Every parser of outside data has a fuzz target.
 - Go uses native `testing.F` fuzz targets.
-- C++ uses libFuzzer with a seed corpus.
+- Rust uses `cargo fuzz` with a seed corpus, kept under `{CACHE_ROOT}`
+  when it is generated.
 - The seed corpus includes real and broken samples.
 - Input size is capped before parsing.
 - Nesting depth is capped before parsing.

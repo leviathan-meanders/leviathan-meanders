@@ -1,6 +1,6 @@
 ---
 name: candidate-evolution
-description: Use for any coding task where several valid designs exist. Generates candidate solutions in a scratch area, scores them with the full gates, and keeps only the winner. Replaces the old external evolution tool with our own Go and C++ loop.
+description: Use for any coding task where several valid designs exist. Generates candidate solutions in a scratch area, scores them with the full gates, and keeps only the winner. Replaces the old external evolution tool with our own Go and Rust loop.
 ---
 
 # Candidate evolution

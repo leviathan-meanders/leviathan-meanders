@@ -44,7 +44,8 @@ Goal: one rulebook that matches the product we are building.
 - [x] Set the license to Apache-2.0.
 - [x] Remove Java, Python, Gradle, containers, and CoreNLP.
 - [x] Add the C++ hot-path law: MISRA C++:2023, NASA Power of Ten,
-      Google C++ Style, and DO-178C-aligned verification.
+      Google C++ Style, and DO-178C-aligned verification. (Superseded
+      on 2026-12-10 by ADR-0001: Rust on the CPU, C++23 for CUDA only.)
 - [x] Add the no-Go-fallback rule for hot paths.
 - [x] Add the three plugins: Claude, WordPress, XenForo.
 - [x] Add the Claude connectors: Windsor and DataForSEO.
@@ -63,19 +64,61 @@ Goal: a working gate that can check every later step.
 
 - [x] Write `specs/00-gates.md` with test cases, edge cases, BDD, and
       clean-room notes.
-- [x] Build `.githooks/pre-commit` in Bash.
+- [x] Build `.githooks/pre-commit` with a GNU `timeout` guard.
 - [x] Build `scripts/gate.sh` as the one gate entry point.
-- [x] Add 17 fixture tests for the commit gate.
-- [x] Enforce the fast mechanical rules: no `.ps1`, no Java/Python/
-      Gradle, UTF-8/LF, 400 lines, 80 characters, cache under 2 GB, no
-      secrets, Apache header, and spec sections.
-- [x] Add shell and Go function-length checks.
-- [ ] Add C++ and TypeScript function-length checks.
-- [ ] Enforce the 18-skill gate and the signed receipt.
-- [ ] Enforce the C++ safety profile: clang-tidy, sanitizers, fuzzing,
-      MC/DC, and no Go fallback.
-- [ ] Run the core reviews and one independent adversarial reviewer.
-- [x] Commit and push.
+- [x] Build the Go gate: raw index, modes, file types, sizes, cache,
+      secrets, deny-list, spec headings, and one-spec rule.
+- [x] Add Go tests for every gate check.
+- [x] Enforce the 18-skill gate and the signed receipt (slice A2).
+
+### [ ] Baby Step 4a - Record the owner reversal
+
+- [x] ADR-0001: Rust owns CPU hot paths; C++23 owns CUDA only.
+- [x] ADR-0002: Buck2 is the top-level build graph (owner reversal).
+- [x] ADR-0003: one cache root, 4 GB, 7-day prune.
+- [x] ADR-0004: the Claude writer plugin is the writer cockpit.
+- [x] ADR-0005: lefthook replaces `.githooks/`.
+- [x] ADR-0006: GoReleaser packages releases under Buck2.
+- [x] ADR-0007: Dagger stays banned.
+- [x] ADR-0008: README badges may name the public repository.
+- [x] ADR-0009: heavy tests on GitHub; a red `main` freezes work.
+- [x] ADR-0010: WSL is banned; scripts run children with `"$BASH"`.
+- [x] ADR-0011: the Rust engine stack (Tantivy, Candle, Tract safety
+  net, XGBoost served in Rust).
+- [x] Update the rulebooks, `specs/00-gates.md`, the skills, and docs.
+- [x] Set the gate cache cap to 4,000,000,000 bytes.
+- [x] Record the plugin workflow: the app ships the plugin; Windsor
+  and DataForSEO stay Claude connectors; the app has its own Go
+  connectors for Search Console, GA4, and Bing (specs 02, 07, 08, 10).
+- [ ] Run the three review waves, sign, commit, and push.
+
+### [ ] Baby Step 4b - Finish the gate under the new rules
+
+- [ ] One-cache-root check, cache audit, and prune tests.
+- [ ] Buck2, lefthook, and GoReleaser pin checks; local-only checks.
+- [ ] Move `.githooks/` to `lefthook.yml` and `scripts/hooks/`.
+- [ ] Claude plugin pin list; plugin hooks blocked unless pinned.
+- [ ] README-only slug check.
+- [ ] Heavy job on every push to `main`, one issue per failed job,
+      reopen on repeat, and the red-`main` freeze.
+- [ ] Rust, CUDA, and TypeScript function-length checks.
+- [ ] Close issues #1 to #13 with commits and passing tests.
+- [ ] Windows hard stops end native child processes too (a Job
+      Object supervisor).
+- [ ] Measure benchmark noise on GitHub runners before the guard
+      runs on every push.
+- [ ] Pin pnpm and Playwright, and verify browser downloads, before
+      the e2e job runs.
+- [ ] Skills step: add the `build-cache-budget` skill (ADR-0003 item
+      17) and update AGENTS 11.1, spec 00 3.2, REQ-00-024..026, the
+      receipt skill list, and the waves together.
+
+### [ ] Baby Step 4c - Source inventories
+
+- [ ] `docs/merge-inventory.md`: every old spec, ADR, method doc,
+      test, fixture, and contract mapped or superseded.
+- [ ] `docs/plugin-inventory.md`: every writer zip file mapped or
+      rejected.
 
 Done when: a bad file cannot be committed, and a good file is checked
 by the gate.
@@ -109,8 +152,12 @@ Goal: a working product, one vertical slice at a time.
 - [ ] Build the Windows installer and the Linux packages.
 - [ ] Build the Go host, Gin API, and MCP server.
 - [ ] Build the nine modules behind small Go interfaces.
-- [ ] Build the C++23/CUDA hot paths with the full safety profile.
-- [ ] Connect `xgboost.dll` or `.so` with `tree_method="hist"`.
+- [ ] Build the Rust hot paths and the C++23 CUDA kernels with their
+      safety profiles, under the Buck2 graph.
+- [ ] Build the engine stack from ADR-0011: Tantivy with a Rust BM25F,
+      rustworkx-core graphs, Candle inference, the Tract safety net,
+      and a Rust XGBoost evaluator with Rust TreeSHAP.
+- [ ] Train XGBoost offline with `tree_method="hist"` (ADR-0011 E3).
 - [ ] Add NATS JetStream and on-demand Temporal.
 - [ ] Add PostgreSQL 19 with AGE and pgvector.
 - [ ] Build the one Angular 22 console.
@@ -129,7 +176,8 @@ Goal: prove a fresh install works before deleting anything.
 - [ ] Fresh install on Windows and Linux.
 - [ ] Start, stop, update, and uninstall preserve the vault.
 - [ ] Full test suite and 18-skill gate pass.
-- [ ] Cache audit proves under 2 GB and the 7-day prune works.
+- [ ] Cache audit proves one root under 4,000,000,000 bytes and the
+      7-day prune works.
 - [ ] Memory and VRAM stay inside the 8 GB and 3.8 GB caps.
 - [ ] GitHub has every commit and tag.
 - [ ] Only then delete `../_merge_sources/` and the old repos.
@@ -140,8 +188,9 @@ safe to delete.
 ## Current status
 
 - Done: Baby Steps 1, 2, and 3.
-- Next: Baby Step 4, gates first.
-- Waiting for: your `NEXT`.
+- Next: Baby Step 4a (owner reversal), then 4b (gate), then 4c
+  (inventories), then specs 01 to 10.
+- Waiting for: the review waves for 4a.
 - License: Apache-2.0.
 - Platforms: Windows 11 x64 and Ubuntu 24.04/Debian 12 x64.
 - Product shape: local web app with installer, tray, start, stop.
@@ -154,14 +203,17 @@ safe to delete.
 2. Bash only. No PowerShell, no `.ps1`, no `pwsh`.
 3. Code 400/60/80. Markdown docs are unlimited.
 4. Apache-2.0 everywhere.
-5. C++ for every hot path, no Go fallback. MISRA, NASA, Google, and
-   DO-178C-aligned.
-6. No Python, no Java, no Gradle, no containers. PHP only in the two
-   CMS plugins.
+5. Rust for every CPU hot path, C++23 for CUDA only, no fallback.
+   Rust: clippy, deny, audit, fuzz, mutants, Miri. CUDA: MISRA, NASA,
+   Google, and DO-178C-aligned.
+6. No Python, no Java, no Gradle, no Bazel, no Dagger, no containers.
+   PHP only in the two CMS plugins.
 7. One `main` branch, trunk-based, advisory PRs only.
 8. 16 GB RAM, 8 GB app cap, 6 GB VRAM, 45 GB disk.
-9. Cache under 2 GB, 7-day prune, vault outside Git.
-10. Go host + Gin + MCP, C++23/CUDA, XGBoost, NATS, Temporal,
-    PostgreSQL 19 + AGE + pgvector, Angular 22, ECharts.
+9. One cache root, 4 GB, 7-day prune, vault outside Git.
+   A red `main` freezes all other work.
+10. Go host + Gin + MCP, Rust engine, CUDA C++23, Buck2, lefthook,
+    GoReleaser, XGBoost, NATS, Temporal, PostgreSQL 19 + AGE +
+    pgvector, Angular 22, ECharts.
 11. Three plugins: Claude, WordPress, XenForo.
 12. Human publishes. The engine only places human-approved links.

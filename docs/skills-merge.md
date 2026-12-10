@@ -19,7 +19,9 @@ It is the plain-English audit trail for Baby Step 2.
 | Meanders source skills | 31 |
 | True duplicates merged | 9 |
 | Rewritten or replaced for our stack | 16 |
-| Final skills in `.opencode/skills/` | 40 |
+| Skills from the merge | 40 |
+| Process skills added later (`documentation`, `separation-of-concerns`) | 2 |
+| Final skills in `.opencode/skills/` | 42 |
 
 ## Leviathan skills
 
@@ -126,8 +128,8 @@ These pairs did the same job, so they became one skill:
   Spring, Kafka, OpenSearch, or PowerShell.
 - The only time a banned tool is named is in the ban list itself, so an
   agent knows it is forbidden.
-- Every skill uses Go, C++23, CUDA, TypeScript, Angular, SQL, Bash, or
-  the agreed data formats.
+- Every skill uses Go, Rust, CUDA C++23, TypeScript, Angular, SQL, Bash, or
+  the agreed data formats. (Updated on 2026-12-10 for ADR-0001.)
 
 ## Verification
 

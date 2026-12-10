@@ -27,7 +27,10 @@ A race is a bug that hides until the worst moment.
 ## Evidence required
 
 - Go: `go test -race ./...` is clean.
-- C++: TSan is clean on the touched paths.
+- Rust: shared state is `Send`/`Sync` by design, with no `unsafe impl`
+  without a `// SAFETY:` comment; loom or stress tests cover custom
+  synchronization.
+- CUDA: every stream is joined before its memory is freed.
 - CUDA: compute-sanitizer reports no race or sync error.
 
 ## What blocks

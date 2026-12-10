@@ -1,4 +1,5 @@
-# Throw-away build caches, kept under 2 GB and pruned weekly.
+# {CACHE_ROOT} in development: one root for every tool, at most
+# 4,000,000,000 bytes, pruned after 7 days (ADR-0003).
 .cache/
 
 # Node and Angular build output.
@@ -8,7 +9,25 @@ dist/
 coverage/
 .stryker-tmp/
 
-# Go and C++ build output.
+# Go, Rust, CUDA, and Buck2 build output. These folders must point
+# into .cache/; the ignores only stop an accident reaching Git.
+target/
+buck-out/
+
+# Test, fuzz, mutation, and benchmark leftovers. They belong in
+# .cache/ too (ADR-0003 item 9).
+mutants.out/
+mutants.out.old/
+fuzz/artifacts/
+fuzz/corpus/
+fuzz/coverage/
+*.profraw
+*.profdata
+cover.out
+
+*.ptx
+*.cubin
+*.fatbin
 *.exe
 *.dll
 *.lib
@@ -24,6 +43,10 @@ cmake-build-*/
 out/
 coverage.out
 
+# Model and ranking files live in the vault model store, never in Git.
+*.safetensors
+*.ubj
+
 # Portable runtimes and permanent data stay outside Git.
 runtime/
 leviathan-meanders-vault/
@@ -35,8 +58,11 @@ leviathan-meanders-vault/
 pgdata/
 jetstream/
 
-# Secrets and local settings.
+# Secrets and local settings. A zip (such as the writer plugin source)
+# is never committed (ADR-0004).
+*.zip
 .env
+lefthook-local.yml
 .env.*
 *.key
 *.pem

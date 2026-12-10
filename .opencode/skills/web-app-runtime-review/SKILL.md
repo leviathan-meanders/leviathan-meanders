@@ -16,10 +16,11 @@ on Windows and Linux.
   `install.sh`.
 - The installer never needs Docker, Java, Python, or system PostgreSQL.
 - Bundled runtimes are PostgreSQL 19 + AGE + pgvector, NATS, Temporal,
-  and the C++ engine.
+  the Rust engine, and the CUDA kernels.
 - Program files go to the correct platform folder.
 - Data goes to the vault folder outside the program files.
-- The cache goes to the user cache folder, under 2 GB, 7-day prune.
+- The cache goes to the user cache folder, the one root, at most
+  4,000,000,000 bytes, 7-day prune.
 - Start works from the tray on Windows and `lm start` or a systemd user
   unit on Linux.
 - Stop drains jobs, checkpoints, stops the child processes, and

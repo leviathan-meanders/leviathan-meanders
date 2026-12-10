@@ -1,0 +1,92 @@
+// SPDX-License-Identifier: Apache-2.0
+package gate
+
+import (
+	"os"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strings"
+	"testing"
+)
+
+// specIDRef finds a test case, edge case, or requirement ID.
+var specIDRef = regexp.MustCompile(`\b(?:TC|E|REQ)-[0-9]+(?:-[0-9]+)?\b`)
+
+// specIDRow finds the ID that starts a table row in a spec.
+var specIDRow = regexp.MustCompile(
+	`(?m)^\| *((?:TC|E|REQ)-[0-9]+(?:-[0-9]+)?) *\|`)
+
+// specRowCounts counts how many table rows each ID starts.
+func specRowCounts(t *testing.T, path string) map[string]int {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read %s: %v", path, err)
+	}
+	counts := map[string]int{}
+	for _, m := range specIDRow.FindAllSubmatch(b, -1) {
+		counts[string(m[1])]++
+	}
+	return counts
+}
+
+// citedIDs maps each ID cited in the test files to the first file.
+func citedIDs(t *testing.T, globs ...string) map[string]string {
+	t.Helper()
+	cited := map[string]string{}
+	for _, g := range globs {
+		files, err := filepath.Glob(g)
+		if err != nil || len(files) == 0 {
+			t.Fatalf("no test files match %s (%v)", g, err)
+		}
+		for _, f := range files {
+			b, err := os.ReadFile(f)
+			if err != nil {
+				t.Fatalf("read %s: %v", f, err)
+			}
+			for _, id := range specIDRef.FindAll(b, -1) {
+				if _, ok := cited[string(id)]; !ok {
+					cited[string(id)] = f
+				}
+			}
+		}
+	}
+	return cited
+}
+
+// REQ-00-049: every test, edge-case, and requirement ID that a gate
+// test cites is one row in spec 00, so test labels cannot drift.
+func TestCitedSpecIDsExist(t *testing.T) {
+	root := filepath.Join("..", "..")
+	rows := specRowCounts(t, filepath.Join(root, "specs", "00-gates.md"))
+	if len(rows) < 100 {
+		t.Fatalf("spec 00 rows not found: %d", len(rows))
+	}
+	cited := citedIDs(t, "*_test.go",
+		filepath.Join(root, "cmd", "lm-gate", "*_test.go"))
+	var bad []string
+	for id, file := range cited {
+		if rows[id] != 1 {
+			bad = append(bad, file+": "+id)
+		}
+	}
+	sort.Strings(bad)
+	if len(bad) > 0 {
+		t.Errorf("cited IDs that are not exactly one spec 00 row:\n%s",
+			strings.Join(bad, "\n"))
+	}
+}
+
+// The row finder counts duplicates and ignores IDs in prose.
+func TestSpecRowCounts(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "s.md")
+	body := "| TC-01 | a |\n| TC-01 | b |\n| E-02 | c |\nsee TC-03\n"
+	if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got := specRowCounts(t, p)
+	if got["TC-01"] != 2 || got["E-02"] != 1 || got["TC-03"] != 0 {
+		t.Fatalf("bad row counts: %v", got)
+	}
+}

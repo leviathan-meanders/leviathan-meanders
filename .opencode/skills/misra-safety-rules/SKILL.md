@@ -1,58 +1,95 @@
 ---
 name: misra-safety-rules
-description: Apply when writing or reviewing C++23 and CUDA in engine_cpp/. Enforces MISRA C++:2023, NASA Power of Ten, Google C++ Style, DO-178C-aligned verification, and no Go fallback on hot paths.
+description: Apply when writing or reviewing Rust in engine_rust/ or C++23 CUDA in engine_cuda/. Enforces the Rust safety profile (fmt, clippy, deny, audit, fuzz, mutants, Miri, no unsafe without SAFETY, no panic or unwinding across FFI), and for CUDA MISRA C++:2023, NASA Power of Ten, Google C++ Style, and DO-178C-aligned verification. No fallback on any hot path.
 ---
 
-# Skill: C++ safety and verification rules
+# Skill: hot-path safety and verification rules
 
-This is the safety profile for every hot path. C++ is the only
-implementation. There is no Go fallback.
+This is the safety profile for every hot path (ADR-0001). Rust is the
+only implementation for CPU hot paths. C++23 is used only for CUDA.
+Go owns the host. There is no fallback in any direction.
 
-## 1. The four standards
+Example: Rust is a car with the roll cage built in. CUDA C++ is a car
+where we weld the roll cage on ourselves, so it gets the full checklist.
+
+## Part A: Rust (`engine_rust/`)
+
+### A1. Tools that must be clean
+
+- `rust-toolchain.toml` pins the toolchain.
+- `cargo fmt --check`.
+- `cargo clippy` with `-D warnings`. No `#[allow]` to silence a lint.
+- `cargo test`.
+- `cargo deny check`: licences, bans, and sources.
+- `cargo audit`: no known vulnerability.
+- `cargo fuzz`: a target for every parser or external-data reader.
+- `cargo-mutants`: at least 95% on changed code.
+- Miri: on every module with `unsafe` or tricky aliasing.
+
+### A2. Unsafe code
+
+- No `unsafe` without a `// SAFETY:` comment that states the invariant
+  and why it holds.
+- Every `unsafe` block has a named reviewer in the review report.
+- Keep `unsafe` blocks small and inside one module per boundary.
+- Prefer safe abstractions: slices, `Option`, `Result`, iterators.
+
+### A3. Panics and errors
+
+- No panic on a hot path: no `unwrap`, `expect`, `panic!`, unchecked
+  indexing, or overflowing arithmetic. Use `get`, `checked_*`, and
+  typed errors.
+- Fallible functions return `Result` with a typed error.
+- Overflow checks stay on in release builds for safety-critical math,
+  or the math uses `checked_*` explicitly.
+
+### A4. Memory and loops
+
+- Bounded allocation: check sizes before allocating.
+- No allocation in a hot loop after init. Reuse buffers.
+- No recursion and no unbounded loop on a hot path.
+- Every loop has a visible bound or a clear stop condition.
+- No floating-point equality without an epsilon.
+
+### A5. The FFI boundary
+
+- Go calls Rust through one small versioned C ABI or IPC frame.
+- Every `extern "C"` function catches panics (`catch_unwind`) and
+  returns an error code. Nothing unwinds across FFI.
+- Only `#[repr(C)]` fixed-width types cross the boundary.
+- Every pointer is checked for null and length, and is valid for the
+  whole call.
+- The ABI has a version number and a size check.
+- A bad input returns an error code, never a crash.
+
+## Part B: C++23 CUDA (`engine_cuda/`)
+
+C++ is allowed only for CUDA device code and thin launch wrappers. A
+C++ CPU hot path blocks the change.
+
+### B1. The four standards
 
 1. **MISRA C++:2023** for type safety, checked arithmetic, bounded
    loops, no undefined behavior, and no narrowing.
 2. **NASA Power of Ten** for simple control flow, fixed loop bounds, no
    dynamic allocation after init, small functions, assertions, and
    checked return values.
-3. **Google C++ Style Guide** for naming, formatting, ownership, and
-   Abseil use.
+3. **Google C++ Style Guide** for naming, formatting, and ownership.
 4. **DO-178C-aligned verification** for requirements traceability,
    configuration management, quality assurance, independent review,
    structural coverage, and evidence. We adopt the objectives. We do
    not claim certification.
 
-## 2. Deterministic control flow
+### B2. Control flow, types, and memory
 
 - No `goto`, `setjmp`, `longjmp`, or recursion.
-- Every loop has a visible bound or a clear stop condition.
-- No `switch` without a `default`.
-- No floating-point equality without an epsilon.
-- No signed overflow. Use unsigned or checked math.
-- Every function has one exit style.
-
-Example: a `while (true)` loop is a car with no brakes. We require a
-brake pedal and a distance limit.
-
-## 3. Types and arithmetic
-
-- Fixed-width types only: `int32_t`, `uint64_t`, `size_t`.
-- No implicit narrowing. Use `absl::checked_cast` or a checked helper.
-- No mixing signed and unsigned in a comparison.
+- Every loop has a fixed bound. No `switch` without a `default`.
+- Fixed-width types only. No implicit narrowing. No signed overflow.
 - Division and modulo check for zero first.
-- Array indexes are `size_t` and checked against the size.
-- Money and counts use integers. No `float` for exact values.
+- No raw `new` or `delete`. No exceptions. No RTTI.
+- Keep functions at 60 lines or fewer.
 
-## 4. Memory safety
-
-- No raw `new` or `delete`. Use `std::unique_ptr` and containers.
-- Every buffer has a length that travels with it.
-- No heap allocation in a hot loop or a CUDA kernel.
-- No use after free, double free, or dangling reference.
-- Every borrowed pointer says who owns it.
-- Prefer `std::span` over pointer plus length.
-
-## 5. CUDA rules
+### B3. CUDA rules
 
 - Check every CUDA call and every kernel launch.
 - No dynamic allocation inside a kernel.
@@ -62,56 +99,46 @@ brake pedal and a distance limit.
 - Kernels are deterministic for a fixed input and seed.
 - A kernel never writes outside its grid bounds.
 
-## 6. The C ABI boundary
+### B4. The Rust to CUDA boundary
 
-- The Go to C++ boundary uses fixed-width structs and plain C types.
-- No C++ exception may cross the boundary.
-- No C++ object with a destructor crosses the boundary by value.
-- Every pointer is valid for the whole call and is documented.
+- Plain C types and fixed-width structs only.
+- No C++ exception and no Rust panic crosses it.
 - The ABI has a version number and a size check.
-- A bad input returns an error code, never a crash.
 
-## 7. NASA Power of Ten checks
-
-- Restrict control flow to simple loops and conditionals.
-- Give every loop a fixed upper bound.
-- Do not allocate after initialization.
-- Keep functions at 60 lines or fewer.
-- Put at least two assertions in every function that can fail.
-- Keep data scope as small as possible.
-- Check every return value and every parameter.
-- Limit the preprocessor to includes and simple macros.
-- Restrict pointers to a single level of dereference.
-- Compile with all warnings as errors and run static analysis.
-
-## 8. DO-178C-aligned evidence
-
-Every C++ change carries:
+## Part C: Evidence for every hot-path change
 
 - A requirement ID from the owning spec.
 - A trace from requirement to function to test.
-- A configuration record: source hash and build flags.
-- A static analysis result: `clang-tidy` and the custom checks.
-- A dynamic result: ASan, UBSan, TSan, and compute-sanitizer.
+- A configuration record: source hash, toolchain, and build flags.
+- Static analysis: clippy for Rust; `clang-tidy` for CUDA.
+- Dynamic results: Miri where it applies; compute-sanitizer for every
+  touched kernel.
 - A fuzz result for any parser or external-data reader.
-- MC/DC coverage on safety-critical decisions.
+- MC/DC coverage on safety-critical CUDA decisions.
+- A benchmark with p50, p95, worst case, and input size.
 - An independent review verdict.
 
-## 9. No Go fallback
+CUDA evidence runs locally on the RTX 3050; GitHub has no GPU.
+
+## Part D: No fallback
 
 - Go must not contain a slower version of a hot-path algorithm.
+- When a CUDA job fails, neither Rust nor Go runs a CPU path instead.
+  The job fails with a typed error.
 - If the engine is missing, the job fails with a typed error and a
   Repair action.
-- Tests for hot paths run against the C++ engine, not a Go mock.
+- Hot-path tests run against the real engine, not a Go mock.
 - A performance regression blocks the change.
 
-## 10. What blocks
+## What blocks
 
-A change blocks on any undefined behavior, unchecked CUDA call,
-unbounded loop, narrowing conversion, exception crossing the ABI, a Go
-implementation of a hot path, or missing DO-178C evidence.
+Any `unsafe` without `// SAFETY:`, a panic path on a hot path,
+unwinding across FFI, a clippy warning, a `cargo deny` or `cargo audit`
+failure, undefined behavior, an unchecked CUDA call, an unbounded
+loop, a narrowing conversion, a C++ CPU hot path, a Go implementation
+of a hot path, or missing evidence.
 
-## 11. Output
+## Output
 
 Report each finding as: file, line, rule, fix. End with one line:
 `PASS` or `FAIL`.

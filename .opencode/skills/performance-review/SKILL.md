@@ -21,7 +21,7 @@ budget.
 - No unbounded queue, buffer, or goroutine growth.
 - No allocation inside a hot loop.
 - Caches have a size limit, a TTL, and a `site_id` in the key.
-- `.cache/` stays under 2 GB.
+- The one cache root stays at or under 4,000,000,000 bytes.
 - Long jobs show progress with an ETA.
 
 ## What blocks

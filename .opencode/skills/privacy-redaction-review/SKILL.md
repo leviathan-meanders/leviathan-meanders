@@ -15,7 +15,7 @@ The repo is public. The owner's real life is not.
 - No audience country, language, or real forum topic list.
 - No email, name, IP, or user ID in code, tests, fixtures, or logs.
 - No API keys, tokens, cookies, or connection strings.
-- No machine path such as `C:\Users\<name>`.
+- No machine path such as `{USER_HOME}\Documents`.
 - Examples use neutral topics and `{SITE_DOMAIN}`, `{FORUM_ROOT}`,
   `{DATA_ROOT}`, `{VAULT}`.
 - Logs redact personal data before writing.

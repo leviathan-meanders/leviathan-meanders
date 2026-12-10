@@ -1,0 +1,210 @@
+# User manual
+
+Status: draft. There is no installer yet. This page is updated with every
+change that touches a screen, setting, button, error, or workflow.
+
+## What Leviathan Meanders is
+
+A local web app for content teams. It reads a WordPress site and a
+XenForo forum, finds content opportunities, duplicates, cannibalization,
+and internal-link ideas, and builds a plain-English blueprint for
+Claude. Claude writes the article. A human publishes it.
+
+The app runs on your computer. It opens in your browser at
+`127.0.0.1:7777`. No article content is sent to a cloud service.
+
+## What it does not do
+
+- It does not write articles. Claude writes.
+- It does not publish. A human publishes.
+- It does not change your site or forum. Connectors are read only.
+- It does not decide what is true. It shows evidence and scores.
+
+## Install
+
+Not available yet. The Windows installer and the Linux packages are a
+later step. The source build is in `README.md`.
+
+## Start and stop
+
+- Windows: the tray app, or `lm start` and `lm stop`.
+- Linux: `lm start` and `lm stop`, or the systemd user unit.
+- Stopped means 0% CPU, RAM, and VRAM. Background jobs are drained,
+  checkpoints are saved, and every helper process (database, message
+  bus, engine, GPU work, and any build daemon) is stopped.
+
+## Connect a site and a forum
+
+1. Open Settings.
+2. Add the WordPress address and a read-only application password.
+3. Add the XenForo root and a read-only API key.
+4. Test the connection. The app stores the real values only in the
+   vault, never in Git.
+5. (Planned, spec 02.) Connect Search Console, GA4, and Bing
+   Webmaster with read-only access. The app uses them for rankings
+   and its search model.
+
+## The dashboard
+
+- Opportunities: pages and topics worth writing or linking.
+- Duplicates: pages that compete for the same search intent.
+- Cannibalization: pages that take traffic from each other.
+- Internal links: source page, target page, anchor text, and a safety
+  check.
+- Rankings: the measured position over time.
+- Outcomes: what happened after a human published.
+
+## Approve a link
+
+1. Open a suggestion.
+2. Read the source, the target, the anchor, and the safety notes.
+3. Accept, reject, or edit the anchor.
+4. The WordPress plugin or XenForo add-on places only the accepted link,
+   with a reversible edit record.
+
+### Link guardrails
+
+These rules make every link suggestion safe to trust. They are planned
+in spec 04, which owns the exact numbers.
+
+- No cross-linking between WordPress and XenForo. A WordPress page
+  links only to WordPress pages, and forum content links only to forum
+  content. Inside XenForo, links between threads and resources are
+  fine. The app still reads both platforms, so it can spot duplicate
+  or competing content across them.
+- One contextual link per target per page.
+- A soft cap of 3 to 5 new contextual links per 1,000 words.
+- Early, relevant placement is preferred. This is modelled on the
+  expired "reasonable surfer" patent US 7,716,225, where a link's
+  position is one feature; it is not a claim about how any search
+  engine ranks today.
+- No link inside a heading, an image caption, or a navigation block.
+- No link to a page that is noindex, redirected, missing (404),
+  private, or in the wrong language.
+- No exact-match anchors at all. An anchor never repeats the target
+  page's main search phrase word for word. It uses natural words from
+  the source sentence instead.
+- No link between two pages that compete for the same search. The app
+  suggests merging them or a canonical page instead.
+- Every suggestion shows its evidence: the source sentence, the target
+  section, the anchor choices, the link-graph reason, the safety
+  result, and a confidence score.
+- You accept, reject, or edit each one. The app never publishes.
+- The WordPress plugin or XenForo add-on places only the link you
+  approved, with an edit record you can undo.
+
+Example: a link is like a road sign. One clear sign, early on the
+road, to a place that is open, beats ten signs to a closed shop.
+
+## The Claude blueprint
+
+The app produces a blueprint and a prompt for Claude. Claude writes the
+draft. The check skills review the draft. The human approves it. The app
+never publishes.
+
+Planned (specs 07, 08, and 10): the app ships the Claude plugin.
+
+1. Install the plugin in Claude.
+2. Inside Claude, connect Windsor.ai (Search Console, GA4, and Bing)
+   and DataForSEO. These connect in Claude, never in the app.
+3. Connect the plugin to the app's MCP server. Claude can then read
+   what it needs to judge well: the ledger, published pages,
+   duplicates, links, rankings, and outcomes. Every tool is read-only
+   and never shows a key or password.
+4. Use the reserved words in Claude's chat: "autopilot" (or "daily
+   run", "continue autopilot", "use fallback", "fallback mode"), or
+   paste a pillar URL, then "go" and "next".
+
+## Clean-room methods
+
+Every method in the app is a clean-room implementation. The team read
+the published idea in a paper or a patent, wrote it in their own words,
+and wrote their own code. Nothing is copied: no code, formulas, tables,
+patent claim text, or sentences.
+
+- Each method names its source: the paper, or the patent number, owner,
+  status, and expiry date.
+- Each method is "modelled on" its source. The app never claims that
+  Google or any search engine uses a patent.
+- Clean-room protects against copying, not against a patent. For a
+  patent that is still active, the method avoids each patented step,
+  and the owner approves it before it is built.
+- Where a check shows a score, its help text names the source it is
+  modelled on.
+
+Example: a cook may make a dish they read about with their own recipe.
+They may not photocopy the cookbook.
+
+## Settings
+
+Every setting has a plain-English tooltip. Settings that change a score
+show the safe range and the effect of the change.
+
+## Backups and updates
+
+The vault is the permanent data folder. The installer never deletes it.
+An update keeps the vault and cache and rolls back on failure.
+
+## When the project is "red"
+
+If an automatic test fails on GitHub, an issue labelled `ci-failure`
+opens by itself. Until it is fixed, the project accepts only the fix.
+This protects your install from a broken update. The README shows the
+number of open failures.
+
+## Troubleshooting
+
+- The app does not start: run `lm status`, then `lm logs`.
+- A connector fails: check the address, the read-only key, and the
+  network. The app never writes to the site.
+- A job is stuck: `lm jobs` shows the state. `lm stop` drains and saves.
+- The cache is full: in the installed app (planned, spec 10),
+  `lm cache prune` keeps the one cache folder under
+  4,000,000,000 bytes (4 GB) and prunes files older than 7 days. The
+  cache folder is `%LOCALAPPDATA%\Leviathan Meanders\cache\` on Windows
+  and `~/.cache/leviathan-meanders/` on Linux. Deleting it is always
+  safe; it only costs a slower next run.
+  The 4 GB covers everything the app and its build tools leave behind:
+  caches, build output, test files, and temporary files. Today the
+  clean-up deletes single old files and never touches Go's own caches.
+  From Baby Step 4b (planned) it removes whole items, such as one
+  toolchain, never half of one, and warns when the cache passes 80%
+  (3.2 GB).
+- If the gate says the cache is too big, delete the whole `.cache`
+  folder. It is always safe; the next build is just slower.
+- Where models come from: the app downloads each AI model file itself
+  and checks it against a pinned fingerprint (SHA-256). You never
+  convert or install a model by hand. Model files and the search index
+  live in your data folder (the vault), not in the cache, so the cache
+  clean-up never deletes them.
+- If a push check says "a Go test was skipped in the official run", a
+  test called a skip function. Make the test run and pass instead; a
+  skipped test never counts as a pass. A test meant for one system
+  goes in a file named `_windows_test.go` or `_linux_test.go`, not
+  behind a build line. The one allowed build line is exactly
+  `//go:build integration`; the nightly Heavy job runs those tests on
+  Linux.
+- If a push check says "package ... ran no tests in the official run",
+  the package passed without running a single test. Every Go package
+  needs at least one `Test` function, even a small one. Make
+  `TestMain` end with `os.Exit(m.Run())`.
+  If it says "has no final result", a test printed text that looks
+  like a go test result line; remove that text.
+- If a push check says "test ... never ran in the official run",
+  the gate found a `Test` function in a committed test file that
+  `go test` never ran. Look for an `ignore` line in `go.mod`, a
+  `package documentation` line, a build line, or an odd file name,
+  and remove it so the test runs.
+- If the commit check says "go test ./... never builds a Go file
+  here", move the file out of `testdata/`, `vendor/`, or a folder
+  whose name starts with `_` or `.`. Keep one `go.mod`, at the top of
+  the repository, in lower case.
+- On Windows, if a push check stops at its time limit, a test program
+  (`go.exe`) can keep running for a short while. Wait a minute, or end
+  it in Task Manager, before you try again.
+
+## Getting help
+
+Open a GitHub issue with the app version, the step, the expected result,
+and the actual result. Remove site names, domains, keys, and personal
+data before posting.

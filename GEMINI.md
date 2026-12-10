@@ -22,16 +22,20 @@ owner before doing anything this file does not allow.
 ## 2. The hard laws
 
 1. Size: code, scripts, and configs are max 400 lines per file, 60 lines
-   per function, and 80 characters per line. Markdown docs have no size
-   limit.
+   per function, and 80 characters per line. Markdown docs have no line
+   or length limit; the 50 MB read guard still applies.
 2. Encoding: UTF-8, no byte-order mark, Unix line endings (LF).
 3. Shell: Bash only. PowerShell is banned. No `.ps1` file, no `pwsh`, no
-   `powershell`.
-4. Languages: Go for the host, C++23 for hot paths, CUDA for GPU work,
-   TypeScript/Angular for the UI, SQL, Bash, JSON, YAML, TOML, and
-   Markdown. PHP is allowed only in `wp-plugin/` and `xenforo-addon/`.
-   **No Python. No Java. No Gradle. No container runtime. No Wails. No
-   embedded web view.**
+   `powershell`. **WSL is banned**: on Windows, Bash means Git Bash,
+   and nothing is built, tested, or run in WSL. Scripts start child
+   scripts with `"$BASH"`, never a bare `bash` (ADR-0010).
+4. Languages: Go for the host, Rust for every CPU hot path, C++23 for
+   CUDA only, TypeScript/Angular for the UI with no first-party
+   JavaScript, Starlark for Buck2 build files, SQL, Bash, JSON, YAML,
+   TOML, and Markdown. PHP is allowed only in `wp-plugin/` and
+   `xenforo-addon/`. **No Python. No Java. No Gradle. No Bazel. No
+   container runtime. No Dagger. No Wails. No embedded web view. No
+   OpenEvolve. No swarm plugin. No Go hot path. No C++ CPU hot path.**
 5. License: **Apache-2.0** for the whole repository. The WordPress
    plugin, XenForo add-on, and Claude plugin are also Apache-2.0. The
    WordPress plugin is distributed privately; WordPress.org hosting
@@ -40,9 +44,12 @@ owner before doing anything this file does not allow.
    paths in Git. Use placeholders. See section 12.
 7. One long-lived branch: `main`. Trunk-based development. No other
    upstream branches, no worktrees. Every commit auto-pushes.
-8. Cache: `./.cache/` in development. Hard cap under 2 GB, pruned after
-   7 days. Installed builds use the user cache folder. Permanent data
-   lives in the vault outside Git.
+8. Cache: one build-cache root, `{CACHE_ROOT}`. It is `./.cache/` in
+   development and the user cache folder when installed. Hard cap
+   4,000,000,000 bytes (4 GB decimal), pruned after 7 days. Every
+   tool writes its cache there, never in the home folder. The cap
+   covers build outputs, test temp files, and tool state too. Permanent
+   data lives in the vault outside Git. See ADR-0003.
 9. Platforms: Windows 11 x64 and Ubuntu 24.04/Debian 12 x64. Reference
    machine: 16 GB RAM, 8 GB app cap, RTX 3050 with 6 GB VRAM, 3.8 GB
    VRAM soft cap, 1.5 GB OBS reserve, 45 GB free disk. The app installs
@@ -79,10 +86,11 @@ driver who writes the guidebook. The human decides what to publish.
 The app runs on your PC and opens in your browser. No data goes to a
 cloud service.
 
-## 4. C++ hot paths, no Go fallback
+## 4. Rust hot paths, CUDA-only C++, no fallback
 
-**Every hot path is C++23. Go is not allowed to implement a hot-path
-algorithm, and there is no Go fallback.**
+**Every CPU hot path is Rust. C++23 is allowed only for CUDA. Go is not
+allowed to implement a hot-path algorithm, and there is no fallback in
+any direction.** See ADR-0001.
 
 Hot paths include:
 
@@ -97,44 +105,119 @@ Hot paths include:
 - Any function that runs on every document, every query, or every
   suggestion.
 
-Go owns the host: HTTP, MCP, settings, jobs, database access,
-orchestration, and plugin delivery. It calls the C++ engine through a
-small versioned C ABI or IPC frame. If the engine is missing, the job
-fails with a clear error and a Repair action. It never silently falls
-back to a slower Go path.
+Who owns what:
 
-### 4.1 The C++ safety profile
+- **Rust** (`engine_rust/`) owns every hot path, kernel, engine,
+  scoring function, math routine, and algorithm that runs on the CPU.
+- **C++23** (`engine_cuda/`) owns CUDA device code and its thin host
+  launch wrappers only. No C++ CPU hot path.
+- **Go** owns the host only: HTTP, MCP, settings, jobs, database
+  access, orchestration, and plugin delivery.
 
-Every C++ file follows all four of these:
+Go calls the Rust engine through one small versioned C ABI or IPC
+frame. Rust calls the CUDA wrappers through one small C ABI. If the
+engine is missing or fails, the job fails with a clear error and a
+Repair action. It never silently falls back to Go, to Rust from CUDA,
+or to any slower path. `specs/01-architecture.md` owns the crate
+layout, the frame, and its versioning.
+
+Example: a 2 ms search kernel is a racing engine. It needs a roll cage,
+a rev limiter, and a checklist, not just a fast driver. Rust builds the
+roll cage in; for the GPU we weld it on ourselves.
+
+### 4.1 The Rust safety profile
+
+Every Rust change shows all of these:
+
+- `rust-toolchain.toml` pins the toolchain.
+- `cargo fmt --check` is clean.
+- `cargo clippy` with warnings as errors (`-D warnings`) is clean.
+- `cargo test` passes.
+- `cargo deny check` passes: licences, bans, and sources.
+- `cargo audit` reports no known vulnerability.
+- `cargo fuzz` has a target for every parser or external-data reader.
+- `cargo-mutants` runs on changed Rust code.
+- Miri runs where `unsafe` or aliasing is involved.
+- No `unsafe` without a `// SAFETY:` comment and a named reviewer.
+- No panic on a hot path. Errors are typed results.
+- No unwinding across FFI. Every `extern "C"` function catches panics
+  and returns an error code.
+- Bounded allocation: sizes are checked before allocating, and hot
+  loops do not allocate after init.
+- No recursion and no unbounded loop on a hot path.
+- A benchmark for every hot path that records p50, p95, worst case,
+  and input size.
+- A trace from requirement ID to function to test.
+
+The Rust scans are planned in the gate. Until they exist, reviewers
+apply this list by hand and no machine pass is claimed.
+
+### 4.2 The C++ CUDA safety profile
+
+C++23 exists only for CUDA. Every CUDA change follows all four of
+these:
 
 1. **MISRA C++:2023** for type safety, checked arithmetic, bounded
    loops, no undefined behavior, and no narrowing.
 2. **NASA Power of Ten** for simple control flow, fixed loop bounds, no
    dynamic allocation after init, small functions, assertions, and
    checked return values.
-3. **Google C++ Style Guide** for naming, formatting, ownership, and
-   Abseil use.
+3. **Google C++ Style Guide** for naming, formatting, and ownership.
 4. **DO-178C-aligned verification**: requirements traceability,
    configuration management, quality assurance, independent review,
    structural coverage, and verification evidence. We adopt the
    objectives. We do not claim certification.
 
-Required evidence for every C++ change:
+Required evidence for every CUDA change:
 
-- `clang-format` and `clang-tidy` clean.
-- Compiler warnings as errors on MSVC and GCC/Clang.
-- No exceptions and no RTTI.
+- `clang-format` and `clang-tidy` clean, warnings as errors.
+- No exceptions and no RTTI. No exception crosses the C ABI.
 - No raw owning pointers. No `new` or `delete` in domain code.
 - No recursion. No `goto`. No unbounded loop.
 - Every CUDA call and kernel launch checked.
-- ASan, UBSan, TSan, and compute-sanitizer clean on touched paths.
-- libFuzzer target for every parser or external-data reader.
+- compute-sanitizer clean on every touched kernel.
 - MC/DC coverage on safety-critical decisions.
-- A trace from requirement ID to function to test.
-- A benchmark for every hot path.
+- Kernel tests and a benchmark for every kernel.
+- No C++ CPU hot path, and no Go or Rust fallback from CUDA.
 
-Example: a 2 ms search kernel is a racing engine. It needs a roll cage,
-a rev limiter, and a checklist, not just a fast driver.
+GPU tests run locally on the RTX 3050. GitHub has no GPU runner, so
+CUDA evidence is never claimed from CI.
+
+### 4.3 The engine stack
+
+ADR-0011 names the crates. In short:
+
+- Search: Tantivy without its zstd C codec, plus our own Rust BM25F.
+  The index is a rebuildable copy of `mod_corpus` data, owned by
+  `mod_corpus` and kept in the vault, never in the cache.
+- Graphs: rustworkx-core (the Rust crate, never the Python package)
+  and petgraph, plus our own CSR PageRank.
+- CPU inference: Candle. The app downloads each published model file
+  and checks its SHA-256 pin; nobody converts a model by hand. Missing
+  architectures are written in Rust on top of Candle. Model files live
+  in the vault model store, never in the cache.
+- Safety net: Tract runs an ONNX model only when Candle cannot, under
+  a dated exception for its x86-64 assembly (ADR-0011 E1).
+- GPU: Candle stays on the CPU. The GPU path is our `engine_cuda/`
+  kernels, launched only through the `engine_cuda/` C ABI wrappers,
+  plus NVIDIA libraries such as cuBLAS, which cudarc loads and calls.
+  Candle's CUDA features are banned.
+- Text: tokenizers with `fancy-regex` only. Math: faer, ndarray,
+  nalgebra. Classical ML: linfa. No BLAS or LAPACK.
+- Ranking: XGBoost trains offline through its C API (ADR-0011 E3),
+  called only from a Rust training job. A Rust evaluator and Rust
+  TreeSHAP serve it, parity-tested against XGBoost. Inside the Rust
+  engine, E1 and E3 are the only non-Rust CPU code; the Go host,
+  bundled runtimes, CUDA host wrappers, and NVIDIA libraries follow
+  sections 4 and 9.1.
+- Frames: serde with postcard. bincode is unmaintained and banned.
+- Build: Cargo workspace, committed `Cargo.lock`, reindeer, Buck2.
+- Banned: ONNX Runtime (ort), LibTorch (tch), rust-bert, dfdx, pyo3,
+  TensorFlow, llama.cpp bindings, polars, and any shipped crate that
+  compiles C, C++, or assembly without a named exception.
+- Test and build tools that are never shipped may contain native code
+  (ADR-0011 E2): libFuzzer, criterion, cargo-deny, cargo-audit, and
+  reindeer, as pinned binaries where they exist.
 
 ## 5. The three plugins
 
@@ -142,7 +225,11 @@ a rev limiter, and a checklist, not just a fast driver.
 
 The writer's cockpit. It connects to the engine over MCP and gives
 Claude the blueprint, the master prompt, the check skills, and the
-subagents.
+subagents. It is built around the owner's "Leviathan Meanders Writer"
+plugin (ADR-0004). That source is untrusted data: it is unpacked only
+under `{CACHE_ROOT}/plugin-src/`, never run, and never committed.
+Every file will be mapped in `docs/plugin-inventory.md` (Baby Step
+4c).
 
 - The blueprint lives in `skills/seo-cluster/references/blueprint.md`.
 - The master prompt lives in
@@ -151,8 +238,21 @@ subagents.
   the change before it is committed.
 - Check skills live in `skills/checks/<name>/SKILL.md` and are run by
   subagents.
-- Claude uses its own **Windsor** connector for Search Console and GA4
-  data, and its own **DataForSEO** connector for keyword and SERP data.
+- Claude uses its own **Windsor** connector for Search Console, GA4,
+  and Bing data, and its own **DataForSEO** connector for keyword and
+  SERP data. The user connects both inside Claude, never in the app.
+- The app has its own read-only Search Console, GA4, and Bing
+  Webmaster connectors, written in Go in `mod_telemetry`, for rankings
+  and the search model. DataForSEO and Windsor are not app connectors.
+- The app ships the plugin. The user installs it in Claude, connects
+  Windsor and DataForSEO there, and connects the plugin to the engine
+  MCP server. Every engine MCP tool the plugin uses is read-only and
+  never returns vault keys, connector credentials, the private
+  deny-list, or unredacted personal data. Spec 08 owns the tool list.
+- The plugin keeps its reserved chat words: "autopilot", "daily run",
+  "continue autopilot", "use fallback", "fallback mode", and in pillar
+  mode a pasted pillar URL, "go", "next", a node name, "handover", and
+  "clean copy". Spec 07 owns their meaning.
 - The engine remains the source of truth for the canonical ledger,
   published inventory, duplicate and cannibalization verdicts, the link
   graph, ranking history, and outcomes.
@@ -225,6 +325,13 @@ Rules:
 - The `check-requirements` skill compares the draft and the plan against
   the owning spec and the blueprint.
 - The plugin never stores real domains or secrets.
+- The plugin keeps no spreadsheet, sheet, or local ledger. Ledger,
+  duplicate, link, ranking, and published-inventory facts come from the
+  engine over MCP.
+- Plugin files are pinned in an owner-approved plugin pin list in the
+  vault. Plugin hooks stay blocked unless the owner approves one pinned
+  hook by name and hash.
+- The check skills run in subagent waves of 4, 3, and 3.
 - The plugin calls the engine for ledger, duplicate, link, ranking, and
   published-inventory facts. It does not keep a second ledger.
 
@@ -247,7 +354,8 @@ Go interfaces (ports).
 7. `mod_learn` — XGBoost, feature store, ranking model, evaluation,
    autotuner.
 8. `mod_telemetry` — read-only connectors and metrics: WordPress,
-   XenForo, Search Console, Bing, GA4, DataForSEO, Windsor.
+   XenForo, Search Console, Bing, GA4 (Go). Windsor and DataForSEO
+   are Claude connectors, not app connectors.
 9. `mod_bridge` — signed suggestion batches and feedback for the
    WordPress and XenForo plugins.
 
@@ -258,8 +366,10 @@ they send messages instead of walking into each other's stockroom.
 
 ```
 cmd/                  Go entry points
-modules/              the nine Go modules
-engine_cpp/           C++23 and CUDA hot paths
+internal/             private Go packages (the commit gate)
+modules/              the nine Go modules (host only, no hot path)
+engine_rust/          Rust CPU hot paths (one Cargo workspace)
+engine_cuda/          C++23 CUDA kernels and thin launch wrappers only
 ui/                   the Angular 22 console
 installer/            Windows installer and Linux packages
 plugins/
@@ -270,22 +380,47 @@ specs/                numbered specifications
 contracts/            OpenAPI, JSON Schema, plugin protocol, fixtures
 docs/                 ADRs, runbooks, lessons, traceability
 scripts/              Bash helpers and the gate
-.githooks/            Git hooks (Bash)
+.githooks/            Git hooks (Bash), until lefthook replaces them
 .opencode/            repository skills
-.cache/               throw-away caches (not in Git)
+.cache/               {CACHE_ROOT} in development (not in Git)
 ```
+
+`engine_cpp/` is retired. No folder may hold a C++ CPU hot path. The
+Buck2 root files (`.buckconfig`, `BUCK`, the prelude pin) and
+`rust-toolchain.toml` sit at the repository root; spec 01 owns their
+exact names. When Baby Step 4b lands, `lefthook.yml` and
+`scripts/hooks/` replace `.githooks/` (ADR-0005).
 
 ## 9. The one tech stack
 
-- Host: Go 1.24 or newer, Gin for HTTP and SSE on `127.0.0.1:7777`,
-  headless MCP on standard input and output.
-- Hot paths: C++23 with CUDA in `engine_cpp/`, under the section 4
-  safety profile.
-- NLP: our C++ tokenizers, GLiNER for zero-shot entities, DeBERTa-v3-NLI,
-  DeBERTa-v3-SQuAD2, and Qwen embeddings and reranker. All via ONNX
-  Runtime or GGML. No Java, no Python.
-- Machine learning: native XGBoost C API (`xgboost.dll` or `.so`) with
-  `tree_method="hist"`. Models train locally. No cloud calls.
+- Host: Go 1.27.5 or newer, Gin for HTTP and SSE on `127.0.0.1:7777`,
+  headless MCP on standard input and output. Host only, no hot path.
+- CPU hot paths: Rust in `engine_rust/`, toolchain pinned by
+  `rust-toolchain.toml`, under the section 4.1 safety profile.
+- GPU: C++23 CUDA in `engine_cuda/`, built with `nvcc`, under the
+  section 4.2 safety profile.
+- Build graph: Buck2, pinned by release tag and SHA-256, local
+  execution only. Buck2 calls the native tools: `rustc` and `cargo`,
+  `go`, `nvcc`, and `pnpm` with the Angular CLI. No Bazel, no Gradle,
+  no containers, no remote execution, no self-hosted runner. See
+  ADR-0002.
+- Git hooks: lefthook, pinned by release and SHA-256, replaces
+  `.githooks/` in Baby Step 4b. Hook logic stays Bash. See ADR-0005.
+- Release packaging: GoReleaser (open-source edition), pinned, run
+  after Buck2 builds. It packages and checksums; it never compiles,
+  builds containers, or uploads. See ADR-0006.
+- Cache: one root, `{CACHE_ROOT}`, 4,000,000,000 bytes, 7-day prune.
+  Go, Cargo, rustup, Buck2, pnpm, npm, Gremlins, cargo-mutants, and
+  every other tool write there. See ADR-0003.
+- Search: Tantivy for the lexical index, our own Rust BM25F, and
+  pgvector for vectors. See section 4.3 and ADR-0011.
+- NLP: tokenizers (`fancy-regex`), GLiNER for zero-shot entities,
+  DeBERTa-v3-NLI, DeBERTa-v3-SQuAD2, and Qwen embeddings and reranker.
+  All run in Candle; Tract is the dated safety net. No ONNX Runtime,
+  no Java, no Python.
+- Machine learning: XGBoost with `tree_method="hist"` trains locally
+  and offline through its C API. A Rust evaluator and Rust TreeSHAP
+  serve it. linfa for classical baselines. No cloud calls.
 - Messages: embedded NATS JetStream, capped at 128 MB RAM.
 - Workflows: one Temporal binary, started only on demand, 320 MB.
 - Database: bundled PostgreSQL 19 with Apache AGE and pgvector,
@@ -299,9 +434,13 @@ scripts/              Bash helpers and the gate
 - Shell: Bash (`.sh`).
 
 Retired: Python, Java, Kafka, Airflow, OpenSearch, containers, Gradle,
-Wails, and CoreNLP. NATS replaces Kafka. Temporal replaces Airflow.
-pgvector replaces OpenSearch. GLiNER replaces CoreNLP NER. If that
-changes, the owner must change this file first.
+Bazel, Dagger, CodeBuild, OpenEvolve, the swarm plugin, Wails, CoreNLP,
+C++ CPU hot paths, ONNX Runtime, GGML, polars, and bincode. NATS
+replaces Kafka. Temporal replaces Airflow. pgvector replaces
+OpenSearch. GLiNER replaces CoreNLP NER. Rust replaces C++ on the CPU.
+Candle replaces ONNX Runtime and GGML (ADR-0011). Buck2 replaces Dagger
+and CodeBuild pipelines (ADR-0007). If that changes, the owner must
+change this file first.
 
 ### 9.1 Install and lifecycle
 
@@ -317,15 +456,16 @@ changes, the owner must change this file first.
   `~/.local/share/leviathan-meanders/` on Linux. The installer never
   deletes it.
 - Cache: `%LOCALAPPDATA%\Leviathan Meanders\cache\` on Windows;
-  `~/.cache/leviathan-meanders/` on Linux. Under 2 GB, 7-day prune.
-- Bundled runtimes: PostgreSQL 19 + AGE + pgvector, NATS, Temporal, and
-  the C++ engine. No system PostgreSQL, Docker, or Java install is
-  required.
+  `~/.cache/leviathan-meanders/` on Linux. This is `{CACHE_ROOT}` when
+  installed: 4,000,000,000 bytes, 7-day prune (ADR-0003).
+- Bundled runtimes: PostgreSQL 19 + AGE + pgvector, NATS, Temporal,
+  the Rust engine, and the CUDA kernels. No system PostgreSQL, Docker,
+  Java, Rust, or CUDA toolkit install is required.
 - Start: the tray app on Windows; `lm start` or the systemd user unit
   on Linux.
 - Stop: `lm stop` or the tray. It drains jobs, checkpoints, stops the
-  child processes, and releases RAM and VRAM. Stopped means 0% CPU,
-  RAM, and VRAM.
+  child processes and any Buck2 daemon, and releases RAM and VRAM.
+  Stopped means 0% CPU, RAM, and VRAM.
 - Uninstall: Windows Add/Remove Programs; Linux `apt remove` or
   `./uninstall.sh`. It stops the app, removes program files and
   shortcuts, and asks before deleting the vault.
@@ -340,7 +480,8 @@ No code without a spec. No spec without a gate. The order is fixed:
 1. `specs/00-gates.md` — the gate and review rules.
 2. `specs/01-architecture.md` — modules, ports, schemas, boundaries.
 3. `specs/02-data-and-connectors.md` — WordPress, XenForo, GSC, GA4,
-   Bing, DataForSEO, Windsor, vault, retention.
+   Bing, the Claude-side Windsor and DataForSEO boundary, vault,
+   retention.
 4. `specs/03-corpus-and-index.md` — ingest, clean, chunk, embed, search,
    graph.
 5. `specs/04-discovery-and-gates.md` — methods, opportunities,
@@ -369,11 +510,14 @@ Every spec has these sections, in this order:
 3. Design.
 4. **Test cases.**
 5. **Edge cases.**
-6. **BDD scenarios** in Given/When/Then form.
-7. **Clean-room implementation notes**: sources used, what was not
-   copied, and why.
-8. Requirement IDs and the trace to tests and code.
-9. Open questions. This must say "none" before approval.
+6. **BDD scenarios.**
+7. **Clean-room implementation notes.**
+8. Requirement IDs and trace.
+9. Open questions. This must say "None" before approval.
+
+A BDD scenario uses Given/When/Then. Clean-room notes list the
+sources used, what was not copied, and why. The headings above are
+exact; the gate compares them.
 
 A spec without all nine sections is not ready. A spec with an open
 question is not approved.
@@ -423,6 +567,11 @@ The other skills in `.opencode/skills/` are domain reviews. They run
 when their path is touched. No skill is silently skipped when its area
 changes.
 
+Two process skills run on top of the 18:
+
+- `separation-of-concerns` on every code change.
+- `documentation` on every change.
+
 Reviewers run in waves of four concurrent read-only subagents. The 12
 reviewer skills run in three waves: 4, 4, and 4. The tree is frozen
 during the review. Any edit invalidates the receipt.
@@ -430,24 +579,48 @@ during the review. Any edit invalidates the receipt.
 ### 11.2 The receipt
 
 The gate writes a receipt signed with the local vault key: HMAC-SHA256
-over the tree hash and the skill verdicts. The key lives in the vault,
+over the tree, verdict, author, gate version, platform, wave IDs, 18
+skill records, and GitHub issue numbers. The key lives in the vault,
 never in Git. The receipt is checked before commit and before push.
 
 ### 11.3 The mechanical gate
 
-Every commit also passes:
+At commit, the gate passes:
 
 - No `.ps1`, `pwsh`, or `powershell`.
-- No Python, Java, Gradle, or container file.
+- No Python, Java, Gradle, or container file. Bazel and Dagger files
+  join this check in Baby Step 4b (planned).
 - UTF-8, no BOM, LF only.
-- Code, scripts, and configs within 400/60/80.
-- Cache under 2 GB.
+- Code, scripts, and configs within 400 lines and 80 characters.
+  Pinned `uses:` lines in workflows may be longer.
+- Go and Bash functions within 60 lines; Rust, C++ CUDA, and
+  TypeScript function length is planned for the nightly heavy job.
+- One cache root, `{CACHE_ROOT}`, at most 4,000,000,000 bytes, with
+  files older than 7 days pruned. A second tracked cache root, a
+  stray build-output folder, and a cache over 80% of the cap (a
+  warning) are planned in Baby Step 4b.
 - No secrets, real domains, or private names.
 - Apache-2.0 headers where required.
+- No suppressions, skipped tests, or `--no-verify` tokens.
+
+At push, the gate also passes:
+
 - 100% of tests pass.
-- Coverage at least 95% for lines and branches.
-- Mutation score at least 90%.
-- No suppressions, skipped tests, or `--no-verify`.
+- Coverage at least 95% statement coverage.
+
+At the heavy job (nightly and on demand on GitHub; every push to
+`main` is planned for Baby Step 4b; CUDA locally), the gate also
+passes:
+
+- Mutation score at least 95%.
+- Race detector and fuzzing.
+- E2E when the UI exists; integration when the build tag exists (planned).
+- Benchmarks on hot paths.
+- Rust: fmt, clippy, test, deny, audit, fuzz, and mutants (planned
+  until the engine exists).
+- Buck2 build, local execution only (planned).
+- Rust, C++ CUDA, and TypeScript function length (planned).
+- CUDA evidence runs locally on the RTX 3050, never on GitHub.
 
 ### 11.4 The Claude plugin checks
 
@@ -468,7 +641,10 @@ a written, time-limited waiver, and it must live in `docs/waivers/`.
 - Never commit real site names, domains, account IDs, bucket names, API
   keys, tokens, or machine paths.
 - Use placeholders: `{SITE_DOMAIN}`, `{FORUM_ROOT}`, `{GSC_PROPERTY}`,
-  `{LEDGER_URL}`, `{VAULT}`.
+  `{LEDGER_URL}`, `{VAULT}`, `{CACHE_ROOT}`, `{OWNER}`.
+- One narrow exception: `README.md` badge and link URLs may name the
+  public GitHub owner and repository, so the badges update live. The
+  owner approved this on 2026-12-10 (ADR-0008). Nowhere else.
 - Real values live only in the vault.
 - The gate reads the private deny-list and never prints it.
 - Connectors are read only. Only `GET` and `HEAD` are allowed against
@@ -493,7 +669,10 @@ a written, time-limited waiver, and it must live in `docs/waivers/`.
   `--no-verify`.
 - Pull with rebase before work: `git pull --rebase`.
 - Enable hooks once per clone:
-  `git config core.hooksPath .githooks`.
+  `git config core.hooksPath .githooks`. When Baby Step 4b lands,
+  lefthook replaces this: `lefthook install`, with the pinned binary
+  (ADR-0005). `LEFTHOOK=0` is a hook bypass and is banned like
+  `--no-verify`.
 
 ### 13.1 Advisory pull requests
 
@@ -514,6 +693,19 @@ a written, time-limited waiver, and it must live in `docs/waivers/`.
 ## 14. How agents work together
 
 - Before work: read this file, the owning spec, and the plugin skills.
+- Before coding: read the open GitHub issues labelled `ci-failure`,
+  `gate`, and `review`, and the lessons for the files you will touch.
+- **A red `main` freezes work.** `main` is red when the latest heavy
+  or CI run on `main` failed or any `ci-failure` issue is open. While
+  it is red, the only allowed work is fixing those failures. Today a
+  failed nightly run opens or reopens one combined `ci-failure`
+  issue; one issue per failed job is planned for Baby Step 4b. The
+  fix commit says `Fixes #N` and carries a regression test. See
+  ADR-0009; the freeze check also lands in Baby Step 4b.
+- Fix every known issue on sight. Do not defer, waive, or leave a known
+  defect open.
+- Close an issue only with a commit and a passing regression test.
+- If an issue needs an owner decision, stop and ask in plain English.
 - Split work into small vertical slices.
 - One writer per file at a time.
 - Reviews run in waves of four concurrent read-only subagents.
@@ -527,12 +719,30 @@ a written, time-limited waiver, and it must live in `docs/waivers/`.
 - The tree is frozen during review. Any edit invalidates the receipt.
 - The reviewer uses a separate session and did not write the change.
 - A reviewer reports PASS or FAIL with reasons. No silent passes.
-- Agents never edit `.githooks/`, `AGENTS.md`, `CLAUDE.md`,
-  `GEMINI.md`, `.opencode/skills/`, `scripts/gate/`, or
-  `plugins/claude-leviathan/skills/checks/` without the owner's written
-  yes.
+- Agents never edit `.githooks/`, `lefthook.yml`, `scripts/hooks/`,
+  `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `.opencode/skills/`,
+  `scripts/gate.sh`, `internal/gate/`, the plugin hooks, or
+  `plugins/claude-leviathan/skills/checks/` without the owner's
+  written yes.
 - Claude may edit the blueprint and the master prompt inside the plugin,
   but the owner reviews and approves that change like any other spec.
+- Reviewers are read-only. A subagent must never run `git commit`,
+  `git push`, or any remote write.
+- Run `separation-of-concerns` on every code change.
+- Run `documentation` on every change, and update the user manual.
+
+### 14.1 Subagent watchdog
+
+No review or worker subagent hangs.
+
+- Poll each running subagent at most every 5 minutes (300 seconds).
+- A completion notification is healthy; re-arm the timer.
+- After 5 minutes with no result, send one status prompt.
+- After 10 minutes with no result, stop and respawn it with the same
+  brief and the findings so far.
+- Never skip a mandatory review. Record a stall as a GitHub issue
+  labelled `stalled`.
+- The runbook is `docs/agent-watchdog.md`.
 
 ## 15. Definition of done
 
@@ -540,8 +750,9 @@ A task is done only when all of these are true:
 
 1. The owning spec is updated and approved.
 2. The code respects every size, license, and privacy law.
-3. The 18-skill gate and the mechanical gate pass.
-4. The Claude plugin checks pass for any writing task.
+3. The 18-skill gate, the two process skills, and the mechanical gate
+   pass.
+4. The docs and the user manual are updated.
 5. The change is committed on `main` and pushed to GitHub.
 6. The owner gets a short plain-English receipt with what was done, the
    outcome, and the definition of done.
@@ -553,5 +764,8 @@ A task is done only when all of these are true:
 - `docs/spec-rewrite-plan.md` for the rewrite order.
 - `contracts/` for data shapes shared by modules.
 - `README.md` for the short tour.
+- `docs/user-manual.md` for the user guide.
+- `docs/hard-block-matrix.md` for the hard blocks shared with the old
+  repos.
 
 If something is unclear, stop and ask the owner in plain English.

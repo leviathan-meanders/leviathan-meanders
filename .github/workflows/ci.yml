@@ -1,0 +1,79 @@
+name: CI
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+permissions:
+  contents: read
+# Clear inherited Go settings before any go command, as tier2.sh does.
+# The Go flags variable is not named here: the line rule refuses its
+# name in YAML, and a fresh runner does not set it.
+env:
+  GOENV: 'off'
+  GOWORK: 'off'
+  GO111MODULE: 'on'
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  gate:
+    strategy:
+      fail-fast: false
+      matrix:
+        os:
+          - ubuntu-24.04
+          - windows-latest
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
+        with:
+          go-version: '1.27.x'
+          cache: true
+      - name: Public gate checks
+        shell: bash
+        run: |
+          "$BASH" scripts/ci-check.sh
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os:
+          - ubuntu-24.04
+          - windows-latest
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
+        with:
+          go-version: '1.27.x'
+          cache: true
+      - name: Format
+        shell: bash
+        run: test -z "$(gofmt -l cmd internal)"
+      - name: Vet
+        shell: bash
+        run: go vet ./...
+      # The -json events are the skip authority: lm-gate gotest prints
+      # every failure, refuses every skipped test by name, and refuses
+      # every declared test that never ran.
+      - name: Test
+        shell: bash
+        run: |
+          mkdir -p .cache
+          status=0
+          go test -json -race ./... > .cache/test.json || status=$?
+          go run ./cmd/lm-gate gotest .cache/test.json
+          exit "$status"
+      - name: Build
+        shell: bash
+        run: go build ./...

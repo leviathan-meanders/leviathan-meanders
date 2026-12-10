@@ -1,6 +1,6 @@
 ---
 name: strict-modular-monolith
-description: Apply when adding, moving, or reviewing code across modules. Enforces the nine bounded modules, one database schema per module, ports-only calls, C++ hot-path ownership, and no cross-schema joins.
+description: Apply when adding, moving, or reviewing code across modules. Enforces the nine bounded modules, one database schema per module, ports-only calls, Rust hot-path ownership, CUDA-only C++, and no cross-schema joins.
 ---
 
 # Skill: Strict modular monolith
@@ -41,21 +41,23 @@ Example: nine shops on one street. Each has its own stockroom. One
 shop asks another through the front counter, never by walking into the
 back room.
 
-## 3. The C++ hot-path boundary
+## 3. The hot-path boundary
 
-- Every hot path is C++23 in `engine_cpp/`. Go must not implement a
-  hot-path algorithm.
-- There is no Go fallback. If the C++ engine is missing or fails, the
-  job fails with a clear error and a Repair action.
+- Every CPU hot path is Rust in `engine_rust/`. C++23 lives only in
+  `engine_cuda/` for CUDA. Go must not implement a hot-path algorithm.
+- There is no fallback. If the Rust engine or a CUDA kernel is missing
+  or fails, the job fails with a clear error and a Repair action.
 - Go owns HTTP, MCP, settings, jobs, database access, orchestration, and
   plugin delivery.
-- The C ABI or IPC frame is small, fixed-width, versioned, and checked.
+- The Go to Rust C ABI or IPC frame, and the Rust to CUDA C ABI, are
+  small, fixed-width, versioned, and checked. Spec 01 owns them.
 - CUDA work runs in short slices that respect the 3.8 GB soft cap.
 
 ## 4. The API and UI boundary
 
 - The Angular app talks only to `mod_shell` over `127.0.0.1:7777`.
-- The browser never talks to the database, NATS, Temporal, or C++.
+- The browser never talks to the database, NATS, Temporal, or the
+  engine.
 - MCP tools are thin wrappers over the same module ports as the API.
 - One request shape, one response shape, one error shape.
 

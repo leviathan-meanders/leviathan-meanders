@@ -8,13 +8,14 @@ description: Apply when writing or reviewing hot loops, concurrency, SIMD, or CU
 Latency is the time from click to answer. We protect it with simple
 rules and measure it with benchmarks.
 
-Every hot path is C++23. Go must not provide a slower fallback path. If
-the engine is missing, the job fails; it does not run a Go version.
+Every CPU hot path is Rust; GPU work is CUDA C++23. Go must not provide
+a slower fallback path. If the engine is missing, the job fails; it
+does not run a Go version.
 
 ## 1. Memory and CPU cache
 
 - Keep hot data in one contiguous block, not a tree of pointers.
-- Align hot structures to 64 bytes with `alignas(64)`.
+- Align hot structures to 64 bytes (`#[repr(align(64))]` in Rust).
 - Keep read-mostly fields together and write-heavy fields apart.
 - Avoid false sharing: one writer per cache line.
 - Prefer arrays of values over arrays of pointers.
@@ -26,7 +27,7 @@ your hand goes straight to the right drawer.
 
 ## 2. Concurrency
 
-- Use `std::jthread` for workers and `errgroup` in Go.
+- Use scoped threads or a bounded pool in Rust, and `errgroup` in Go.
 - No lock held across I/O, a database call, or a GPU wait.
 - Lock order is documented and always the same.
 - Prefer atomics for counters, mutexes for groups of fields.
@@ -37,7 +38,9 @@ your hand goes straight to the right drawer.
 ## 3. SIMD and GPU
 
 - Use AVX2 only after a runtime CPU check.
-- Keep the scalar fallback and test it against the SIMD path.
+- Inside Rust, keep a scalar path for CPUs without AVX2 and test it
+  against the SIMD path. This is one Rust implementation, not a
+  fallback to another language.
 - Use pinned host memory for async copies.
 - Use short CUDA slices, under 2 ms each, so the UI stays smooth.
 - Record and wait on every stream before freeing memory.

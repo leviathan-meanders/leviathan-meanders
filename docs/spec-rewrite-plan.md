@@ -10,7 +10,7 @@ duplicate, overlap two owners, or contradict ourselves.
 requirement ID and never restates the number.
 
 Example: the cache cap lives in `specs/00-gates.md`. The operations
-spec says "see REQ-00-040" and does not repeat "2 GB".
+spec says "see REQ-00-013" and does not repeat "4 GB".
 
 ## The rewrite order
 
@@ -20,28 +20,63 @@ exactly one spec per baby step.
 
 | # | New spec | Owns | Old sources it absorbs | What it drops |
 |---|---|---|---|---|
-| 00 | `specs/00-gates.md` | Gate tiers, 18-skill gate, review model, commit rules, license, privacy, cache, hardware, traceability | Meanders 15, 17, 23, 24, 29, 30; Leviathan 00, 12 | Java/Gradle/Docker/CodeBuild/OpenEvolve gates |
-| 01 | `specs/01-architecture.md` | Nine modules, schemas, ports, dependency layers, plugin boundaries, MCP/CLI | Meanders 03, 25, 26, 28; Leviathan 01, 02, 08 | 24 Java modules, Spring, Kafka, OpenSearch, Compose |
-| 02 | `specs/02-data-and-connectors.md` | WordPress, XenForo, GSC, GA4, Bing, DataForSEO, Windsor, vault, retention, read-only law | Meanders 05, 13; Leviathan 03 | OpenSearch, Kafka, DataForSEO exclusion |
-| 03 | `specs/03-corpus-and-index.md` | Ingest, clean, chunk, embed, search, graph, models, GLiNER/ONNX NLP | Meanders 06, 21; Leviathan 04, 06, 09 | OpenSearch, Java NLP runtime, CoreNLP |
+| 00 | `specs/00-gates.md` | Gate tiers, 18-skill gate, review model, commit rules, license, privacy, one cache root, Rust and CUDA evidence, build-tool pins, plugin pins, red-`main` freeze, traceability | Meanders 15, 17, 23, 24, 29, 30; Leviathan 00, 12 | Java/Gradle/Docker/CodeBuild/Dagger/OpenEvolve gates |
+| 01 | `specs/01-architecture.md` | Nine modules, schemas, ports, dependency layers, Rust workspace and crates, Go-Rust ABI frame, Rust-CUDA bridge, Buck2 graph and wrapper rules, cache-root variables, plugin boundaries, MCP/CLI, the model registry with each model's SHA-256 and licence (ADR-0011) | Meanders 03, 25, 26, 28; Leviathan 01, 02, 08 | 24 Java modules, Spring, Kafka, OpenSearch, Compose |
+| 02 | `specs/02-data-and-connectors.md` | WordPress, XenForo, the app's own Go connectors for GSC, GA4, and Bing Webmaster (rankings and the search model), the boundary with Claude's Windsor and DataForSEO connectors, vault, retention, read-only law | Meanders 05, 13; Leviathan 03 | OpenSearch, Kafka, DataForSEO exclusion |
+| 03 | `specs/03-corpus-and-index.md` | Ingest, clean, chunk, embed, search, graph, models, Tantivy, BM25F, GLiNER and Candle NLP (Rust hot paths, ADR-0011) | Meanders 06, 21; Leviathan 04, 06, 09 | OpenSearch, Java NLP runtime, CoreNLP, C++ CPU index code |
 | 04 | `specs/04-discovery-and-gates.md` | Methods, opportunities, duplicates, cannibalization, 12 families, placement safety, exports | Meanders 07, 08, 10; Leviathan 05, 06, 07 | Java method runtime, Kafka, 700 Java classes |
 | 05 | `specs/05-ledger-and-brief.md` | Plans, reservations, blueprint, published inventory, page states, topic groups, outcomes | Meanders 09, 12; Leviathan 10 | Google Sheets ledger, two ledgers |
 | 06 | `specs/06-learning-and-ranking.md` | Features, XGBoost, evaluation, shadow mode, autotuner | Meanders 08, 21; Leviathan 07 | XGBoost4J, Tribuo, Smile runtime |
-| 07 | `specs/07-plugins.md` | Claude plugin, WordPress plugin, XenForo add-on, shared contract, check skills, connectors | Meanders 10, 11; Leviathan 10; SEO writer reference | Python scripts, PHP add-on with no spec |
-| 08 | `specs/08-ui-and-api.md` | Angular console, MCP tools, CLI, SSE, settings, approvals | Meanders 11, 12; Leviathan 10, 11 | Spring AI, WebView, React |
-| 09 | `specs/09-operations.md` | Jobs, recovery, Aegis, observability, backups, runbooks | Meanders 14, 22, 23, 30, 31; Leviathan 08 | Compose, Kafka, OpenSearch, CodeBuild |
-| 10 | `specs/10-install-and-lifecycle.md` | Windows installer, Linux packages, start, stop, update, uninstall, data preservation | New | Portable-folder design, no-installer design |
+| 07 | `specs/07-plugins.md` | Claude plugin (built around the writer zip, ADR-0004), WordPress plugin, XenForo add-on, shared contract, check skills, connectors, the plugin workflow below, reserved chat words, the writer scripts rebuilt as engine checks | Meanders 10, 11; Leviathan 10; the writer zip via `docs/plugin-inventory.md` | Python scripts, spreadsheet ledger, PHP add-on with no spec |
+| 08 | `specs/08-ui-and-api.md` | Angular console, MCP tools (the read-only tools the plugin uses to read everything it needs), CLI, SSE, settings, approvals | Meanders 11, 12; Leviathan 10, 11 | Spring AI, WebView, React |
+| 09 | `specs/09-operations.md` | Jobs, recovery, Aegis, observability, backups, runbooks | Meanders 14, 22, 23, 30, 31; Leviathan 08 | Compose, Kafka, OpenSearch, CodeBuild, Dagger |
+| 10 | `specs/10-install-and-lifecycle.md` | Windows installer, Linux packages (GoReleaser under Buck2, ADR-0006), start, stop (including the Buck2 daemon), update, uninstall, data preservation, shipping the plugin and the setup guide | New | Portable-folder design, no-installer design |
+
+## The plugin workflow
+
+The owner set this flow on 2026-12-10. Specs 02, 07, 08, and 10
+own it together; none restates another's values.
+
+1. The app installs and ships the Claude plugin
+   (`plugins/claude-leviathan/`, ADR-0004). Spec 10.
+2. The user installs the plugin in Claude. Spec 10 owns the setup
+   guide.
+3. Inside Claude, the user connects Windsor.ai (Search Console, GA4,
+   and Bing) and DataForSEO. These are Claude connectors, never app
+   connectors. Spec 07.
+4. The user connects the plugin to the engine MCP server. Claude can
+   read everything it needs to judge well: ledger, published
+   inventory, duplicates, cannibalization, links, rankings, search
+   model, and outcomes. Every tool is read-only and returns no
+   secrets. Spec 08.
+5. The app reads Search Console, GA4, and Bing Webmaster itself,
+   through its own read-only Go connectors, for rankings and the
+   search model. Spec 02.
+6. The reserved chat words keep working: "autopilot", "daily run",
+   "continue autopilot", "use fallback", "fallback mode", and in
+   pillar mode a pasted pillar URL, "go", "next", a node name,
+   "handover", and "clean copy". Spec 07.
+7. The writer's three Python checker scripts are rebuilt as engine
+   checks (Rust hot path, Go host) that Claude calls over MCP. No
+   Python ships in the plugin. Spec 07, with the rules in spec 04.
+8. Its Google Sheets ledger is replaced by the engine ledger
+   (spec 05). Humans still publish every article and approve every
+   link.
 
 ## The rewrite sequence
 
 Each step ends with one reviewed spec, committed and pushed.
 
 1. **Gates** (`00`). The first spec. It rules everything else.
+   Then the two source inventories: `docs/merge-inventory.md` for the
+   old repositories and `docs/plugin-inventory.md` for the writer zip.
+   Every source item gets one owner or a superseded reason before
+   spec 01 starts.
 2. **Architecture** (`01`). The nine modules and their walls.
 3. **Data and connectors** (`02`). WordPress, XenForo, GSC, GA4, Bing,
-   DataForSEO, Windsor, vault, retention.
+   the Claude-side connector boundary, vault, retention.
 4. **Corpus and index** (`03`). Content, embeddings, search, graph,
-   GLiNER, and ONNX.
+   GLiNER, Tantivy, and Candle (ADR-0011).
 5. **Discovery and gates** (`04`). The method catalog and the hard
    refusals.
 6. **Ledger and brief** (`05`). The noob blueprint and the single
@@ -66,10 +101,10 @@ Every spec has these sections, in this order:
 3. Design.
 4. **Test cases.**
 5. **Edge cases.**
-6. **BDD scenarios** in Given/When/Then form.
+6. **BDD scenarios.**
 7. **Clean-room implementation notes**: sources used, what was not
    copied, and why.
-8. Requirement IDs and the trace to tests and code.
+8. Requirement IDs and trace.
 9. Open questions. This must say "none" before approval.
 
 A spec without all nine sections is not ready. A spec with an open
@@ -85,8 +120,12 @@ Every new spec is checked against this list before it is approved.
 - [ ] One page identity: `(site_id, content_type, remote_id, page_number)`.
 - [ ] One ledger schema: `ledger` owns plans, states, and outcomes.
 - [ ] One method catalog: the old 700 methods become one merged list.
-- [ ] One search index: pgvector for storage, C++ LSI for serving.
-- [ ] One ranking model: native XGBoost.
+- [ ] One lexical index (Tantivy with our Rust BM25F) and one vector
+      store (pgvector), with Rust hot paths serving both.
+- [ ] One ranking model: XGBoost trained offline, served by a Rust
+      evaluator and Rust TreeSHAP (ADR-0011).
+- [ ] One inference engine per model family: Candle, with Tract only
+      as the dated safety net (ADR-0011).
 - [ ] One plugin contract: `contracts/plugin-suggestion.v1.json`.
 - [ ] One blueprint format: `blueprint.md` in the Claude plugin.
 - [ ] One place for the master prompt: `v3-prompt.md`.
@@ -95,7 +134,9 @@ Every new spec is checked against this list before it is approved.
       start, stop, update, and uninstall behavior.
 - [ ] No Python. No Java. No Gradle. No containers. PHP only in the
       two CMS plugins.
-- [ ] C++ for every hot path, with no Go fallback.
+- [ ] Rust for every CPU hot path, C++23 for CUDA only, no fallback.
+- [ ] One cache root under REQ-00-013; no tool caches elsewhere.
+- [ ] Buck2 is the only build graph; no Bazel, Dagger, or containers.
 - [ ] No PowerShell.
 - [ ] No Kafka, OpenSearch, Compose, or CodeBuild.
 - [ ] No real domain or personal identifier.
@@ -103,20 +144,28 @@ Every new spec is checked against this list before it is approved.
 ## What the old repos still give us
 
 - **Leviathan:** the governance gate, the config/job/lease/model/plugin
-  validators, five real C++ algorithms, and the Claude plugin design.
+  validators, the ideas behind five real C++ algorithms (rewritten
+  clean-room in Rust, not ported), and the Claude plugin design.
 - **Meanders:** the canonical URL algorithm, the security stack, the
   settings registry, the fenced lease and outbox SQL, the redaction and
   audit design, the 700-method catalog, the synthetic corpus, and the
   best specification set.
 
 We keep the ideas and the tests. We rewrite the code and the specs for
-Go, C++23, Angular, PostgreSQL, NATS, and Temporal.
+Go, Rust, CUDA C++23, Buck2, Angular, PostgreSQL, NATS, and Temporal.
+
+- **The writer zip:** the v3 master prompt and the reference files.
+  Every file will be mapped in `docs/plugin-inventory.md` (Baby Step
+  4c).
 
 ## The ADR policy
 
 - Old runtime ADRs that depend on Java, Spring, Gradle, Docker,
-  OpenSearch, Kafka, CodeBuild, or OpenEvolve are **superseded**, not
-  edited.
+  OpenSearch, Kafka, CodeBuild, Dagger, or OpenEvolve are
+  **superseded**, not edited.
+- New ADRs start at `docs/adr/0001`. ADR-0001 to ADR-0011 record the
+  owner decisions of 2026-12-10. Every old ADR is mapped in
+  `docs/merge-inventory.md`.
 - New ADRs are written in `docs/adr/` with one decision each.
 - Accepted ADRs are never edited except the status line.
 - Only the owner moves a Proposed ADR to Accepted.

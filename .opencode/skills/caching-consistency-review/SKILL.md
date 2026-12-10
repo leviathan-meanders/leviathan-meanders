@@ -20,7 +20,9 @@ A cache is a copy. The copy must never become the truth.
 - Eviction does not delete source data.
 - A rebuild can pause, resume, and repair.
 - Cache memory counts toward the 8 GB cap.
-- `.cache/` on disk stays under 2 GB and is pruned after 7 days.
+- The one cache root, `{CACHE_ROOT}`, stays at or under
+  4,000,000,000 bytes and is pruned after 7 days. No tool caches
+  anywhere else.
 - A cold start still answers, even if slower.
 
 ## What blocks

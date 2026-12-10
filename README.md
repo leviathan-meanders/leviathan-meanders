@@ -1,0 +1,182 @@
+# Leviathan Meanders
+
+[![CI](https://github.com/thulaen/leviathan-meanders/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/thulaen/leviathan-meanders/actions/workflows/ci.yml)
+[![Heavy tests](https://github.com/thulaen/leviathan-meanders/actions/workflows/heavy.yml/badge.svg?branch=main)](https://github.com/thulaen/leviathan-meanders/actions/workflows/heavy.yml)
+[![Security](https://github.com/thulaen/leviathan-meanders/actions/workflows/security.yml/badge.svg?branch=main)](https://github.com/thulaen/leviathan-meanders/actions/workflows/security.yml)
+[![OpenSSF Scorecard](https://api.securityscorecards.dev/projects/github.com/thulaen/leviathan-meanders/badge)](https://securityscorecards.dev/viewer/?uri=github.com/thulaen/leviathan-meanders)
+[![Open CI failures](https://img.shields.io/github/issues/thulaen/leviathan-meanders/ci-failure?label=ci%20failures)](https://github.com/thulaen/leviathan-meanders/issues?q=is%3Aissue+is%3Aopen+label%3Aci-failure)
+[![Latest release](https://img.shields.io/github/v/release/thulaen/leviathan-meanders?include_prereleases&sort=semver)](https://github.com/thulaen/leviathan-meanders/releases)
+[![Last commit](https://img.shields.io/github/last-commit/thulaen/leviathan-meanders/main)](https://github.com/thulaen/leviathan-meanders/commits/main)
+[![Go version](https://img.shields.io/github/go-mod/go-version/thulaen/leviathan-meanders)](go.mod)
+[![License](https://img.shields.io/github/license/thulaen/leviathan-meanders)](LICENSE)
+![Coverage gate](https://img.shields.io/badge/coverage%20gate-95%25-blue)
+![Mutation gate](https://img.shields.io/badge/mutation%20gate-95%25-blue)
+
+**A local, read-only SEO and content-intelligence engine for WordPress
+and XenForo.** It finds content opportunities, duplicates,
+cannibalization, and safe internal links, and turns them into a
+plain-English blueprint. Claude writes the article. A human publishes
+it. The engine never writes and never publishes.
+
+Everything runs on your own computer and opens in your browser. No
+content goes to a cloud service. Connectors are read only.
+
+> Example: the engine is the map-maker and scorekeeper. Claude is the
+> driver who writes the guidebook. You decide what gets published.
+
+## Status
+
+**Early: foundation and specifications.** There is no installer and no
+engine code yet. What exists today:
+
+- The commit gate (`cmd/lm-gate`, `internal/gate`): a Go program that
+  checks every commit and refuses anything that breaks the rules.
+- The gate specification, [`specs/00-gates.md`](specs/00-gates.md).
+- The decision records in [`docs/adr/`](docs/adr/).
+
+The badges above update on their own. "CI failures" counts open
+`ci-failure` issues; when it is not zero, `main` is red and all other
+work stops until it is fixed ([ADR-0009](docs/adr/0009-heavy-tests-on-github-and-red-main-freeze.md)).
+
+## How it works
+
+1. Connect a WordPress site and a XenForo forum, read only.
+2. The engine reads content, topics, links, and search data.
+3. It finds gaps, duplicates, cannibalization, and link ideas.
+4. It builds a blueprint for Claude.
+5. Claude writes the draft in the
+   [Claude writer plugin](docs/adr/0004-claude-writer-plugin-cockpit.md)
+   and runs its check skills.
+6. A human approves and publishes. The WordPress plugin or XenForo
+   add-on places only human-approved links, with an undo record.
+7. The engine measures the real search result and learns from it.
+
+## Technology
+
+| Part | Choice |
+|---|---|
+| Host, API, MCP | Go, Gin, on `127.0.0.1:7777` |
+| CPU hot paths | Rust ([ADR-0001](docs/adr/0001-rust-cpu-hot-paths-and-cuda-only-cpp.md)) |
+| GPU kernels | C++23 CUDA only |
+| Build graph | Buck2, pinned, local only ([ADR-0002](docs/adr/0002-buck2-top-level-build-graph.md)) |
+| Git hooks | `.githooks/` today; lefthook, pinned, from Baby Step 4b ([ADR-0005](docs/adr/0005-lefthook-replaces-githooks.md)) |
+| Release packaging | GoReleaser, under Buck2 ([ADR-0006](docs/adr/0006-goreleaser-packages-releases-under-buck2.md)) |
+| Database | PostgreSQL 19 with Apache AGE and pgvector |
+| Messages and workflows | NATS JetStream, Temporal |
+| Search | Tantivy, our own Rust BM25F, pgvector |
+| Graphs | rustworkx-core, petgraph, our own CSR PageRank |
+| Model inference | Candle on the CPU; our CUDA kernels on the GPU ([ADR-0011](docs/adr/0011-rust-engine-stack.md)) |
+| Ranking model | XGBoost, trained offline; served by a Rust evaluator and Rust TreeSHAP |
+| UI | Angular 22, Apache ECharts |
+| Platforms | Windows 11 x64, Ubuntu 24.04 and Debian 12 x64 |
+
+Not used, by rule: Python, Java, Gradle, Bazel, Dagger, containers, WSL,
+PowerShell.
+
+## Build from source
+
+You need Go 1.27.5, Git, Bash, and GNU coreutils (`timeout`). Type
+the commands in a **Git Bash** window on Windows, or a normal shell on
+Linux. Do not use cmd, PowerShell, or WSL: there a bare `bash` can
+start WSL, which is banned
+([ADR-0010](docs/adr/0010-wsl-is-banned.md)).
+
+Clone the repository from its GitHub page, then:
+
+```bash
+cd leviathan-meanders
+./scripts/tier2.sh
+./scripts/gate.sh
+```
+
+`tier2.sh` runs vet, the tests, and the 95% coverage check, and keeps
+every Go cache inside `./.cache/`.
+
+To commit, stage everything with `git add -A`, then run a plain
+`git commit -s`. The gate refuses `git commit -a`, `git commit -o`,
+and commits that name paths, because it must check exactly the index
+it signs (spec 00, TC-112).
+
+The full gate needs the vault folder beside the checkout. The vault
+holds the signing key, the pins, and the private deny-list. It is never
+in Git. Without it, the gate fails closed, on purpose. Contributors can
+run the public checks with `./scripts/ci-check.sh`.
+
+All build caches go to one folder, `./.cache/`, capped at
+4,000,000,000 bytes and pruned after 7 days
+([ADR-0003](docs/adr/0003-one-cache-root-4gb-7-day-prune.md)).
+
+## Quality gates
+
+Every commit runs the local gate: the raw Git index, UTF-8 and LF,
+file types, file and line sizes, paths, secrets, the private
+deny-list, spec headings, and a signed review receipt from 18 review
+skills. On GitHub:
+
+| Workflow | When | What |
+|---|---|---|
+| `ci.yml` | Every push and pull request | Build, format, vet, tests on Ubuntu and Windows |
+| `heavy.yml` | Nightly (every push to `main` is planned) | Race tests, coverage, mutation, fuzzing, integration, E2E |
+| `security.yml` | Push and schedule | CodeQL and `govulncheck` |
+| `scorecard.yml` | Schedule | OpenSSF Scorecard |
+
+Coverage must be at least 95%. Mutation score must be at least 95%. A
+failed heavy job opens a `ci-failure` issue automatically. The tests
+count only from the pinned official run: `go test -json` is read by
+`lm-gate gotest`, and any skipped test fails the run by name.
+
+The owner pins every file an official run executes or reads. A new or
+changed script, workflow, Git hook, `.sh` or `.bash` file, Rust tool
+config (such as `rust-toolchain.toml`, `clippy.toml`, or `deny.toml`),
+`build.rs`, or executable file is refused until it is reviewed and
+re-pinned with `scripts/pin-gate.sh`. Every re-pin is written to a
+journal in the vault, so the owner can audit each approval.
+
+## Clean-room implementation
+
+Every method in the engine is a clean-room implementation. We read
+the published idea in a paper or a patent, describe it in our own
+words, and write our own code. We never copy code, formulas, tables,
+claim text, or sentences from a paper, a patent, or another project.
+
+- Each method cites its primary source: the paper, or the patent
+  number, owner, status, and expiry date.
+- Each method has a written clean-room note: what we took (the idea),
+  what we did not copy, and why.
+- A method is "modelled on" a source. We never claim that Google or
+  any search engine uses a patent.
+- Clean-room protects against copying, not against a patent. For an
+  active patent, a written design-around names each claim step we do
+  not do, and the owner decides before the method is built.
+- The `clean-room-ip-review` skill checks all of this on every
+  commit, as one of the 12 required reviewers.
+
+Example: we may cook a dish we read about, using our own recipe. We
+may not photocopy the cookbook, and we may not use a patented oven
+without a way around it.
+
+## Contributing
+
+`main` is the only branch. Pull requests are advisory: open one from
+your fork, and a maintainer reviews it, re-runs the full gate locally,
+and commits the result to `main`. If the change adds or edits a
+pinned file (a script, workflow, hook, Rust tool config, `build.rs`,
+or executable file), the maintainer re-pins it with
+`scripts/pin-gate.sh` after the review. The merge button is off. Read
+[AGENTS.md](AGENTS.md) first; it is the rulebook for people and AI
+agents alike.
+
+## Documents
+
+- The rules: [AGENTS.md](AGENTS.md)
+- The gate: [specs/00-gates.md](specs/00-gates.md)
+- The decisions: [docs/adr/](docs/adr/)
+- The plan: [ROADMAP.md](ROADMAP.md)
+- The user manual: [docs/user-manual.md](docs/user-manual.md)
+- The hard blocks: [docs/hard-block-matrix.md](docs/hard-block-matrix.md)
+- The performance notes: [docs/performance.md](docs/performance.md)
+- The spec order: [docs/spec-rewrite-plan.md](docs/spec-rewrite-plan.md)
+
+## License
+
+Apache-2.0. See [LICENSE](LICENSE).

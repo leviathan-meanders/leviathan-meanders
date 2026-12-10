@@ -14,7 +14,7 @@ Write the test first. Then make it pass. Then keep it passing.
 - Tests assert behavior, not internal calls.
 - A test can fail for the right reason.
 - Branch coverage on changed code is 100%.
-- Mutation score on changed code is at least 90%.
+- Mutation score on changed code is at least 95%.
 - Fixtures are self-contained and do not depend on the host.
 - Fixtures are deterministic. No real clock, no real random.
 - Fixtures are realistic and schema-aligned.

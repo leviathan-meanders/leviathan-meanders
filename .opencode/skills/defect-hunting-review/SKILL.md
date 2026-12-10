@@ -1,6 +1,6 @@
 ---
 name: defect-hunting-review
-description: Use before every commit to hunt memory, pointer, numeric, and error-path defects in Go, C++23, and CUDA. Requires sanitizer, race, and fuzz evidence where the change touches native code.
+description: Use before every commit to hunt memory, pointer, numeric, and error-path defects in Go, Rust, CUDA C++23, and CUDA. Requires sanitizer, race, and fuzz evidence where the change touches native code.
 ---
 
 # Defect hunting review
@@ -26,7 +26,9 @@ This review looks for the bugs that tests often miss.
 ## Evidence required
 
 - Go: `go test -race ./...` is clean.
-- C++: ASan and UBSan are clean on the touched paths.
+- Rust: clippy is clean, Miri is clean where `unsafe` is used, and no
+  panic path exists on a hot path.
+- CUDA: compute-sanitizer is clean on the touched kernels.
 - CUDA: compute-sanitizer is clean on the touched kernels.
 - Parsers: the fuzz target ran for at least 60 seconds with no crash.
 - Every fixed defect gets a regression test that fails before the fix.

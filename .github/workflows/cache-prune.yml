@@ -1,0 +1,58 @@
+name: Cache prune
+on:
+  schedule:
+    - cron: '0 5 * * 0'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  prune:
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: write
+      contents: read
+    timeout-minutes: 15
+    steps:
+      - name: Prune caches older than 7 days and keep 4 GB
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CAP: '4000000000'
+          MAX_AGE_DAYS: '7'
+        run: |
+          set -euo pipefail
+          repo="$GITHUB_REPOSITORY"
+          tpl='{{range .actions_caches}}{{.id}} '
+          tpl="${tpl}{{.size_in_bytes}} {{.last_accessed_at}}"
+          tpl="${tpl}{{\"\\n\"}}{{end}}"
+          gh api --paginate "repos/$repo/actions/caches" \
+            --template "$tpl" > caches.txt
+          cutoff=$(date -u -d "-$MAX_AGE_DAYS days" +%Y-%m-%dT%H:%M:%SZ)
+          : > kept.txt
+          while read -r id size used; do
+            [ -n "$id" ] || continue
+            if [[ "$used" < "$cutoff" ]]; then
+              if gh api -X DELETE "repos/$repo/actions/caches/$id"; then
+                echo "Deleted cache $id: unused for $MAX_AGE_DAYS days."
+              else
+                echo "Could not delete cache $id; next run retries."
+                echo "$id $size $used" >> kept.txt
+              fi
+            else
+              echo "$id $size $used" >> kept.txt
+            fi
+          done < caches.txt
+          total=$(awk '{ s += $2 } END { printf "%.0f\n", s }' kept.txt)
+          while read -r id size used; do
+            [ "$total" -le "$CAP" ] && break
+            if gh api -X DELETE "repos/$repo/actions/caches/$id"; then
+              total=$((total - size))
+              echo "Deleted cache $id ($size bytes) to stay under 4 GB."
+            else
+              echo "Could not delete cache $id; next run retries."
+            fi
+          done < <(sort -k3 kept.txt)
+          if [ "$total" -gt "$CAP" ]; then
+            echo "Cache is still $total bytes, over the 4 GB cap." >&2
+            exit 1
+          fi
+          echo "Cache prune finished: $total bytes."

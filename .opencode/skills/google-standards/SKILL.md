@@ -1,6 +1,6 @@
 ---
 name: google-standards
-description: Apply when writing or reviewing Go, C++, CUDA, TypeScript, Angular, SQL, Bash, JSON, YAML, TOML, or Markdown. Names the exact Google style guide and the rules we enforce for each language.
+description: Apply when writing or reviewing Go, Rust, CUDA C++, TypeScript, Angular, SQL, Bash, JSON, YAML, TOML, or Markdown. Names the exact Google style guide and the rules we enforce for each language.
 ---
 
 # Skill: Google engineering standards
@@ -13,8 +13,9 @@ Every other skill assumes these rules.
 | Language | Google guide | Enforced by |
 |---|---|---|
 | Go | Google Go Style Guide | `gofmt`, `go vet` |
-| C++23 | Google C++ Style Guide | `clang-format`, `clang-tidy` |
-| CUDA | Google C++ Style Guide | `clang-format` |
+| Rust | Rust API Guidelines and the `rustfmt` default style (Google has no Rust guide) | `cargo fmt`, `cargo clippy -D warnings` |
+| CUDA C++23 | Google C++ Style Guide | `clang-format`, `clang-tidy` |
+| Starlark (Buck2) | Buck2 Starlark conventions | `starlark_fmt` (planned) |
 | TypeScript | Google TypeScript Style Guide | `eslint`, `tsc` |
 | HTML/SCSS | Angular and Google CSS conventions | `stylelint` |
 | SQL | Google SQL Style Guide | `sqlfluff` |
@@ -42,7 +43,15 @@ If a guide is silent, follow the closest guide and the code around you.
 Example: `fmt.Errorf("open corpus: %w", err)` tells the next reader
 both what we were doing and what broke.
 
-## 3. C++23 and CUDA rules
+## 3. Rust rules
+
+- `snake_case` files, functions, and variables; `PascalCase` types.
+- Typed errors with `Result`; no `unwrap` or `expect` outside tests.
+- No `unsafe` without a `// SAFETY:` comment.
+- Public items have doc comments.
+- One crate, one job. Spec 01 owns the crate list.
+
+## 3a. CUDA C++23 rules
 
 - Two-space indent, 80-column code, `snake_case` files.
 - Types are `PascalCase`, functions and variables are `snake_case`.
