@@ -17,10 +17,10 @@ jobs:
       contents: read
       actions: read
     timeout-minutes: 20
+    # Scorecard reads the repository through the GitHub API, and a
+    # published run allows no run step, so this job has no checkout
+    # (spec 00 E-66).
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-        with:
-          persist-credentials: false
       - uses: ossf/scorecard-action@23f22cd43608bae7a1f1fa2603d7314dee9538a5
         with:
           results_file: results.sarif
