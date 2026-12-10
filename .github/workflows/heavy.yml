@@ -31,7 +31,7 @@ jobs:
           git checkout -q --detach FETCH_HEAD
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
         with:
-          go-version: '1.27.x'
+          go-version: '1.27.5'
           cache: true
       - name: Race and coverage
         run: |
@@ -113,7 +113,7 @@ jobs:
           git checkout -q --detach FETCH_HEAD
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
         with:
-          go-version: '1.27.x'
+          go-version: '1.27.5'
           cache: true
       - name: Fuzz parsers
         run: |
@@ -148,7 +148,7 @@ jobs:
           git checkout -q --detach FETCH_HEAD
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
         with:
-          go-version: '1.27.x'
+          go-version: '1.27.5'
           cache: true
       - name: Tier 2
         shell: bash
@@ -180,7 +180,7 @@ jobs:
           git checkout -q --detach FETCH_HEAD
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
         with:
-          go-version: '1.27.x'
+          go-version: '1.27.5'
           cache: true
       - name: Integration tests
         shell: bash

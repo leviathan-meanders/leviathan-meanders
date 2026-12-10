@@ -2,16 +2,21 @@
 package gate
 
 import (
+	"os"
 	"os/exec"
 	"os/user"
 	"runtime"
 	"testing"
 )
 
-// secureKey strips inherited Windows ACEs so test keys are owner-only.
+// secureKey makes a test key owner-only: mode 0600 on Linux, and no
+// inherited ACEs on Windows.
 func secureKey(t *testing.T, p string) {
 	t.Helper()
 	if runtime.GOOS != "windows" {
+		if err := os.Chmod(p, 0o600); err != nil {
+			t.Fatal(err)
+		}
 		return
 	}
 	u, err := user.Current()

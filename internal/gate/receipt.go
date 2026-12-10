@@ -91,7 +91,8 @@ func readKey(root string) ([]byte, error) {
 	}
 	if runtime.GOOS != "windows" && info.Mode().Perm()&0o077 != 0 {
 		return nil, fmt.Errorf(
-			"the vault key is readable by other users")
+			"the vault key is readable by other users (mode %04o)",
+			info.Mode().Perm())
 	}
 	if err := keyACL(p); err != nil {
 		return nil, err

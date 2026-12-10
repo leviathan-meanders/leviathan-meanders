@@ -62,10 +62,33 @@ func TestWorkflowsCheckOutSHA256(t *testing.T) {
 		if len(workflowJobs(s)) == 0 {
 			t.Errorf("%s: no jobs found", f)
 		}
+		checkGoVersionPins(t, f, s)
 		for _, job := range workflowJobs(s) {
 			if msg := workflowJobProblem(job); msg != "" {
 				t.Errorf("%s: %s", f, msg)
 			}
+		}
+	}
+}
+
+// checkGoVersionPins requires every setup-go version to equal the
+// go.mod toolchain line (E-67), so CI never needs a toolchain
+// download that the offline gate build cannot make.
+func checkGoVersionPins(t *testing.T, f, s string) {
+	t.Helper()
+	mod, err := os.ReadFile(filepath.Join("..", "..", "go.mod"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := regexp.MustCompile(`(?m)^toolchain go(\S+)$`).FindSubmatch(mod)
+	if m == nil {
+		t.Fatal("go.mod has no toolchain line")
+	}
+	want := "go-version: '" + string(m[1]) + "'"
+	for _, line := range strings.Split(s, "\n") {
+		if strings.Contains(line, "go-version") &&
+			strings.TrimSpace(line) != want {
+			t.Errorf("%s: %q, want %q", f, strings.TrimSpace(line), want)
 		}
 	}
 }

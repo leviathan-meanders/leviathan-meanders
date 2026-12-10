@@ -135,35 +135,72 @@ func TestPinFinding(t *testing.T) {
 
 // TC-119: the TOML reader, the flag-name rule, and the Rust reader
 // are linear: 600 KB inputs that were quadratic before finish fast.
+// Each case builds a 100 KB and a 600 KB input from the same pattern,
+// both of which pass, and compares their times, so a slow machine does
+// not fail it: linear work grows about 6 times, quadratic about 36.
 func TestReadersAreLinear(t *testing.T) {
-	var toml strings.Builder
-	toml.WriteString("[" + strings.Repeat("a.", 50000) + "a]\n")
-	for toml.Len() < 600000 {
-		toml.WriteString("k = { x = { y = 1 } }\nm = { a + 1 }\n")
-	}
-	var sh strings.Builder
-	for sh.Len() < 600000 {
-		sh.WriteString("export GOFLAGS=\necho rustc_x my_rustc\n")
-	}
-	long := strings.Repeat("xrustc", 100000) + "\n"
-	var rs strings.Builder
-	for rs.Len() < 600000 {
-		rs.WriteString("#[cfg(test)]\n#[cfg_attr(test, derive(D))]\n")
-	}
-	cases := []struct{ path, body string }{
-		{"Cargo.toml", toml.String()},
-		{"x.sh", sh.String()},
-		{"x.yml", long},
-		{"x.rs", rs.String()},
+	cases := []struct {
+		path string
+		make func(n int) string
+	}{
+		{"Cargo.toml", linearTOML}, {"x.sh", linearShell},
+		{"x.yml", linearLongLine}, {"x.rs", linearRust},
 	}
 	for _, c := range cases {
-		start := time.Now()
-		r := checkSup(c.path, c.body)
-		if d := time.Since(start); d > 2*time.Second {
-			t.Errorf("%s took %v; limit is 2s", c.path, d)
+		small, big := c.make(100000), c.make(600000)
+		for _, body := range []string{small, big} {
+			if r := checkSup(c.path, body); !r.OK() {
+				t.Fatalf("%s must pass: %+v", c.path, r.Findings)
+			}
 		}
-		if !r.OK() {
-			t.Errorf("%s must pass: %+v", c.path, r.Findings)
+		little := max(fastestRun(c.path, small), time.Millisecond)
+		if large := fastestRun(c.path, big); large > 18*little {
+			t.Errorf("%s: 600 KB took %v, 100 KB took %v; not linear",
+				c.path, large, little)
 		}
 	}
+}
+
+// linearTOML is a dotted header one sixth of n long, then key lines.
+func linearTOML(n int) string {
+	var b strings.Builder
+	b.WriteString("[" + strings.Repeat("a.", n/12) + "a]\n")
+	for b.Len() < n {
+		b.WriteString("k = { x = { y = 1 } }\nm = { a + 1 }\n")
+	}
+	return b.String()
+}
+
+func linearShell(n int) string {
+	var b strings.Builder
+	for b.Len() < n {
+		b.WriteString("export GOFLAGS=\necho rustc_x my_rustc\n")
+	}
+	return b.String()
+}
+
+func linearLongLine(n int) string {
+	return strings.Repeat("xrustc", n/6) + "\n"
+}
+
+func linearRust(n int) string {
+	var b strings.Builder
+	for b.Len() < n {
+		b.WriteString("#[cfg(test)]\n#[cfg_attr(test, derive(D))]\n")
+	}
+	return b.String()
+}
+
+// fastestRun times the check three times and keeps the fastest, so
+// one slow moment on a shared machine does not decide the result.
+func fastestRun(path, body string) time.Duration {
+	best := time.Duration(1<<63 - 1)
+	for i := 0; i < 3; i++ {
+		start := time.Now()
+		checkSup(path, body)
+		if d := time.Since(start); d < best {
+			best = d
+		}
+	}
+	return best
 }

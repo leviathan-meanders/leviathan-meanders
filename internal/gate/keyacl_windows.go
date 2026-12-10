@@ -39,11 +39,7 @@ func keyACL(path string) error {
 		return fmt.Errorf("cannot read the vault key ACL")
 	}
 	text := decodeACL(raw)
-	allowed := map[string]bool{
-		strings.ToUpper(u.Uid): true,
-		"SY":                   true,
-		"BA":                   true,
-	}
+	allowed := aclAllowed(u.Uid)
 	found := false
 	for _, ace := range strings.Split(text, "(") {
 		f := strings.Split(strings.TrimSuffix(ace, ")"), ";")
@@ -55,13 +51,28 @@ func keyACL(path string) error {
 			strings.Trim(strings.TrimSpace(f[5]), ")"))
 		if !allowed[trustee] {
 			return fmt.Errorf(
-				"the vault key is readable by other users")
+				"the vault key is readable by other users (%s)",
+				trustee)
 		}
 	}
 	if !found {
 		return fmt.Errorf("cannot read the vault key ACL")
 	}
 	return nil
+}
+
+// aclAllowed lists the trustees that may read the key: the owner's
+// SID, SYSTEM, and Administrators. Windows writes the built-in
+// Administrator account (RID 500) as the alias LA, so LA counts as
+// the owner only when the owner is that account.
+func aclAllowed(uid string) map[string]bool {
+	uid = strings.ToUpper(uid)
+	allowed := map[string]bool{uid: true, "SY": true, "BA": true}
+	if strings.HasPrefix(uid, "S-1-5-21-") &&
+		strings.HasSuffix(uid, "-500") {
+		allowed["LA"] = true
+	}
+	return allowed
 }
 
 func decodeACL(b []byte) string {

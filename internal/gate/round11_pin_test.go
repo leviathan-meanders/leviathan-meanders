@@ -70,6 +70,11 @@ func TestRound11PinJournal(t *testing.T) {
 		"tools/run.txt": "y\n", "readme.md": "doc\n",
 		"rust-toolchain.toml": "[toolchain]\n"})
 	runGit(t, dir, "update-index", "--chmod=+x", "tools/run.txt")
+	// Linux reads the mode from disk too, so match the index.
+	if err := os.Chmod(filepath.Join(dir, "tools", "run.txt"),
+		0o755); err != nil {
+		t.Fatal(err)
+	}
 	for i := 0; i < 2; i++ {
 		if out, err := runPin(t, dir, "test.bot-1"); err != nil {
 			t.Fatalf("pin %d failed: %v\n%s", i, err, out)

@@ -20,8 +20,10 @@ func TestKeyPermissions(t *testing.T) {
 	if err := os.Chmod(p, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := readKey("/repo"); err == nil {
-		t.Fatal("a world-readable key must fail")
+	if _, err := readKey("/repo"); err == nil ||
+		!strings.Contains(err.Error(), "(mode 0644)") {
+		t.Fatalf("a world-readable key must fail naming its mode: %v",
+			err)
 	}
 	if err := os.Chmod(filepath.Join(vault, "policy",
 		"gate.key"), 0o600); err != nil {

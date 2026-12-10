@@ -172,6 +172,12 @@ number of open failures.
   (3.2 GB).
 - If the gate says the cache is too big, delete the whole `.cache`
   folder. It is always safe; the next build is just slower.
+- If the gate says "the vault key is readable by other users", the
+  brackets say why: the file mode on Linux, or who can read it on
+  Windows. Make the key readable by you only:
+  `chmod 600` on Linux; on Windows, remove every other user from the
+  file's Security tab. `LA` is accepted only when you sign in as the
+  built-in Administrator account.
 - Where models come from: the app downloads each AI model file itself
   and checks it against a pinned fingerprint (SHA-256). You never
   convert or install a model by hand. Model files and the search index
