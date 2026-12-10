@@ -849,7 +849,10 @@ Tier 3 (release and nightly) runs the built checks on Ubuntu: mutation
 at 95%, race tests, fuzzing, integration tests when the build tag
 exists, E2E when the UI exists, and the benchmark guard. The nightly
 benchmark guard compares HEAD with its parent and fails a regression
-above 10% in `ns/op` or `allocs/op`. A Windows job runs Tier 2 and
+above 10% in `ns/op` or `allocs/op`. Mutation never asks for more
+threads than the machine has: `scripts/cpu-plan.sh` divides the core
+count by the threads each job uses, and the run exports that thread
+count as `GOMAXPROCS` (E-68). A Windows job runs Tier 2 and
 race tests nightly. The full Tier 3 matrix on both platforms is
 planned. The rest are planned, not built: Rust, C++ CUDA, and
 TypeScript function length, hot-path scans, Rust evidence (3.5.1),
@@ -911,7 +914,7 @@ journalled, and the commit still needs the 12-reviewer receipt).
 | TC-18 | Mark a test as skipped: `t.Skip()`, `x.Skip()` with another receiver name, a method value (`s := t.SkipNow; s()`), a `TestMain` that never calls `m.Run()`, a `//go:build` or `// +build` line in a `_test.go` file (except exactly `//go:build integration`), and a `_plan9_test.go` name, a `TestMain` that exits before `m.Run()`, a test file with no `Test` function, an `a_darwin.b_test.go` name, and a Go file under `testdata/`, `vendor/`, or a `_`/`.` folder, or a nested `go.mod`, a `TestMain` that prints forged result lines as plain text, a package with no test files, an integration file named `_windows_test.go`, and a `sub/GO.MOD`, a `helpers_Test.go` name, and a `//\f+build ignore` line with odd white space | Each is blocked. The pinned official Go run (`go test -json`, read by `lm-gate gotest`) is the authority: it refuses `x.Skip()` and the method value by test name. The text rules are an early warning and refuse `t.Skip()`, the `TestMain`, the build line, and the platform name at commit; `_windows_test.go` and `_linux_test.go` pass, and a package with no test files fails. A test written on purpose to print forged result lines is a Known limit, caught by review. A wrong-case name is refused with "Go runs tests only from files ending in lower-case _test.go"; an odd-space build line is refused like any build line. | 1, 2 |
 | TC-19 | Drop coverage to 94% | Blocked | 2 |
 | TC-20 | Drop mutation to 89% | Blocked | 3 |
-| TC-21 | Add `//nolint` | Blocked | 1 |
+| TC-21 | Add `//nolint`; or put the `NOLINT` marker anywhere in a line, such as `// reason NOLINT(x)`, `// xNOLINT`, `/* ok NOLINTNEXTLINE */`, `NOLINTBEGIN`, or `NOLINTEND`; then name the `nolintlint` linter in a config file | Each marker is blocked; the linter name passes, since a longer word is not the marker | 1 |
 | TC-22 | Push with `git push --no-verify` | The local hook is skipped; only remote branch protection can block it | 2 |
 | TC-23 | Commit without an 18-skill receipt | Blocked | 1 |
 | TC-24 | Use a stale receipt from an earlier tree | Blocked | 1 |
@@ -950,7 +953,7 @@ journalled, and the commit still needs the 12-reviewer receipt).
 | TC-57 | Stage a 6 MB code file or a 51 MB document | Blocked | 1 |
 | TC-58 | Stage a `.sh` file with a Python shebang, and a `.bash` file with no shebang | Both blocked: `.sh`, `.bash`, and hook files need a Bash shebang | 1 |
 | TC-59 | Stage `nul.md`, or `foo` plus `Foo/bar.md` | Blocked | 1 |
-| TC-60 | Stage a secret, then clean the working tree | Blocked; the gate reads the index | 1 |
+| TC-60 | Stage a secret, then clean the working tree; then start the gate with `GIT_DIR`, `git_dir`, or `git_config_count` set | Blocked; the gate reads the index; Git never sees those variables, in any letter case | 1 |
 | TC-61 | Stage a spec with a wrong section title | Blocked | 1 |
 | TC-62 | Replace the `LICENSE` text with GPL | Blocked | 1 |
 | TC-63 | Stage a `.js`, `.jsx`, `.mjs`, or `.cjs` file | Blocked | 1 |
@@ -1009,11 +1012,12 @@ journalled, and the commit still needs the 12-reviewer receipt).
 | TC-116 | Change a staged blob, or stage a path that matched HEAD, between the gate's two index reads | Fails with "the index changed while the gate read it; retry" | 1 |
 | TC-117 | Fill the cache past the entry cap with old files after new ones, or with old empty folders | The old files and folders are pruned; only kept entries count | 1 |
 | TC-118 | Stage a new `scripts/x.sh`, a `tools/y.bash`, a `.githooks/` file, a `.github/workflows/` or `.github/actions/` file, a `rust-toolchain`, `rust-toolchain.toml`, `.cargo/config`, `.cargo/config.toml`, `.cargo/audit.toml`, `audit.toml`, `clippy.toml`, `.clippy.toml`, `rustfmt.toml`, `.rustfmt.toml`, `deny.toml`, `.deny.toml`, `deny.exceptions.toml`, `.deny.exceptions.toml`, or `build.rs` at any depth and in any case, or any file with mode `100755` (such as `tools/ld.conf`), that is not in the owner pin list; then change a pinned file without a re-pin; then run `scripts/pin-gate.sh` twice with no change, once after one change, with a `PIN_ACTOR` holding a blank, newline, `;`, or non-ASCII letter, and with an old pin list that cannot be read | Each unpinned file is blocked with "this script, workflow, or tool config is not approved by the owner" and the fix "ask the owner to review it and run scripts/pin-gate.sh"; `engine_rust/src/build_x.rs`, a root `config.toml`, and `Cargo.toml` are not pinned kinds; the changed file is blocked by the gate pin check; after the owner re-pins, both pass. pin-gate.sh pins every new kind and not a plain doc; the second no-change run journals `changed=none`; one change journals only that path; a bad `PIN_ACTOR` or an unreadable old list fails loudly and writes no pins and no journal line | 1 |
-| TC-119 | Stage `.toml` files whose arrays, inline tables, or both mixed nest 65 levels deep, and ones that nest 64 levels | Each 65-level file is blocked as nested more than 64 deep, in linear time (a 100,000-deep array too); each 64-level file passes; the readers are timed as a ratio: each case builds a 100 KB and a 600 KB input from one pattern, both pass, and the fastest of three runs of the large one must stay under 18 times the small one, so a slow CI machine does not fail them | 1 |
+| TC-119 | Stage `.toml` files whose arrays, inline tables, or both mixed nest 65 levels deep, and ones that nest 64 levels | Each 65-level file is blocked as nested more than 64 deep, in linear time (a 100,000-deep array too); each 64-level file passes; the readers are timed as a ratio: each case builds a 100 KB and a 600 KB input from one pattern, both pass, and they are timed back to back as a pair, so a busy moment slows both alike; a majority of up to three pairs decides: the case passes when two pairs have the large one within 18 times the small one (with a 2 ms floor on the small time) and fails when two do not, so one noisy pair can neither fail a linear reader on a slow CI machine nor pass a quadratic one | 1 |
 | TC-120 | Sign with a gate key that others can read: a world-readable key on Linux, or a key readable by Everyone on Windows; then with an owner-only key | The open key is refused and signing stops, naming what makes it open (the file mode on Linux, the trustee on Windows); the owner-only key is read; when the owner is the built-in Administrator (RID 500), Windows names it `LA` and that alias counts as the owner | 1 |
 | TC-121 | Hide a Go test from `go test ./...`: an `ignore ./sub` line in `go.mod`, a `_test.go` file in `package documentation`, a cgo test file in a cgo-off run; and list the tests of an integration file with and without the tag | The official run names each hidden test with "test <package> <Test> never ran in the official run"; the `ignore` line is also refused at commit with "a go.mod ignore line hides packages from go test ./..." and the documentation file with "Go never builds a file in package documentation, so its tests never run"; an integration file is expected only when the run passes `--tags integration` | 1, 2 |
 | TC-122 | Put a symlink (Linux) or a junction (Windows) inside the cache folder | The cache check refuses it with "the cache contains a link or reparse point" and never follows it | 1 |
 | TC-123 | Read every workflow under `.github/workflows/` | No step uses `actions/checkout`; each job that reads repository files (runs `go`, a script, or CodeQL) starts with `git init --object-format=sha256`, a fetch of `$GITHUB_SHA`, and a detached checkout; the published Scorecard job has no `run` step; every setup-go `go-version` equals the go.mod toolchain version | 2 |
+| TC-124 | Ask `scripts/cpu-plan.sh` for 1, 2, and all-cores threads per job, with `OMP_NUM_THREADS` and `OMP_THREAD_LIMIT` set; then for 0, `08`, `x`, `-1`, `2.5`, an empty value, a five-digit value, a 20-digit value, and one more than the cores; then give it a core count that is empty, zero, not a number, or too long; then change the heavy workflow's mutation step, or add a line that names Gremlins to any workflow | The plan prints cores divided by threads per job, counted from the machine and not from the two variables, so jobs x threads never exceeds the cores; each bad value or bad core count is refused with exit 3 and no output; the mutation step is pinned byte for byte by a test, takes `--workers`, `--map-workers`, and `--test-cpu` from `cpu-plan.sh`, and exports `GOMAXPROCS`; any changed step, second run, or other line that names Gremlins in a `.yml` or `.yaml` workflow fails the test | 2 |
 
 Tier 0 means a review-process rule that the gate cannot observe. The
 receipt records the wave and session IDs so a human can audit it.
@@ -1089,6 +1093,9 @@ receipt records the wave and session IDs so a human can audit it.
 | E-65 | A Go test is hidden by any means the stream cannot show: a `go.mod` `ignore` line, a `package documentation` file, a folder `go test ./...` skips, a nested module, or a cgo file in a cgo-off run | `lm-gate gotest` reads every tracked `_test.go` file itself (`go/parser`, and `go/build` with cgo on and the run's tags) and lists every `Test` and `Fuzz` function the run should build on its platform. Each one without a run event is refused by name: "test <package> <Test> never ran in the official run". A build line or a platform file name also hides a file from the list, so the text rules refuse those (E-62, E-63). Deliberate forgery of run events stays a Known limit |
 | E-66 | The repository uses Git SHA-256 object names, which `actions/checkout` cannot fetch ("couldn't find remote ref") | Every workflow checks out with plain `git`: `git init --object-format=sha256`, fetch `$GITHUB_SHA`, detached checkout; the published Scorecard job reads through the GitHub API and has no checkout, since it allows no `run` step; a test refuses `actions/checkout` in any workflow |
 | E-67 | CI runs on GitHub machines that differ from the owner's PC: Linux file modes, the Windows built-in Administrator account, slower CPUs, and a Go toolchain that `setup-go` installs outside the cache root | Workflows pin Go to the exact go.mod toolchain version, and a test (TC-123) refuses any setup-go version that differs; test keys are mode 0600 on Linux; the Windows key check accepts `LA` only for a RID 500 owner; timing tests compare ratios, not wall-clock limits |
+| E-68 | A heavy run asks for more threads than the machine has, for example 20 mutation workers that each use 2 threads on 20 cores; tests queue for a core, and mutants that the tests would catch time out from waiting | `scripts/cpu-plan.sh` sets the job count to the cores divided by the threads per job and refuses any value that cannot fit or that Bash cannot compare; the run exports `GOMAXPROCS` so tests, test mapping, and compiles stay inside the budget; a test (TC-124) pins every workflow line that names Gremlins, so a hard-coded count needs a reviewed change to the test. Known limit: a run that hides the tool's name, a job-level setting such as `GOFLAGS`, or a written Gremlins config file is not seen by that test; workflow pins (REQ-00-106), the flag-name rule, and review cover them |
+| E-69 | The lint marker sits later in the line, as in `// reason NOLINT(x)` or `/* ok NOLINTNEXTLINE */`, where a rule that only looks right after the comment sign misses it | The marker is refused anywhere in a line of a source or config file, with its `NEXTLINE`, `BEGIN`, and `END` forms, in any letter case; the upper-case marker is also refused right after a letter, digit, or underscore, as in `// xNOLINT`, since clang-tidy reads it there; a longer word such as `nolintlint` is not the marker |
+| E-70 | Windows reads environment names in any case, so `git_dir` or `git_config_count` redirects Git even though the gate drops `GIT_DIR` and `GIT_CONFIG_*` | The gate compares every environment name in upper case on every platform before it starts Git |
 
 ## 6. BDD scenarios
 
@@ -1303,8 +1310,8 @@ official run" and names the test, even though no text rule saw it.
 | REQ-00-018 | No GPL, AGPL, SSPL, or CC-BY-NC | TC-17 | E-01 |
 | REQ-00-019 | 100% of tests pass | TC-72 | E-01 |
 | REQ-00-020 | Coverage at least 95% | TC-19 | E-01 |
-| REQ-00-021 | Mutation at least 95% | TC-20 | E-01 |
-| REQ-00-022 | Zero suppressions | TC-21 | E-01 |
+| REQ-00-021 | Mutation at least 95%, never on more threads than the machine has | TC-20, TC-124 | E-01, E-68 |
+| REQ-00-022 | Zero suppressions | TC-21 | E-01, E-69 |
 | REQ-00-023 | No hook bypass | TC-22 | E-10 |
 | REQ-00-024 | 18-skill gate on every commit | TC-23 | E-01 |
 | REQ-00-025 | 6 builder skills | TC-23 | E-01 |
@@ -1351,7 +1358,7 @@ official run" and names the test, even though no text rule saw it.
 | REQ-00-066 | Size caps and memory caps are fixed values | TC-57 | E-06, E-02 |
 | REQ-00-067 | Scripts (`.sh`, `.bash`, and hooks) carry a Bash shebang | TC-58 | E-15 |
 | REQ-00-068 | Paths are safe on Windows and Linux | TC-59, TC-66, TC-67 | E-18, E-19, E-04, E-05 |
-| REQ-00-069 | The gate reads the raw index | TC-60 | E-03 |
+| REQ-00-069 | The gate reads the raw index | TC-60 | E-03, E-70 |
 | REQ-00-070 | One new spec per commit | TC-47 | E-21 |
 | REQ-00-071 | The LICENSE file is Apache-2.0 | TC-62, TC-16 | E-01 |
 | REQ-00-072 | TypeScript only; no first-party JavaScript | TC-63 | E-01 |

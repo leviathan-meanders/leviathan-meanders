@@ -133,12 +133,12 @@ func safeEnv() []string {
 		"GIT_ALTERNATE_OBJECT_DIRECTORIES": true,
 		"GIT_NAMESPACE":                    true, "GIT_SHALLOW_FILE": true,
 	}
-	env := make([]string, 0, len(os.Environ())+1)
+	var env []string
 	for _, kv := range os.Environ() {
-		key := kv
-		if i := strings.IndexByte(kv, '='); i >= 0 {
-			key = kv[:i]
-		}
+		// Windows reads a variable name in any case, so git_dir is
+		// GIT_DIR there. Names are compared in upper case everywhere.
+		name, _, _ := strings.Cut(kv, "=")
+		key := strings.ToUpper(name)
 		if drop[key] || strings.HasPrefix(key, "GIT_CONFIG_") {
 			continue
 		}

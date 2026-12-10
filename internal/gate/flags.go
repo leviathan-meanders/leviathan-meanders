@@ -53,7 +53,7 @@ const flagSplit = " \t\r\n\"'[]{},=\x1f"
 // flagTokens splits a flags value on the flagSplit bytes.
 func flagTokens(s string) []string {
 	return strings.FieldsFunc(s, func(r rune) bool {
-		return r < 0x80 && strings.ContainsRune(flagSplit, r)
+		return strings.ContainsRune(flagSplit, r)
 	})
 }
 

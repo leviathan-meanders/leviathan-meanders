@@ -134,10 +134,14 @@ func TestPinFinding(t *testing.T) {
 }
 
 // TC-119: the TOML reader, the flag-name rule, and the Rust reader
-// are linear: 600 KB inputs that were quadratic before finish fast.
-// Each case builds a 100 KB and a 600 KB input from the same pattern,
-// both of which pass, and compares their times, so a slow machine does
-// not fail it: linear work grows about 6 times, quadratic about 36.
+// are linear: inputs that were quadratic before finish fast. Each case
+// builds a 100 KB and a 600 KB input from the same pattern, both of
+// which pass, and times them back to back as a pair, so a busy moment
+// slows both alike: linear work grows about 6 times, quadratic about
+// 36. The case is decided by a majority of up to three pairs: it
+// passes when two pairs are within 18 times and fails when two are
+// not, so one noisy pair can neither pass a slow reader nor fail a
+// fast one.
 func TestReadersAreLinear(t *testing.T) {
 	cases := []struct {
 		path string
@@ -153,10 +157,10 @@ func TestReadersAreLinear(t *testing.T) {
 				t.Fatalf("%s must pass: %+v", c.path, r.Findings)
 			}
 		}
-		little := max(fastestRun(c.path, small), time.Millisecond)
-		if large := fastestRun(c.path, big); large > 18*little {
-			t.Errorf("%s: 600 KB took %v, 100 KB took %v; not linear",
-				c.path, large, little)
+		if ratios, ok := linearPairs(c.path, small, big); !ok {
+			t.Errorf("%s: 600 KB took %v times as long as 100 KB "+
+				"in two of %d pairs; not linear",
+				c.path, ratios, linearTries)
 		}
 	}
 }
@@ -191,16 +195,32 @@ func linearRust(n int) string {
 	return b.String()
 }
 
-// fastestRun times the check three times and keeps the fastest, so
-// one slow moment on a shared machine does not decide the result.
-func fastestRun(path, body string) time.Duration {
-	best := time.Duration(1<<63 - 1)
-	for i := 0; i < 3; i++ {
+// linearTries is how many small-then-large pairs one case may time.
+const linearTries = 3
+
+// linearPairs times the small input, then the large one, as a pair,
+// until two pairs agree: two within 18 times pass, two over 18 fail.
+// It returns the ratios it saw and the verdict. The small time has a
+// 2 ms floor, so a reader too fast to time well cannot fail on noise.
+func linearPairs(path, small, big string) ([]float64, bool) {
+	var ratios []float64
+	pass, fail := 0, 0
+	for range linearTries {
 		start := time.Now()
-		checkSup(path, body)
-		if d := time.Since(start); d < best {
-			best = d
+		checkSup(path, small)
+		little := max(time.Since(start), 2*time.Millisecond)
+		start = time.Now()
+		checkSup(path, big)
+		ratio := float64(time.Since(start)) / float64(little)
+		ratios = append(ratios, ratio)
+		if ratio <= 18 {
+			pass++
+		} else {
+			fail++
+		}
+		if pass == 2 || fail == 2 {
+			break
 		}
 	}
-	return best
+	return ratios, pass >= 2
 }

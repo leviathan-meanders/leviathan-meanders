@@ -38,14 +38,14 @@ var rustMacroAttr = regexp.MustCompile(`#\s*!?\s*(?:\[\s*)?\$`)
 var rustToolCfg = regexp.MustCompile(`\b(clippy|rustfmt)`)
 
 // rustToolMsg is the finding for a cfg that names clippy or rustfmt.
-const rustToolMsg = "a cfg or cfg_attr that names clippy or rustfmt " +
-	"is not allowed"
+var rustToolMsg = cat("a cfg or cfg_attr that names clippy or rustfmt ",
+	"is not allowed")
 
 // rustAttrAllow finds a lint allowance or an ignored test in a
 // cfg_attr body. It reads the original text, strings and comments
 // kept, so it is strict.
-var rustAttrAllow = regexp.MustCompile(`\b(allow|expect|ig` +
-	`nore)\b`)
+var rustAttrAllow = regexp.MustCompile(cat(`\b(allow|expect|ig`,
+	`nore)\b`))
 
 // rustFixedCfg finds a fixed condition: an empty any() or all(), or
 // the word true or false. It reads the body with strings blanked, so
@@ -54,8 +54,8 @@ var rustFixedCfg = regexp.MustCompile(
 	`\b(any|all)\s*\(\s*\)|\b(true|false)\b`)
 
 // rustFragMsg is the finding for an attribute a macro can rewrite.
-const rustFragMsg = "an attribute built from a macro fragment is " +
-	"not allowed"
+var rustFragMsg = cat("an attribute built from a macro fragment is ",
+	"not allowed")
 
 // rustAttrFinding returns the 1-based line and message of the first
 // refused cfg, cfg_attr, or macro-built attribute, or 0 and "". It
@@ -72,7 +72,7 @@ func rustAttrFinding(view, src string) (int, string) {
 			continue // inside the attribute read just before
 		}
 		end := rustAttrEnd(view, m[1])
-		if end < 0 {
+		if end == -1 {
 			return lineOf(view, m[0]),
 				"a Rust cfg attribute is never closed"
 		}
@@ -106,7 +106,7 @@ func rustAttrBodyFinding(view, src string, m []int, end int) string {
 		return ""
 	}
 	for _, p := range rustPathItem.FindAllStringIndex(code, -1) {
-		if rustLiteralEnd(view, src, m[1]+p[1]) < 0 {
+		if rustLiteralEnd(view, src, m[1]+p[1]) == -1 {
 			return rustOutsideMsg
 		}
 	}
@@ -115,10 +115,7 @@ func rustAttrBodyFinding(view, src string, m []int, end int) string {
 
 // clip40 cuts a token to 40 bytes for a message.
 func clip40(s string) string {
-	if len(s) > 40 {
-		return s[:40]
-	}
-	return s
+	return s[:min(len(s), 40)]
 }
 
 // rustAttrEnd scans the code view from just after the opening ( of an
@@ -186,7 +183,12 @@ func rustNameByte(c byte) bool {
 // blockCommentLen returns the length of a nested /* */ comment.
 func blockCommentLen(src string, i int) int {
 	depth := 0
-	for j := i; j+1 < len(src); {
+	j := i
+	// Every pass moves j forward, so len(src) passes are enough.
+	for range len(src) {
+		if j+1 >= len(src) {
+			break
+		}
 		switch src[j : j+2] {
 		case "/*":
 			depth++
@@ -206,13 +208,19 @@ func blockCommentLen(src string, i int) int {
 
 // quotedLen returns the length of a "..." string with escapes.
 func quotedLen(src string, i int) int {
-	for j := i + 1; j < len(src); j++ {
+	j := i + 1
+	// Every pass moves j forward, so len(src) passes are enough.
+	for range len(src) {
+		if j >= len(src) {
+			break
+		}
 		switch src[j] {
 		case '\\':
 			j++
 		case '"':
 			return j + 1 - i
 		}
+		j++
 	}
 	return -1
 }

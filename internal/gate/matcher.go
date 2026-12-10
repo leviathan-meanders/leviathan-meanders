@@ -72,7 +72,12 @@ func (m *denyMatcher) buildFail() {
 		queue = queue[1:]
 		for c, v := range m.nodes[u].next {
 			f := m.nodes[u].fail
-			for f != 0 {
+			// A fail link always moves closer to the root, so the
+			// walk ends within len(m.nodes) steps.
+			for range len(m.nodes) {
+				if f == 0 {
+					break
+				}
 				if _, ok := m.nodes[f].next[c]; ok {
 					break
 				}
@@ -81,11 +86,8 @@ func (m *denyMatcher) buildFail() {
 			if w, ok := m.nodes[f].next[c]; ok && w != v {
 				m.nodes[v].fail = w
 			}
-			m.nodes[v].out = m.nodes[v].plen
-			if o := m.nodes[m.nodes[v].fail].out; o >
-				m.nodes[v].out {
-				m.nodes[v].out = o
-			}
+			m.nodes[v].out = max(m.nodes[v].plen,
+				m.nodes[m.nodes[v].fail].out)
 			queue = append(queue, v)
 		}
 	}
@@ -96,7 +98,8 @@ func (m *denyMatcher) find(b []byte) int {
 	state := 0
 	for i := 0; i < len(b); i++ {
 		c := lowerByte(b[i])
-		for {
+		// The fail walk ends at the root within len(m.nodes) steps.
+		for range len(m.nodes) {
 			if nxt, ok := m.nodes[state].next[c]; ok {
 				state = nxt
 				break

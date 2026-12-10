@@ -64,7 +64,7 @@ func ReadGoTestJSON(r io.Reader) (GoTestRun, error) {
 	run := GoTestRun{Ran: map[string]bool{}}
 	lr := &io.LimitedReader{R: r, N: maxGoTestJSON + 1}
 	sc := bufio.NewScanner(lr)
-	sc.Buffer(make([]byte, 0, 64*1024), maxGoTestLine)
+	sc.Buffer(nil, maxGoTestLine)
 	st := newGoTestState()
 	n := 0
 	for sc.Scan() {
@@ -95,7 +95,7 @@ func ReadGoTestJSON(r io.Reader) (GoTestRun, error) {
 // goTestState follows the packages of one stream.
 type goTestState struct {
 	outputs map[string]*strings.Builder
-	ran     map[string]int
+	ran     map[string]bool
 	done    map[string]bool
 	order   []string
 	out     strings.Builder
@@ -103,7 +103,7 @@ type goTestState struct {
 
 func newGoTestState() *goTestState {
 	return &goTestState{outputs: map[string]*strings.Builder{},
-		ran: map[string]int{}, done: map[string]bool{}}
+		ran: map[string]bool{}, done: map[string]bool{}}
 }
 
 // add records one event and the package bookkeeping around it.
@@ -116,7 +116,7 @@ func (s *goTestState) add(run *GoTestRun, ev goTestEvent) {
 		s.order = append(s.order, p)
 	}
 	if ev.Action == "run" && ev.Test != "" {
-		s.ran[p]++
+		s.ran[p] = true
 		if !strings.Contains(ev.Test, "/") {
 			run.Ran[p+" "+ev.Test] = true
 		}
@@ -127,7 +127,7 @@ func (s *goTestState) add(run *GoTestRun, ev goTestEvent) {
 	if ev.Test == "" && (ev.Action == "pass" || ev.Action == "fail" ||
 		ev.Action == "skip") {
 		s.done[p] = true
-		if ev.Action != "fail" && s.ran[p] == 0 {
+		if ev.Action != "fail" && !s.ran[p] {
 			run.NoTests = append(run.NoTests, p)
 		}
 	}

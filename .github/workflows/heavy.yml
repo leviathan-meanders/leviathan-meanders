@@ -79,12 +79,21 @@ jobs:
           "$BASH" scripts/bench-guard.sh \
             .cache/bench-base.txt .cache/bench-new.txt 10
       - name: Mutation tests
+        timeout-minutes: 75
         run: |
+          set -euo pipefail
           GOBIN="$RUNNER_TEMP/bin" go install \
             github.com/go-gremlins/gremlins/cmd/gremlins@v0.8.0
+          # Never more test threads than cores (spec 00 E-68): jobs x
+          # threads per job fits the runner, and GOMAXPROCS caps every
+          # Go process the run starts.
+          per=2
+          jobs=$("$BASH" scripts/cpu-plan.sh "$per")
+          export GOMAXPROCS="$per"
           "$RUNNER_TEMP/bin/gremlins" unleash ./internal/gate \
             --threshold-efficacy 95 --threshold-mcover 95 \
-            --workers 4 --test-selection \
+            --workers "$jobs" --test-cpu "$per" \
+            --map-workers "$jobs" --test-selection \
             --timeout-min 30s --timeout-max 2m \
             --output .cache/gremlins.json \
             --fail-on=timed-out,errored

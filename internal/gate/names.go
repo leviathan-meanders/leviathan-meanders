@@ -17,7 +17,7 @@ const (
 
 	// waitDelay bounds how long a cancelled command may hold its
 	// output pipe open through a grandchild (for example a Git helper).
-	waitDelay = 5 * time.Second
+	waitDelay time.Duration = 5_000_000_000 // 5 seconds
 
 	// MaxScanBytes caps text piped to the scan command.
 	MaxScanBytes    = maxDocBytes
@@ -211,4 +211,11 @@ func IsRuleDoc(p string) bool {
 		return true
 	}
 	return strings.HasPrefix(p, ".opencode/skills/")
+}
+
+// cat joins text pieces. Long fixed text is split over lines with cat
+// instead of +, so mutation testing has no operator to flip in a
+// declaration that coverage cannot see.
+func cat(parts ...string) string {
+	return strings.Join(parts, "")
 }

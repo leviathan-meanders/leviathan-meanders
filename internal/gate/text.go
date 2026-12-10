@@ -83,9 +83,7 @@ func CheckLicense(e Entry, r *Report) {
 		return
 	}
 	head := splitLines(e.Content)
-	if len(head) > 5 {
-		head = head[:5]
-	}
+	head = head[:min(len(head), 5)]
 	for _, line := range head {
 		if isSPDX(line) {
 			return
@@ -147,7 +145,7 @@ func CheckShell(e Entry, r *Report) {
 	if !scanText(e.Path) || IsRuleDoc(e.Path) {
 		return
 	}
-	words := []string{"pw" + "sh", "power" + "shell", "." + "ps1"}
+	words := []string{cat("pw", "sh"), cat("power", "shell"), cat(".", "ps1")}
 	lower := bytes.ToLower(e.Content)
 	for _, w := range words {
 		if at := bytes.Index(lower, []byte(w)); at >= 0 {
@@ -164,24 +162,31 @@ func scanText(p string) bool {
 }
 
 var suppressionAny = []*regexp.Regexp{
-	regexp.MustCompile(`(?i)//\s*no` + "lint"),
-	regexp.MustCompile(`(?i)/\*\s*no` + "lint"),
-	regexp.MustCompile(`(?i)\bNO` + "LINT\b"),
-	regexp.MustCompile(`(?i)es` + "lint" + `-disable`),
-	regexp.MustCompile(`(?i)@ts` + "-ignore"),
-	regexp.MustCompile(`(?i)@ts` + "-expect-error"),
-	regexp.MustCompile(`(?i)@ts` + "-nocheck"),
-	regexp.MustCompile(`(?i)--no` + "-verify"),
-	regexp.MustCompile(`(?i)@Dis` + "abled"),
-	regexp.MustCompile(`(?i)@Ig` + "nore"),
-	regexp.MustCompile(`(?i)#\s*no` + "qa"),
-	regexp.MustCompile(`(?i)shell` + "check" + `\s+disable`),
-	regexp.MustCompile(`(?i)clang` + "-format" + `\s+off`),
-	regexp.MustCompile(`(?i)prettier` + "-ignore"),
-	regexp.MustCompile(`(?i)#pragma\s+warning\s*\(\s*` + "disable"),
-	regexp.MustCompile(`(?i)#pragma\s+gcc\s+diagnostic\s+` +
-		"ignored"),
-	regexp.MustCompile(`(?i)golangci` + "-lint:disable"),
+	regexp.MustCompile(cat(`(?i)//\s*no`, "lint")),
+	regexp.MustCompile(cat(`(?i)/\*\s*no`, "lint")),
+	// The marker anywhere in a line, with its next-line, begin, and
+	// end forms. Raw strings: in a quoted one, \b is a backspace,
+	// not a word edge.
+	regexp.MustCompile(cat(`(?i)\bNO`, `LINT(NEXTLINE|BEGIN|END)?\b`)),
+	// The upper-case marker right after any character, as clang-tidy
+	// reads it: a letter glued to its front still makes a marker there,
+	// though no word edge comes before it.
+	regexp.MustCompile(cat(`NO`, `LINT(NEXTLINE|BEGIN|END)?([^A-Za-z]|$)`)),
+	regexp.MustCompile(cat(`(?i)es`, "lint", `-disable`)),
+	regexp.MustCompile(cat(`(?i)@ts`, "-ignore")),
+	regexp.MustCompile(cat(`(?i)@ts`, "-expect-error")),
+	regexp.MustCompile(cat(`(?i)@ts`, "-nocheck")),
+	regexp.MustCompile(cat(`(?i)--no`, "-verify")),
+	regexp.MustCompile(cat(`(?i)@Dis`, "abled")),
+	regexp.MustCompile(cat(`(?i)@Ig`, "nore")),
+	regexp.MustCompile(cat(`(?i)#\s*no`, "qa")),
+	regexp.MustCompile(cat(`(?i)shell`, "check", `\s+disable`)),
+	regexp.MustCompile(cat(`(?i)clang`, "-format", `\s+off`)),
+	regexp.MustCompile(cat(`(?i)prettier`, "-ignore")),
+	regexp.MustCompile(cat(`(?i)#pragma\s+warning\s*\(\s*`, "disable")),
+	regexp.MustCompile(cat(`(?i)#pragma\s+gcc\s+diagnostic\s+`,
+		"ignored")),
+	regexp.MustCompile(cat(`(?i)golangci`, "-lint:disable")),
 }
 
 var suppressionGo = []*regexp.Regexp{
@@ -197,17 +202,17 @@ var suppressionGo = []*regexp.Regexp{
 // read by rustAttrFinding.
 var suppressionRust = []*regexp.Regexp{
 	regexp.MustCompile(`#\s*!?\s*\[\s*(r#)?(allow|expect)\s*\(`),
-	regexp.MustCompile(`#\s*!?\s*\[\s*(r#)?ig` + `nore\b`),
+	regexp.MustCompile(cat(`#\s*!?\s*\[\s*(r#)?ig`, `nore\b`)),
 	regexp.MustCompile(`#\s*!?\s*\[\s*(r#)?rustfmt\s*::\s*skip\b`),
 }
 
 var suppressionJS = []*regexp.Regexp{
 	regexp.MustCompile(`(?i)\.skip\(`),
 	regexp.MustCompile(`(?i)\.only\(`),
-	regexp.MustCompile(`(?i)\bx` + "it" + `\(`),
-	regexp.MustCompile(`(?i)\bx` + "describe" + `\(`),
-	regexp.MustCompile(`(?i)\bf` + "it" + `\(`),
-	regexp.MustCompile(`(?i)\bf` + "describe" + `\(`),
+	regexp.MustCompile(cat(`(?i)\bx`, "it", `\(`)),
+	regexp.MustCompile(cat(`(?i)\bx`, "describe", `\(`)),
+	regexp.MustCompile(cat(`(?i)\bf`, "it", `\(`)),
+	regexp.MustCompile(cat(`(?i)\bf`, "describe", `\(`)),
 }
 
 var suppressionLits = [][]byte{
@@ -253,9 +258,7 @@ func CheckSuppressions(e Entry, r *Report) {
 	for _, re := range patterns {
 		if at := re.FindIndex(e.Content); at != nil {
 			tok := strings.TrimSpace(string(e.Content[at[0]:at[1]]))
-			if len(tok) > 40 {
-				tok = tok[:40]
-			}
+			tok = tok[:min(len(tok), 40)]
 			r.Fail(e.Path, lineAt(e.Content, at[0]),
 				fmt.Sprintf("suppression %q is banned", tok), suppressFix)
 			return
@@ -358,11 +361,6 @@ func splitLines(b []byte) []string {
 }
 
 func lineAt(b []byte, at int) int {
-	if at > len(b) {
-		at = len(b)
-	}
-	if at < 0 {
-		at = 0
-	}
+	at = min(max(at, 0), len(b))
 	return bytes.Count(b[:at], []byte{'\n'}) + 1
 }

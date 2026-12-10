@@ -17,7 +17,7 @@ func VerifyPush(root string, r io.Reader) error {
 		return err
 	}
 	sc := bufio.NewScanner(r)
-	refs := 0
+	seen := false
 	for sc.Scan() {
 		if strings.TrimSpace(sc.Text()) == "" {
 			continue
@@ -25,12 +25,12 @@ func VerifyPush(root string, r io.Reader) error {
 		if err := verifyPushLine(root, sc.Text(), m); err != nil {
 			return err
 		}
-		refs++
+		seen = true
 	}
 	if err := sc.Err(); err != nil {
 		return err
 	}
-	if refs == 0 {
+	if !seen {
 		return fmt.Errorf("no refs were supplied")
 	}
 	return nil

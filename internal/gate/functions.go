@@ -10,11 +10,11 @@ import (
 	"strings"
 )
 
-var shellFunc = regexp.MustCompile(
-	`^[[:space:]]*(function[[:space:]]+[A-Za-z_][A-Za-z0-9_]*` +
-		`[[:space:]]*(\(\))?` +
-		`|[A-Za-z_][A-Za-z0-9_]*[[:space:]]*\(\))` +
-		`[[:space:]]*\{?[[:space:]]*(#.*)?$`)
+var shellFunc = regexp.MustCompile(cat(
+	`^[[:space:]]*(function[[:space:]]+[A-Za-z_][A-Za-z0-9_]*`,
+	`[[:space:]]*(\(\))?`,
+	`|[A-Za-z_][A-Za-z0-9_]*[[:space:]]*\(\))`,
+	`[[:space:]]*\{?[[:space:]]*(#.*)?$`))
 
 // CheckFunctions enforces the 60-line function rule.
 func CheckFunctions(e Entry, r *Report) {

@@ -25,27 +25,20 @@ var flagNameWords = []string{
 }
 
 // flagNameMsg and flagNameFix are the finding for a refused line.
-const (
-	flagNameMsg = "Rust and Go flag variables may only be cleared " +
-		"in scripts and workflows"
-	flagNameFix = "only clear it (export NAME= or unset NAME); " +
-		"the pinned official run sets the flags"
+var (
+	flagNameMsg = cat("Rust and Go flag variables may only be cleared ",
+		"in scripts and workflows")
+	flagNameFix = cat("only clear it (export NAME= or unset NAME); ",
+		"the pinned official run sets the flags")
 )
 
 // flagNameFinding returns the 1-based line of the first line that
 // names a flag variable without only clearing it, or 0.
 func flagNameFinding(src string) int {
-	for n, start := 1, 0; start <= len(src); n++ {
-		end := strings.IndexByte(src[start:], '\n')
-		if end < 0 {
-			end = len(src)
-		} else {
-			end += start
+	for n, line := range strings.Split(src, "\n") {
+		if lineNamesFlag(line) {
+			return n + 1
 		}
-		if lineNamesFlag(src[start:end]) {
-			return n
-		}
-		start = end + 1
 	}
 	return 0
 }
@@ -71,17 +64,12 @@ func lineNamesFlag(line string) bool {
 // and the rustc wrappers. The bare words rustc and rustdoc count only
 // when set (setsName), so `rustc --version` passes.
 func namesBannedEnv(lower string) bool {
-	for i := 0; i < len(lower); {
-		if !isNameByte(lower[i]) {
-			i++
-			continue
-		}
-		j := i
-		for j < len(lower) && isNameByte(lower[j]) {
-			j++
-		}
-		tok := lower[i:j]
-		i = j
+	// A rune that does not fit one byte ends a name, so byte(r)
+	// cannot fold it onto an ASCII letter.
+	notName := func(r rune) bool {
+		return r != rune(byte(r)) || !isNameByte(byte(r))
+	}
+	for _, tok := range strings.FieldsFunc(lower, notName) {
 		if tok != "rustc" && tok != "rustdoc" && isBannedEnvName(tok) {
 			return true
 		}
@@ -93,7 +81,10 @@ func namesBannedEnv(lower string) bool {
 // +=, or a YAML key colon, after optional blanks. A longer name such
 // as my_rustc or rustc_x is not the word.
 func setsName(lower, name string) bool {
-	for from := 0; from < len(lower); {
+	// Each pass moves from past one match, so len(lower) passes are
+	// enough; the bound stops a slip from looping forever.
+	from := 0
+	for range len(lower) {
 		j := strings.Index(lower[from:], name)
 		if j < 0 {
 			return false

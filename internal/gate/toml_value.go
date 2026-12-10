@@ -24,8 +24,8 @@ type tomlLeaf struct {
 // always ends a string.
 
 // bareKeyChars are the only characters of a bare TOML key.
-const bareKeyChars = "ABCDEFGHIJKLMNOPQRSTUVWXYZ" +
-	"abcdefghijklmnopqrstuvwxyz0123456789_-"
+var bareKeyChars = cat("ABCDEFGHIJKLMNOPQRSTUVWXYZ",
+	"abcdefghijklmnopqrstuvwxyz0123456789_-")
 
 // valueStops end a bare value such as true, 42, or 1.5.
 const valueStops = " \t{}[]=,\"'"
@@ -35,8 +35,8 @@ const valueStops = " \t{}[]=,\"'"
 const maxNestDepth = 64
 
 // deepMsg is the finding for a value nested past the cap.
-var deepMsg = fmt.Sprintf("a TOML array or inline table is nested "+
-	"more than %d deep; write it as [table] headers", maxNestDepth)
+var deepMsg = fmt.Sprintf(cat("a TOML array or inline table is nested ",
+	"more than %d deep; write it as [table] headers"), maxNestDepth)
 
 // tomlFrame is one open array or inline table. mark is the path
 // length when it opened; start is where an array's [ sits.
@@ -68,12 +68,17 @@ func (w *leafWalker) walk() bool {
 	if !w.value() {
 		return false
 	}
-	for w.skipSpace() {
+	// Every step reads at least one byte, so len(w.src) steps are
+	// enough; text left after them fails closed.
+	for range len(w.src) {
+		if !w.skipSpace() {
+			break
+		}
 		if !w.step() {
 			return false
 		}
 	}
-	return len(w.frames) == 0
+	return !w.skipSpace() && len(w.frames) == 0
 }
 
 // skipSpace moves past blanks and reports whether text is left.

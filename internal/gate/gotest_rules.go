@@ -35,30 +35,30 @@ var goTestMainAny = regexp.MustCompile(
 
 // goTestMain finds a TestMain and names its *testing.M parameter.
 var goTestMain = regexp.MustCompile(
-	`(?m)^func[ \t]+TestMain[ \t]*\([ \t]*([A-Za-z_][A-Za-z0-9_]*)` +
-		`[ \t]+\*[ \t]*testing\.M[ \t]*\)`)
+	cat(`(?m)^func[ \t]+TestMain[ \t]*\([ \t]*([A-Za-z_][A-Za-z0-9_]*)`,
+		`[ \t]+\*[ \t]*testing\.M[ \t]*\)`))
 
 // goFuncEnd finds the closing brace of a gofmt top-level function.
 var goFuncEnd = regexp.MustCompile(`(?m)^}`)
 
-const (
-	goBuildMsg = "a build constraint on a test file can hide its tests " +
-		"from the official run"
-	goBuildFix = "remove the //go:build line (only //go:build " +
-		"integration is allowed); use a _windows_test.go or " +
-		"_linux_test.go name for a platform test"
-	goPlatformMsg = "a test file named for a platform the official " +
-		"runs never use hides its tests"
-	goPlatformFix = "name it _windows_test.go, _linux_test.go, or " +
-		"drop the platform suffix"
+var (
+	goBuildMsg = cat("a build constraint on a test file can hide its tests ",
+		"from the official run")
+	goBuildFix = cat("remove the //go:build line (only //go:build ",
+		"integration is allowed); use a _windows_test.go or ",
+		"_linux_test.go name for a platform test")
+	goPlatformMsg = cat("a test file named for a platform the official ",
+		"runs never use hides its tests")
+	goPlatformFix = cat("name it _windows_test.go, _linux_test.go, or ",
+		"drop the platform suffix")
 	goForgedMsg = "a test file must not print go test result lines"
-	goForgedFix = "remove the === RUN / --- PASS text and the \\x16 " +
-		"byte; let go test report results"
+	goForgedFix = cat("remove the === RUN / --- PASS text and the \\x16 ",
+		"byte; let go test report results")
 	goIntegOSMsg = "integration tests run only on Linux"
-	goIntegOSFix = "drop the platform word from the file name, or " +
-		"use _linux_test.go"
-	goDocPkgMsg = "Go never builds a file in package documentation, " +
-		"so its tests never run"
+	goIntegOSFix = cat("drop the platform word from the file name, or ",
+		"use _linux_test.go")
+	goDocPkgMsg = cat("Go never builds a file in package documentation, ",
+		"so its tests never run")
 	goDocPkgFix   = "use the package name of the folder"
 	goTestMainMsg = "a TestMain must take m *testing.M and call m.Run()"
 	goTestMainFix = "call m.Run() in TestMain and return its code"
@@ -78,16 +78,16 @@ var (
 )
 
 func init() {
-	for _, w := range strings.Fields("aix android darwin dragonfly " +
-		"freebsd hurd illumos ios js linux nacl netbsd openbsd plan9 " +
-		"solaris wasip1 windows zos") {
+	for _, w := range strings.Fields(cat("aix android darwin dragonfly ",
+		"freebsd hurd illumos ios js linux nacl netbsd openbsd plan9 ",
+		"solaris wasip1 windows zos")) {
 		goOSWords[w] = true
 		goPlatformWords[w] = true
 	}
-	for _, w := range strings.Fields("386 amd64 amd64p32 arm armbe " +
-		"arm64 arm64be loong64 mips mipsle mips64 mips64le mips64p32 " +
-		"mips64p32le ppc ppc64 ppc64le riscv riscv64 s390 s390x " +
-		"sparc sparc64 wasm") {
+	for _, w := range strings.Fields(cat("386 amd64 amd64p32 arm armbe ",
+		"arm64 arm64be loong64 mips mipsle mips64 mips64le mips64p32 ",
+		"mips64p32le ppc ppc64 ppc64le riscv riscv64 s390 s390x ",
+		"sparc sparc64 wasm")) {
 		goArchWords[w] = true
 		goPlatformWords[w] = true
 	}

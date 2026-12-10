@@ -25,7 +25,12 @@ const rustOpenMsg = "a Rust string, char, or comment is never closed"
 // offset of a string, char, or comment that never ends.
 func rustCodeView(src string) (string, int) {
 	out := []byte(src)
-	for i := 0; i < len(src); {
+	i := 0
+	// Every pass moves i forward, so len(src) passes are enough.
+	for range len(src) {
+		if i >= len(src) {
+			break
+		}
 		n := rustSkip(src, i)
 		if n < 0 {
 			return "", i
@@ -83,13 +88,13 @@ var rustFragMacro = regexp.MustCompile(`\$\s*[A-Za-z_][A-Za-z0-9_]*\s*!`)
 // rustfmt_skip bracket group with no # before it. A macro can put
 // the # in from a tt fragment, as in $h [ignore] with m!(#), so the
 // group alone is refused.
-var rustBareAttr = regexp.MustCompile(`\[\s*(?:r#)?(?:` +
-	`(?:allow|expect)\s*\(|ig` + `nore\b|rustfmt\s*::\s*skip\b|` +
-	`rustfmt_skip\b)`)
+var rustBareAttr = regexp.MustCompile(cat(`\[\s*(?:r#)?(?:`,
+	`(?:allow|expect)\s*\(|ig`, `nore\b|rustfmt\s*::\s*skip\b|`,
+	`rustfmt_skip\b)`))
 
 // rustOutsideMsg is the finding for Rust read from a non-.rs file.
-const rustOutsideMsg = "Rust code may only come from a .rs file; " +
-	"#[path] and include! must name one plain \".rs\" string"
+var rustOutsideMsg = cat("Rust code may only come from a .rs file; ",
+	"#[path] and include! must name one plain \".rs\" string")
 
 // rustOddSpace holds the whitespace rustc accepts beyond the ASCII
 // blanks: vertical tab, NEL, the two direction marks, and the line and
@@ -98,11 +103,11 @@ const rustOutsideMsg = "Rust code may only come from a .rs file; " +
 const rustOddSpace = "\v\u0085\u200e\u200f\u2028\u2029"
 
 // Messages for the shebang and odd whitespace rules.
-const (
-	rustShebangMsg = "a Rust file may not start with #! unless it is " +
-		"an inner attribute #!["
-	rustSpaceMsg = "a Rust file may not use a vertical tab or a " +
-		"Unicode space or direction mark outside strings and comments"
+var (
+	rustShebangMsg = cat("a Rust file may not start with #! unless it is ",
+		"an inner attribute #![")
+	rustSpaceMsg = cat("a Rust file may not use a vertical tab or a ",
+		"Unicode space or direction mark outside strings and comments")
 )
 
 // rustFinding runs every Rust rule on the code view of src. It
@@ -159,7 +164,7 @@ func rustMacroFinding(view string) int {
 // closed.
 func rustOutsideFinding(view, src string) (int, string) {
 	for _, m := range rustPathAttr.FindAllStringIndex(view, -1) {
-		if rustLiteralEnd(view, src, m[1]) < 0 {
+		if rustLiteralEnd(view, src, m[1]) == -1 {
 			return lineOf(view, m[0]), rustOutsideMsg
 		}
 	}
@@ -196,7 +201,7 @@ func rustIncludeOK(view, src string, i int) bool {
 		closer = '}'
 	}
 	end := rustLiteralEnd(view, src, skipBlanks(view, i))
-	if end < 0 {
+	if end == -1 {
 		return false
 	}
 	at := skipBlanks(view, end)
@@ -214,11 +219,8 @@ func rustLiteralEnd(view, src string, i int) int {
 		return -1
 	}
 	n := strings.IndexByte(view[i+1:], '"')
-	if n < 0 {
-		return -1
-	}
-	text := strings.ToLower(src[i+1 : i+1+n])
-	if !strings.HasSuffix(text, ".rs") {
+	if n < 0 || !strings.HasSuffix(
+		strings.ToLower(src[i+1:i+1+n]), ".rs") {
 		return -1
 	}
 	return i + n + 2

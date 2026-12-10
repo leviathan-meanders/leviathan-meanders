@@ -8,11 +8,11 @@ import (
 )
 
 var writeScopeRE = regexp.MustCompile(
-	`(?i)["']?([a-z-]+)["']?\s*:\s*` +
-		`(?:[&!][^\s]*\s*)?["']?write["']?`)
+	cat(`(?i)["']?([a-z-]+)["']?\s*:\s*`,
+		`(?:[&!][^\s]*\s*)?["']?write["']?`))
 var readScopeRE = regexp.MustCompile(
-	`(?i)["']?contents["']?\s*:\s*` +
-		`(?:[&!][^\s]*\s*)?["']?read["']?`)
+	cat(`(?i)["']?contents["']?\s*:\s*`,
+		`(?:[&!][^\s]*\s*)?["']?read["']?`))
 
 var exprRE = regexp.MustCompile(`\$\{\{[^}]*\}\}`)
 
@@ -20,7 +20,7 @@ var exprRE = regexp.MustCompile(`\$\{\{[^}]*\}\}`)
 // YAML parser may read differently from this line scanner.
 func workflowSpacesOK(body string) bool {
 	for _, r := range body {
-		if r > 127 && unicode.IsSpace(r) {
+		if r > ' ' && unicode.IsSpace(r) {
 			return false
 		}
 	}
@@ -142,7 +142,9 @@ func (p *workflowPerms) visit(low string, indent int) {
 		p.indent = indent
 		return
 	}
-	if p.indent >= 0 && indent > p.indent {
+	// The block above reset p.indent for a line at or left of it, so a
+	// line seen here is inside the permissions block.
+	if p.indent >= 0 {
 		if strings.HasSuffix(strings.TrimSpace(low), ":") {
 			p.bad = true
 		}

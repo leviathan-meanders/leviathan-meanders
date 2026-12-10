@@ -14,7 +14,11 @@ import (
 	"time"
 )
 
-const gitTimeout = 30 * time.Second
+// gitTimeout is 30 seconds.
+const gitTimeout time.Duration = 30_000_000_000
+
+// maxBatchWait caps a cat-file batch read at 90 seconds.
+const maxBatchWait time.Duration = 90_000_000_000
 
 // Entry is one staged path.
 type Entry struct {
@@ -79,7 +83,7 @@ func LoadIndex(root string) (*Index, error) {
 
 func parseRaw(raw string) ([]Entry, error) {
 	parts := strings.Split(raw, "\x00")
-	entries := make([]Entry, 0, len(parts)/2)
+	var entries []Entry
 	for i := 0; i+1 < len(parts); i += 2 {
 		head := strings.TrimPrefix(parts[i], ":")
 		path := parts[i+1]
@@ -220,9 +224,7 @@ func readBatch(root string, shas []string, pos []int,
 	if extra := time.Duration(total/(2<<20)) * time.Second; extra > 0 {
 		wait += extra
 	}
-	if wait > 90*time.Second {
-		wait = 90 * time.Second
-	}
+	wait = min(wait, maxBatchWait)
 	ctx, cancel := context.WithTimeout(context.Background(), wait)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "git", "--no-replace-objects",
@@ -279,10 +281,10 @@ func readBatchBodies(r *bufio.Reader, shas []string, pos []int,
 		if _, err := io.ReadFull(r, body); err != nil {
 			return fmt.Errorf("cat-file body: %v", err)
 		}
-		if keep < size {
-			if _, err := io.CopyN(io.Discard, r, size-keep); err != nil {
-				return fmt.Errorf("cat-file skip: %v", err)
-			}
+		// Skip the part of a large binary blob that is not kept;
+		// for every other blob this copies zero bytes.
+		if _, err := io.CopyN(io.Discard, r, size-keep); err != nil {
+			return fmt.Errorf("cat-file skip: %v", err)
 		}
 		if _, err := r.ReadByte(); err != nil {
 			return fmt.Errorf("cat-file trailer: %v", err)

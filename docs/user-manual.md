@@ -190,6 +190,18 @@ number of open failures.
   behind a build line. The one allowed build line is exactly
   `//go:build integration`; the nightly Heavy job runs those tests on
   Linux.
+- Mutation testing never asks for more threads than the machine has.
+  `scripts/cpu-plan.sh 2` prints how many jobs of 2 threads fit the
+  cores, and the run uses that number. For example, a 4-core machine
+  runs 2 jobs of 2 threads, never 4 jobs of 4. An overloaded machine
+  makes tests queue and time out, which looks like a real hang. A
+  test pins the mutation step of the Heavy workflow word for word, so
+  a fixed worker count cannot slip in. To change that step, change
+  the same text in `internal/gate/cpu_plan_test.go` in the same
+  commit.
+- The word `NOLINT` is refused anywhere in a line of code or config,
+  not only right after `//`. For example, `// reason NOLINT(x)` is
+  blocked. Fix the lint finding instead of silencing it.
 - If a push check says "package ... ran no tests in the official run",
   the package passed without running a single test. Every Go package
   needs at least one `Test` function, even a small one. Make

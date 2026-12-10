@@ -55,7 +55,8 @@ func checkSpecFile(e Entry, r *Report) {
 		r.Fail(e.Path, 0, "a spec section appears twice",
 			"keep one heading per section")
 	}
-	for n := 1; n <= 9; n++ {
+	for i := range len(specTitles) {
+		n := i + 1
 		want := specTitles[n]
 		got := s.titles[n]
 		if got == "" {

@@ -68,7 +68,7 @@ func tomlSuppressed(name string, content []byte) tomlFinding {
 // multi-line strings, and a value left open at the end of the file.
 func tomlStatements(src string) ([]tomlStatement, tomlFinding) {
 	var out []tomlStatement
-	var cur strings.Builder
+	var parts []string // the lines of the statement being read
 	start, depth := 0, 0
 	for i, raw := range strings.Split(src, "\n") {
 		code := strings.TrimSpace(cutComment(
@@ -86,20 +86,19 @@ func tomlStatements(src string) ([]tomlStatement, tomlFinding) {
 		if code == "" {
 			continue
 		}
-		if depth == 0 {
+		if len(parts) == 0 {
 			start = i + 1
-			cur.Reset()
-		} else {
-			cur.WriteByte(' ')
 		}
-		cur.WriteString(code)
+		parts = append(parts, code)
 		depth += bracketDelta(code)
 		if depth < 0 {
 			return nil, tomlFinding{i + 1, "unbalanced TOML brackets",
 				plainFix}
 		}
 		if depth == 0 {
-			out = append(out, tomlStatement{start, cur.String()})
+			out = append(out,
+				tomlStatement{start, strings.Join(parts, " ")})
+			parts = parts[:0]
 		}
 	}
 	if depth != 0 {

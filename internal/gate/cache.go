@@ -12,12 +12,13 @@ import (
 	"time"
 )
 
-const cacheMaxAge = 7 * 24 * time.Hour
+// cacheMaxAge is 7 days (168 hours).
+const cacheMaxAge time.Duration = 604_800_000_000_000
 
 // cacheFix is safe for a beginner: the cache holds nothing permanent,
 // and deleting part of Go's module cache by hand would break it.
-const cacheFix = "delete the whole ./.cache folder (safe; the next " +
-	"build is slower)"
+var cacheFix = cat("delete the whole ./.cache folder (safe; the next ",
+	"build is slower)")
 
 // cacheWalkFactor bounds the walk: it stops after visiting this many
 // times the entry cap, so a huge cache cannot stall the gate.
@@ -82,9 +83,9 @@ type cacheScan struct {
 // A folder that is not empty stays; os.Remove refuses it. It returns
 // how many folders it removed.
 func (c *cacheScan) pruneDirs() int {
-	sort.Slice(c.dirs, func(i, j int) bool {
-		return len(c.dirs[i]) > len(c.dirs[j])
-	})
+	// Reverse text order puts every folder before its parent, since a
+	// child path starts with its parent's path.
+	sort.Sort(sort.Reverse(sort.StringSlice(c.dirs)))
 	n := 0
 	for _, d := range c.dirs {
 		if os.Remove(d) == nil {
