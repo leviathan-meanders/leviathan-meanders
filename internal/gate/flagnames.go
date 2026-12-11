@@ -25,11 +25,11 @@ var flagNameWords = []string{
 }
 
 // flagNameMsg and flagNameFix are the finding for a refused line.
-var (
-	flagNameMsg = cat("Rust and Go flag variables may only be cleared ",
-		"in scripts and workflows")
-	flagNameFix = cat("only clear it (export NAME= or unset NAME); ",
-		"the pinned official run sets the flags")
+const (
+	flagNameMsg = "Rust and Go flag variables may only be cleared " +
+		"in scripts and workflows"
+	flagNameFix = "only clear it (export NAME= or unset NAME); " +
+		"the pinned official run sets the flags"
 )
 
 // flagNameFinding returns the 1-based line of the first line that

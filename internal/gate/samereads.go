@@ -46,7 +46,7 @@ func sameReads(root, diff, files string) error {
 // paths of the first read.
 func sameDiff(root, first string) error {
 	again, err := git(root, "diff", "--cached", "--raw", "-z",
-		"--no-renames", "--no-abbrev")
+		"--no-renames", "--no-abbrev", "--ignore-submodules=none")
 	if err != nil {
 		return err
 	}

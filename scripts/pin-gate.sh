@@ -25,6 +25,7 @@ VAULT="$(cd "$ROOT/.." && pwd)/leviathan-meanders-vault"
 PINS="$VAULT/policy/gate-pins.txt"
 SKILL_PINS="$VAULT/policy/skill-pins.txt"
 JOURNAL="$VAULT/policy/pin-journal.txt"
+HISTORY="$VAULT/policy/skill-pin-history.txt"
 GIT=(git -c core.quotePath=false -C "$ROOT")
 
 "${GIT[@]}" diff --quiet || fail "stage or restore the worktree first."
@@ -37,7 +38,9 @@ JTMP="$(mktemp "$VAULT/policy/.pin-journal.XXXXXX")" || exit 1
 DTMP="$(mktemp "$VAULT/policy/.pin-diff.XXXXXX")" || exit 1
 OLDP="$(mktemp "$VAULT/policy/.old-gate.XXXXXX")" || exit 1
 OLDS="$(mktemp "$VAULT/policy/.old-skill.XXXXXX")" || exit 1
-trap 'rm -f "$PTMP" "$STMP" "$JTMP" "$DTMP" "$OLDP" "$OLDS"' EXIT
+HTMP="$(mktemp "$VAULT/policy/.skill-history.XXXXXX")" || exit 1
+trap 'rm -f "$PTMP" "$STMP" "$JTMP" "$DTMP" "$OLDP" "$OLDS" "$HTMP"' \
+  EXIT
 
 # pin_records prints "hash  path" for each staged record that
 # ls-files -s -z gives on standard input. With -z no path is quoted.
@@ -139,6 +142,23 @@ printf '%s tree=%s actor=%s changed=%s\n' \
   "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$TREE" "$ACTOR" \
   "${CHANGED:-none}" > "$JTMP" || fail "cannot write the journal line."
 [ "$(wc -l < "$JTMP")" -eq 1 ] || fail "the journal line is not one line."
+
+# A skill pin that this run replaces moves to the history list with
+# the commit HEAD holds now, so that commit and the ones before it
+# still match the skill file they were reviewed with (spec 00 §3.3).
+# With no HEAD yet there is nothing to keep. It is written before the
+# renames: an extra line for a pin that stays current changes nothing.
+UPTO="$("${GIT[@]}" rev-parse --verify -q 'HEAD^{commit}')" || UPTO=""
+: > "$HTMP"
+if [ -n "$UPTO" ]; then
+  comm -23 "$OLDS" "$STMP" |
+    awk -v upto="$UPTO" -v when="$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+      'NF == 2 { print $1 "  " $2 "  upto=" upto "  retired=" when }' \
+      > "$HTMP" || fail "cannot list the retired skill pins."
+fi
+if [ -s "$HTMP" ]; then
+  cat "$HTMP" >> "$HISTORY" || fail "cannot write $HISTORY."
+fi
 
 # The two renames are not one atomic step. A hook that runs between
 # them may fail once; retrying it is enough.

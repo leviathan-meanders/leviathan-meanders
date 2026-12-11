@@ -142,14 +142,12 @@ func TestGatePins(t *testing.T) {
 	if r.OK() {
 		t.Fatal("a changed gate source should fail")
 	}
-	old := vaultOverride
-	vaultOverride = t.TempDir()
+	useVault(t, t.TempDir())
 	r = &Report{}
 	CheckGatePins(dir, idx, r)
 	if r.OK() {
 		t.Fatal("missing pins should fail closed")
 	}
-	vaultOverride = old
 }
 
 func TestCheckCopies(t *testing.T) {
@@ -173,8 +171,7 @@ func buildFixture(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
 	vault := t.TempDir()
-	vaultOverride = vault
-	t.Cleanup(func() { vaultOverride = "" })
+	useVault(t, vault)
 	writeAt(t, vault, "policy/gate.key", strings.Repeat("k", 32))
 	runGit(t, dir, "init", "-q")
 	runGit(t, dir, "config", "user.email", "t@example.com")
@@ -248,4 +245,13 @@ func writeAt(t *testing.T, dir, rel, body string) string {
 		secureKey(t, p)
 	}
 	return p
+}
+
+// useVault points the gate at a test vault and puts the old value
+// back when the test ends, so no test leaks its vault into the next.
+func useVault(t *testing.T, dir string) {
+	t.Helper()
+	old := vaultOverride
+	vaultOverride = dir
+	t.Cleanup(func() { vaultOverride = old })
 }

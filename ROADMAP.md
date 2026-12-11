@@ -124,12 +124,12 @@ Goal: a working gate that can check every later step.
       check green on the exact commit, no open `ci-failure` issue,
             a passing heavy run on the newest commit of `main`
       (spec 00 §3.9.2).
-- [ ] The domain-skill map: a commit needs a PASS from every domain
-      skill whose area it touches.
-- [ ] The receipt carries signed records for the two process skills,
-      every touched domain skill, and `misra-safety-rules/review` when
-      `engine_cuda/` is touched (spec 00 §3.3), plus the
-      receipt-format baseline.
+- [x] Every commit, push, and release needs a PASS from all 42
+      skills, plus `misra-safety-rules/review` for CUDA code, a
+      changed link, a doubtful path, or an unknown change (owner,
+      2026-12-11; spec 00 §3.2). The receipt carries a signed record for each, and a
+      receipt-format baseline keeps older receipts valid (§3.3). The
+      release check itself is still planned with `lm-gate release`.
 - [ ] The Tier 2 script prints the `git write-tree` hash, refuses a
       dirty working tree, and labels its results with the tree hash it
       tested (spec 00 §3.2, TC-140).
@@ -224,7 +224,7 @@ Goal: prove a fresh install works before deleting anything.
 
 - [ ] Fresh install on Windows and Linux.
 - [ ] Start, stop, update, and uninstall preserve the vault.
-- [ ] Full test suite and 18-skill gate pass.
+- [ ] Full test suite and the skill gate (all 42 skills) pass.
 - [ ] Cache audit proves one root under 4,000,000,000 bytes and the
       7-day prune works.
 - [ ] Memory and VRAM stay inside the 8 GB and 3.8 GB caps.

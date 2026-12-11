@@ -38,8 +38,8 @@ var rustMacroAttr = regexp.MustCompile(`#\s*!?\s*(?:\[\s*)?\$`)
 var rustToolCfg = regexp.MustCompile(`\b(clippy|rustfmt)`)
 
 // rustToolMsg is the finding for a cfg that names clippy or rustfmt.
-var rustToolMsg = cat("a cfg or cfg_attr that names clippy or rustfmt ",
-	"is not allowed")
+const rustToolMsg = "a cfg or cfg_attr that names clippy or rustfmt " +
+	"is not allowed"
 
 // rustAttrAllow finds a lint allowance or an ignored test in a
 // cfg_attr body. It reads the original text, strings and comments
@@ -54,8 +54,8 @@ var rustFixedCfg = regexp.MustCompile(
 	`\b(any|all)\s*\(\s*\)|\b(true|false)\b`)
 
 // rustFragMsg is the finding for an attribute a macro can rewrite.
-var rustFragMsg = cat("an attribute built from a macro fragment is ",
-	"not allowed")
+const rustFragMsg = "an attribute built from a macro fragment is " +
+	"not allowed"
 
 // rustAttrFinding returns the 1-based line and message of the first
 // refused cfg, cfg_attr, or macro-built attribute, or 0 and "". It

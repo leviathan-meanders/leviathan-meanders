@@ -114,8 +114,9 @@ All build caches go to one folder, `./.cache/`, capped at
 
 Every commit runs the local gate: the raw Git index, UTF-8 and LF,
 file types, file and line sizes, paths, secrets, the private
-deny-list, spec headings, and a signed review receipt from 18 review
-skills. On GitHub:
+deny-list, spec headings, and a signed review receipt with a PASS from
+all 42 skills, plus `misra-safety-rules/review` for CUDA code
+([spec 00 §3.2](specs/00-gates.md)). On GitHub:
 
 | Workflow | When | What |
 |---|---|---|

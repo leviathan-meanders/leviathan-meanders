@@ -75,8 +75,7 @@ func TestReceiptRoundTrip(t *testing.T) {
 
 func TestSignMissingKey(t *testing.T) {
 	root := t.TempDir()
-	vaultOverride = t.TempDir()
-	t.Cleanup(func() { vaultOverride = "" })
+	useVault(t, t.TempDir())
 	idx := &Index{
 		SHAs:  map[string]string{"a": "1"},
 		Modes: map[string]string{"a": "100644"},
@@ -89,8 +88,7 @@ func TestSignMissingKey(t *testing.T) {
 func TestVerifyMissingReceipt(t *testing.T) {
 	root := t.TempDir()
 	vault := t.TempDir()
-	vaultOverride = vault
-	t.Cleanup(func() { vaultOverride = "" })
+	useVault(t, vault)
 	writeAt(t, vault, "policy/gate.key", strings.Repeat("k", 32))
 	idx := &Index{
 		SHAs:  map[string]string{"a": "1"},
@@ -120,8 +118,8 @@ func TestValidateReviews(t *testing.T) {
 }
 
 func fakeSkills() []SkillRecord {
-	out := make([]SkillRecord, 0, len(skillNames))
-	for _, n := range skillNames {
+	out := make([]SkillRecord, 0, len(allSkills()))
+	for _, n := range allSkills() {
 		session := "s-" + n
 		if n == "adversarial-review" {
 			session = "s-adversarial"
@@ -136,15 +134,15 @@ func fakeSkills() []SkillRecord {
 
 func addSkills(t *testing.T, root string) {
 	t.Helper()
-	for _, n := range skillNames {
+	for _, n := range allSkills() {
 		writeAt(t, root, skillFile(n), "# "+n+"\n")
 	}
 }
 
 func skillRecords(t *testing.T, root string, idx *Index) []SkillRecord {
 	t.Helper()
-	out := make([]SkillRecord, 0, len(skillNames))
-	for _, n := range skillNames {
+	out := make([]SkillRecord, 0, len(allSkills()))
+	for _, n := range allSkills() {
 		file := skillFile(n)
 		h, err := blobHash(root, idx, file)
 		if err != nil {
@@ -165,7 +163,7 @@ func skillRecords(t *testing.T, root string, idx *Index) []SkillRecord {
 func writeSkillPins(t *testing.T, vault, root string) {
 	t.Helper()
 	var b strings.Builder
-	for _, n := range skillNames {
+	for _, n := range allSkills() {
 		file := skillFile(n)
 		data, err := os.ReadFile(
 			filepath.Join(root, filepath.FromSlash(file)))

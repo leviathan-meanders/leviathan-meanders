@@ -69,3 +69,21 @@ func TestSafeEnvDropsNamesInAnyCase(t *testing.T) {
 		t.Error("an unrelated variable was dropped")
 	}
 }
+
+// TC-60: git must not take its config, helper programs, attributes,
+// or templates from the caller, in any letter case.
+func TestSafeEnvDropsGitPrograms(t *testing.T) {
+	bad := []string{"GIT_CONFIG", "git_exec_path", "GIT_ATTR_SOURCE",
+		"Git_Template_Dir", "GIT_EXTERNAL_DIFF", "GIT_GRAFT_FILE"}
+	for _, n := range bad {
+		t.Setenv(n, "elsewhere")
+	}
+	for _, kv := range safeEnv() {
+		name, _, _ := strings.Cut(kv, "=")
+		for _, n := range bad {
+			if strings.EqualFold(name, n) {
+				t.Errorf("%q was kept", kv)
+			}
+		}
+	}
+}

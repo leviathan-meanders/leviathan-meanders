@@ -173,6 +173,17 @@ private names, domains, tokens, or user data.
 
 
 
+- Repeated: 2026-12-11, step 1a full review: after every skill became
+  mandatory, `README.md` and `docs/agent-watchdog.md` still said the
+  receipt holds 18 skills. Fixed: both now say all 42, plus
+  `misra-safety-rules/review` when spec 00 §3.2 asks for it.
+  `.opencode/skills/documentation/SKILL.md`, `AGENTS.md`,
+  `CLAUDE.md`, and `GEMINI.md` say the same and are owner-only, so
+  the owner is told. Escalated: when a count changes, the author
+  searches every tracked file for the old number next to the word it
+  counts (for example "18 skills", "18 gate", "18 review") and lists
+  the owner-only hits for the owner before the review.
+
 ## L-005: A rule relied on a step that cannot reach its target
 
 - Date: 2026-12-10.
@@ -556,3 +567,80 @@ private names, domains, tokens, or user data.
   before the owner decides.
 - Test: spec 00 TC-102, TC-162, and BDD-19; `adversarial-review` on
   each process change.
+
+## L-012: A safety check trusted state a local command can change
+
+- Date: 2026-12-11.
+- Symptom: in step 1a pre-flight rounds 2 to 6, reviewers broke the
+  skill gate five ways. A gate path sorted first hid a CUDA path; a
+  grafts file, a shallow file, a replace ref, or a commit-graph file
+  changed which parents Git reported; a changed link or a Windows
+  short name hid CUDA code; and the retired skill pins trusted the
+  local `refs/remotes/origin/main`, which one `git update-ref` moves.
+  The environment filter also let `GIT_CONFIG`, `GIT_EXEC_PATH`,
+  `GIT_ATTR_SOURCE`, `GIT_TEMPLATE_DIR`, `GIT_EXTERNAL_DIFF`, and
+  `GIT_GRAFT_FILE` through.
+- Cause: each design read a Git answer or a local ref as fact, without
+  asking who can change it.
+- Fix: every path is checked on its own; replace refs and the
+  commit-graph file are off for every gate Git call; a grafts or
+  shallow file makes the change unknown and stops the push; links and
+  doubtful paths need the MISRA review; the environment filter drops
+  those variables; and a retired pin counts only for the `upto=`
+  commit the vault line names.
+- Lesson: before a gate trusts any input, the author names who can
+  change it. If a local command can, the input either makes the
+  change unknown (fail closed) or is replaced by a value in the vault.
+- Test: spec 00 TC-167, TC-169, TC-172, E-103, E-104, E-105, E-106;
+  `TestShallowAndPushWithGrafts`, `TestLinkTurnedIntoFileNeedsMisra`,
+  `TestVerifyRefRetiredSkillPin`; `adversarial-review` on each gate
+  change.
+
+## L-013: One of two reads that must match was changed alone
+
+- Date: 2026-12-11.
+- Symptom: step 1a added `--ignore-submodules=none` to the first
+  staged-diff read but not to the second read that must match it. With
+  `diff.ignoreSubmodules=all` set and a submodule change staged, the
+  gate said "retry" forever instead of naming the submodule.
+- Cause: the author searched for the call being changed, not for its
+  twin in `samereads.go`.
+- Fix: both reads use the same flags.
+- Lesson: when a read has a twin that must match it byte for byte, the
+  author changes both, and a test sets the local setting that would
+  split them.
+- Test: spec 00 E-105; `TestLoadIndexSubmoduleHidden`, which fails
+  when the twin lacks the flag.
+
+## L-014: Limits were tested only past their edge
+
+- Date: 2026-12-11.
+- Symptom: the step 1a full review found six limits with a test only
+  above the limit: 20,000 changed paths, a 1,024-byte path, the
+  non-ASCII byte 0x80, the 80-byte cut in messages, and the 1,000-line
+  and 1 MiB history caps. A `>` turned into `>=` would pass every
+  test. Round 5 also found a fuzz test whose oracle called the code it
+  tested, so it could not catch a wrong rule.
+- Cause: each test checked that a limit refuses, not where it starts.
+- Fix: every limit now has a test at exactly the limit and one step
+  past it, and `isCudaPath` has a fixed table written by hand.
+- Lesson: every new limit gets two tests, at the limit and one past it.
+  A test oracle never calls the function it checks.
+- Test: `TestRequiredSkillsExactLimits`, `TestPathDoubtByteEdges`,
+  `TestShowPathEdge`, `TestPinHistoryCaps`, `TestIsCudaPathTable`;
+  `jit-tests-review` on each change.
+
+## L-015: The manual missed cases the code already refused
+
+- Date: 2026-12-11.
+- Symptom: review #16 found that the user manual did not say a lint
+  marker with a letter glued in front (`// xNOLINT`) or an upper-case
+  name such as `MY_NOLINT_FLAG` is refused. The code already refused
+  both (spec 00 E-69).
+- Cause: the manual was written from the first form of the rule, not
+  from the final test cases.
+- Fix: the manual gives both cases and a rename example.
+- Lesson: when a rule's test cases grow, the author reads the manual
+  line for that rule against every test case.
+- Test: `documentation-review` on each change; spec 00 E-69.
+

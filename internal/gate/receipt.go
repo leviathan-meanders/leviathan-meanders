@@ -7,16 +7,21 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
 )
 
-const gateVersion = "A1A2"
+const gateVersion = "A1A3"
+
+// errStale is the refusal for a receipt from another gate version.
+var errStale = errors.New("the review receipt is stale")
 
 var skillNames = []string{
 	"google-standards", "strict-language-rules",
@@ -52,7 +57,7 @@ type Receipt struct {
 	MAC      string        `json:"mac"`
 }
 
-// Reviews is the input file produced after the review waves.
+// Reviews is the input file produced after the review runs.
 type Reviews struct {
 	Author string        `json:"author"`
 	Waves  []string      `json:"waves"`
@@ -61,6 +66,9 @@ type Reviews struct {
 }
 
 func skillFile(name string) string {
+	if name == misraReview {
+		name = "misra-safety-rules"
+	}
 	return ".opencode/skills/" + name + "/SKILL.md"
 }
 
@@ -146,7 +154,7 @@ func Sign(root string, idx *Index, reviewsPath string) error {
 		return err
 	}
 	if len(rev.Waves) == 0 {
-		return fmt.Errorf("the wave IDs are required")
+		return fmt.Errorf("the review run IDs are required")
 	}
 	report := &Report{}
 	CheckOneSpec(idx, report)
@@ -165,7 +173,7 @@ func Sign(root string, idx *Index, reviewsPath string) error {
 func writeReceipt(root string, idx *Index, rev Reviews,
 	key []byte) error {
 	if strings.TrimSpace(rev.Author) == "" ||
-		len(rev.Waves) == 0 || len(rev.Skills) != len(skillNames) {
+		len(rev.Waves) == 0 || len(rev.Skills) == 0 {
 		return fmt.Errorf("the review results are incomplete")
 	}
 	for _, s := range rev.Skills {
@@ -280,11 +288,7 @@ func validateReviews(root string, idx *Index, rev *Reviews) error {
 			sessions[s.Session] = true
 		}
 	}
-	if len(seen) != len(skillNames) {
-		return fmt.Errorf("the receipt needs all %d skills",
-			len(skillNames))
-	}
-	return nil
+	return missingSkill(requiredFor(idx), seen)
 }
 
 func loadSkillPins(root string) (map[string]string, error) {
@@ -306,17 +310,15 @@ func loadSkillPins(root string) (map[string]string, error) {
 	return pins, nil
 }
 
-func knownSkill(name string) bool {
-	for _, n := range skillNames {
-		if n == name {
-			return true
-		}
-	}
-	return false
-}
-
 // Verify checks the receipt for the given tree.
 func Verify(root string, idx *Index) error {
+	return verifyGate(root, idx, gateVersion, requiredFor(idx))
+}
+
+// verifyGate checks the receipt for the tree against one gate version
+// and the skills that version needs.
+func verifyGate(root string, idx *Index, gate string,
+	need map[string]string) error {
 	key, err := readKey(root)
 	if err != nil {
 		return err
@@ -335,17 +337,27 @@ func Verify(root string, idx *Index) error {
 		!hmac.Equal([]byte(want), []byte(rec.MAC)) {
 		return fmt.Errorf("the review receipt is invalid")
 	}
-	if rec.Gate != gateVersion {
-		return fmt.Errorf("the review receipt is stale")
+	if rec.Gate != gate {
+		return errStale
 	}
+	return checkSkills(root, idx, &rec, need)
+}
+
+// checkSkills checks every skill record of a valid receipt against
+// the pinned skill files, then checks that no needed skill is missing.
+func checkSkills(root string, idx *Index, rec *Receipt,
+	need map[string]string) error {
 	pins, err := loadSkillPins(root)
 	if err != nil {
 		return err
 	}
 	seen := map[string]bool{}
-	paths := make([]string, 0, len(skillNames))
-	for _, n := range skillNames {
-		paths = append(paths, skillFile(n))
+	paths := make([]string, 0, len(rec.Skills))
+	for _, s := range rec.Skills {
+		if knownSkill(s.Name) && !slices.Contains(paths,
+			skillFile(s.Name)) {
+			paths = append(paths, skillFile(s.Name))
+		}
 	}
 	bodies, err := readBlobs(root, idx, paths)
 	if err != nil {
@@ -366,22 +378,14 @@ func Verify(root string, idx *Index) error {
 		}
 		sum := sha256.Sum256(body)
 		h := hex.EncodeToString(sum[:])
-		if s.Hash != h || pins[s.File] != h {
-			return fmt.Errorf("a skill is not owner-approved")
+		if s.Hash != h || !pinApproved(pins, idx, s.File, h) {
+			return fmt.Errorf("skill %q is not owner-approved for "+
+				"this commit", s.Name)
 		}
 		seen[s.Name] = true
 	}
-	if len(seen) != len(skillNames) {
-		return fmt.Errorf("the review receipt is incomplete")
+	if err := missingSkill(need, seen); err != nil {
+		return fmt.Errorf("the review receipt is incomplete: %v", err)
 	}
 	return nil
-}
-
-// VerifyRef checks the receipt for a Git tree or commit.
-func VerifyRef(root, ref string) error {
-	idx, err := LoadTree(root, ref)
-	if err != nil {
-		return err
-	}
-	return Verify(root, idx)
 }

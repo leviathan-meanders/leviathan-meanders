@@ -50,13 +50,12 @@ func TestMutationMiscCacheWalkLimit(t *testing.T) {
 // TC-120: a vault key of exactly 16 bytes is long enough; 15 is not.
 func TestMutationMiscKeyLength(t *testing.T) {
 	vault := t.TempDir()
-	vaultOverride = vault
-	t.Cleanup(func() { vaultOverride = "" })
+	useVault(t, vault)
 	writeAt(t, vault, "policy/gate.key", strings.Repeat("k", 16))
 	if k, err := readKey("/repo"); err != nil || len(k) != 16 {
 		t.Fatalf("a 16-byte key must be read: %v", err)
 	}
-	vaultOverride = t.TempDir()
+	useVault(t, t.TempDir())
 	writeAt(t, vaultOverride, "policy/gate.key", strings.Repeat("k", 15))
 	if _, err := readKey("/repo"); err == nil ||
 		err.Error() != "the vault key is too short" {

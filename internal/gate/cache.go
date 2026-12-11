@@ -17,8 +17,8 @@ const cacheMaxAge time.Duration = 604_800_000_000_000
 
 // cacheFix is safe for a beginner: the cache holds nothing permanent,
 // and deleting part of Go's module cache by hand would break it.
-var cacheFix = cat("delete the whole ./.cache folder (safe; the next ",
-	"build is slower)")
+const cacheFix = "delete the whole ./.cache folder (safe; the next " +
+	"build is slower)"
 
 // cacheWalkFactor bounds the walk: it stops after visiting this many
 // times the entry cap, so a huge cache cannot stall the gate.

@@ -5,7 +5,8 @@ never-stops-work part of item 4 are replaced by ADR-0019 (2026-12-11),
 which runs the heavy tests on every push again and restores the
 red-`main` freeze; item 4's `Fixes #N` close, reopen on repeat, and
 the no-repository-cause re-run and owner close (E-97) stay, as does
-every other item
+every other item; item 9 is amended (2026-12-11): every commit, push,
+and release needs all 42 skills (spec 00 §3.2, REQ-00-112)
 Date: 2026-12-10
 Decided by: Owner
 Numbering: ADR numbers 0012 to 0017 are reserved for planned
@@ -104,7 +105,9 @@ health inspection. It does not deep-clean between every plate.
    Pinned tool binaries (spec 00 REQ-00-088) follow their own SHA-256
    pin rules.
 9. **Every skill hard-blocks,** including each domain skill whose area
-   a change touches.
+   a change touches. Amended 2026-12-11 by the owner: every one of the
+   42 skills is mandatory on every commit, push, and release, whatever
+   the change touches (spec 00 §3.2, REQ-00-112).
 10. **Lean 4 joins the languages, for proofs only,** in `proofs/`.
     Lean proves an algorithm's math; Kani checks that the Rust code
     cannot panic, overflow, or read out of bounds, for the FFI entry

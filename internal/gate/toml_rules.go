@@ -70,8 +70,8 @@ const runnerMsg = "a test or lint runner swap is not allowed"
 // buildScriptMsg is the finding for a build script with another name.
 // Only a file named build.rs is an owner-pinned kind, so
 // build = "src/gen.rs" would run an unpinned build script.
-var buildScriptMsg = cat("a build script must be named build.rs so the ",
-	"owner pins it")
+const buildScriptMsg = "a build script must be named build.rs so the " +
+	"owner pins it"
 
 // buildScriptOK reports a package.build value Cargo may use: the
 // string "build.rs", or a boolean (true finds build.rs, false turns

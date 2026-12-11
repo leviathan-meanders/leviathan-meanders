@@ -41,12 +41,33 @@ type Index struct {
 	Paths   map[string]bool
 	Modes   map[string]string
 	SHAs    map[string]string
+	// Changed holds every path the change touches. Nil means the
+	// change is not known, and then every skill must pass.
+	Changed []string
+	// oldPins holds the retired skill pins that still count for this
+	// commit, set only by VerifyRef (skill_history.go).
+	oldPins map[string]map[string]bool
+	// oldLinks holds changed paths that were symbolic links before the
+	// change, so a link turned into a file still counts as a link.
+	oldLinks map[string]bool
+}
+
+// setChanged fills Changed and oldLinks from the raw diff entries.
+func setChanged(idx *Index, entries []Entry) {
+	idx.Changed = make([]string, 0, len(entries))
+	idx.oldLinks = map[string]bool{}
+	for _, e := range entries {
+		idx.Changed = append(idx.Changed, e.Path)
+		if e.OldMode == "120000" {
+			idx.oldLinks[e.Path] = true
+		}
+	}
 }
 
 // LoadIndex reads the raw staged tree, not the working tree.
 func LoadIndex(root string) (*Index, error) {
 	raw, err := git(root, "diff", "--cached", "--raw", "-z",
-		"--no-renames", "--no-abbrev")
+		"--no-renames", "--no-abbrev", "--ignore-submodules=none")
 	if err != nil {
 		return nil, err
 	}
@@ -63,6 +84,7 @@ func LoadIndex(root string) (*Index, error) {
 		return nil, err
 	}
 	idx := &Index{Entries: entries}
+	setChanged(idx, entries)
 	if err := fillPaths(idx, files, 1, maxTreeEntries); err != nil {
 		return nil, err
 	}
@@ -227,8 +249,8 @@ func readBatch(root string, shas []string, pos []int,
 	wait = min(wait, maxBatchWait)
 	ctx, cancel := context.WithTimeout(context.Background(), wait)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "git", "--no-replace-objects",
-		"-C", root, "cat-file", "--batch")
+	cmd := exec.CommandContext(ctx, "git",
+		gitArgs(root, []string{"cat-file", "--batch"})...)
 	cmd.WaitDelay = waitDelay
 	cmd.Env = safeEnv()
 	cmd.Stdin = strings.NewReader(strings.Join(shas, "\n") + "\n")
@@ -310,6 +332,18 @@ func readBatchHeader(r *bufio.Reader) (string, int64, error) {
 	return f[0], size, nil
 }
 
+// gitArgs puts the safe options before every Git call. Replace refs
+// and the commit-graph file are never read: both can make Git see
+// other objects or other parents than the commits hold (spec 00 E-103).
+func gitArgs(root string, args []string) []string {
+	out := append([]string{}, gitSafe...)
+	return append(append(out, "-C", root), args...)
+}
+
+// gitSafe are the options every Git call starts with.
+var gitSafe = []string{"--no-replace-objects", "-c",
+	"core.commitGraph=false"}
+
 func git(root string, args ...string) (string, error) {
 	return gitInput(root, "", args...)
 }
@@ -318,9 +352,7 @@ func gitQuiet(root string, args ...string) (bool, error) {
 	ctx, cancel := context.WithTimeout(context.Background(),
 		gitTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "git",
-		append([]string{"--no-replace-objects", "-C", root},
-			args...)...)
+	cmd := exec.CommandContext(ctx, "git", gitArgs(root, args)...)
 	cmd.WaitDelay = waitDelay
 	cmd.Env = safeEnv()
 	err := cmd.Run()
@@ -339,9 +371,7 @@ func gitInput(root, input string, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(),
 		gitTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "git",
-		append([]string{"--no-replace-objects", "-C", root},
-			args...)...)
+	cmd := exec.CommandContext(ctx, "git", gitArgs(root, args)...)
 	cmd.WaitDelay = waitDelay
 	cmd.Env = safeEnv()
 	if input != "" {

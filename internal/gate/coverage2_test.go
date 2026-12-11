@@ -151,8 +151,7 @@ func TestCheckCopiesMissing(t *testing.T) {
 
 func TestReadKeyShort(t *testing.T) {
 	vault := t.TempDir()
-	vaultOverride = vault
-	t.Cleanup(func() { vaultOverride = "" })
+	useVault(t, vault)
 	writeAt(t, vault, "policy/gate.key", "k")
 	if _, err := readKey("/repo"); err == nil {
 		t.Fatal("a short key must fail")

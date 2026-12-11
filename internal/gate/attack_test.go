@@ -12,8 +12,7 @@ func TestAttackFakeVaultEnv(t *testing.T) {
 	t.Setenv("LM_VAULT", t.TempDir())
 	t.Setenv("LM_DENYLIST", "/nowhere")
 	vault := t.TempDir()
-	vaultOverride = vault
-	t.Cleanup(func() { vaultOverride = "" })
+	useVault(t, vault)
 	if got := denyListPath("/repo"); got !=
 		filepath.Join(vault, "policy", "denylist.txt") {
 		t.Fatalf("environment vault was used: %q", got)
@@ -176,8 +175,7 @@ func attackRepo(t *testing.T) (string, []byte) {
 	t.Helper()
 	dir := t.TempDir()
 	vault := t.TempDir()
-	vaultOverride = vault
-	t.Cleanup(func() { vaultOverride = "" })
+	useVault(t, vault)
 	key := []byte(strings.Repeat("k", 32))
 	writeAt(t, vault, "policy/gate.key", string(key))
 	writeAt(t, vault, "policy/denylist.txt", "private.example\n")

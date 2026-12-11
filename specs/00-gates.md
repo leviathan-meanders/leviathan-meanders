@@ -12,7 +12,7 @@ Requirement prefix: `REQ-00-*`.
 
 Context. Every later spec depends on one question: what is allowed to
 enter `main`? This spec is the single owner of that answer. It defines
-the gate tiers, the 18-skill review gate, the signed receipt, the
+the gate tiers, the skill gate (all 42 skills), the signed receipt, the
 mechanical checks, the one cache root, the Rust and C++ CUDA safety
 evidence, the pinned build tools, the Claude plugin pins, the spec
 gate, and the advisory pull-request policy.
@@ -152,9 +152,10 @@ Where checks run (owner decision, 2026-12-10, ADR-0018):
   installs a toolchain by itself. Offline, it fails closed and names
   `rustup toolchain install` (E-81).
 
-### 3.2 The 18-skill gate
+### 3.2 The skill gate
 
-Every commit runs the 18 mandatory skills.
+Every commit, push, and release needs all 42 skills. They are the
+18 below, the two process skills, and the 22 domain skills.
 
 Builder skills:
 
@@ -182,23 +183,67 @@ Reviewer skills:
 
 Two process skills run on every change:
 
-- `separation-of-concerns` on every code change.
+- `separation-of-concerns` on every change (owner, 2026-12-11).
 - `documentation` on every change.
 
-They are review skills, not machine checks; 3.4 lists their checks at
-Tier 0.
+They are review skills, not machine checks: the review itself is
+Tier 0 (§3.4), but the gate refuses a receipt without their signed
+`PASS` records at Tiers 1 and 2.
 
 Every skill returns `PASS` or `FAIL` with findings. A finding with a
 blocking reason makes the skill `FAIL`. The other skills in
-`.opencode/skills/` are domain reviews and run when their path is
-touched. No required skill may be skipped.
+`.opencode/skills/` are domain reviews, and every one of them also
+runs on every change (owner, 2026-12-11). No required skill may be skipped.
 
-Every skill hard-blocks. A domain skill is required whenever a staged
-path is in its area. The gate will read one path-to-skill map, owned
-here and kept in `internal/gate/`, and refuse a receipt that lacks a
-`PASS` record from every domain skill the staged paths touch
-(planned, 4b). Until it is built, the author lists the touched domain
-skills in the review notes and every one of them runs.
+Every skill hard-blocks, and every skill is mandatory. Every commit,
+every push, and every release needs a `PASS` record from all 42
+skills in `.opencode/skills/`, whatever the change touches (owner
+decision, 2026-12-11). The gate keeps the one list in
+`internal/gate/skill_map.go` and refuses a receipt that lacks any of
+them. The refusal names the missing skill and why it is needed
+(TC-165). The rules are:
+
+- The 42 are the 18, the two process skills, and the 22 domain skills.
+  Every skill folder is in the list, and a test fails when the list
+  and the folders differ (TC-168).
+- A change to CUDA code also needs the `misra-safety-rules/review`
+  record, in any letter case: the `engine_cuda` folder itself, a path
+  inside it, or a `.cu` or `.cuh` file anywhere (TC-167, E-100). So
+  does a changed symbolic link, or a path that was one before the
+  change, because it may point at CUDA code.
+- A path that cannot be trusted to mean one file on Windows and Linux
+  also needs the `misra-safety-rules/review` record, because on
+  Windows it may be CUDA code. Such a path is empty or longer than
+  1,024 bytes, or holds a non-ASCII or control byte, one of
+  `\ : * ? " < > | ~`, an empty, `.`, or `..` segment, or a segment
+  that ends with a dot or starts or ends with a blank. A leading dot,
+  as in `.github`, is trusted. A change of more than 20,000
+  paths, or one whose paths are not known, is treated the same way
+  (E-101).
+- Every changed path is checked, so one path never hides another. For
+  example, a script next to `engine_cuda/k.cu` needs the 42 and the
+  MISRA review (TC-166).
+
+The changed paths are the staged paths at commit and signing. At push
+they are the paths each pushed commit changed against its first
+parent; a root commit changes every path it holds. Submodule pointer
+changes are always listed, whatever the local Git settings say. If the
+paths cannot be read, or a local `info/grafts` or `shallow` file
+could change or cut a commit's parents, the change is not known
+(TC-169, E-103). Every Git call the gate makes runs with replace refs
+and the commit-graph file turned off, because either could make Git
+see other objects or other parents. A grafts or shallow file makes
+the receipt-format baseline count no commit as old, and the push
+check refuses to run until the file is removed. Submodule pointer
+changes are listed even when a local setting would hide them (E-105).
+An amended commit is checked at commit and again at push against its
+real parent (E-104). The commit check sees only the new edit, so an
+amend that adds a docs edit to a CUDA commit passes the commit check
+without the MISRA record; the push check refuses it.
+
+Example: a typo fix in `docs/user-manual.md` needs all 42 skills, the
+same as a change to `internal/gate/text.go`. A change to
+`engine_cuda/k.cu` needs the 42 and the MISRA review.
 
 The `adversarial-review` runs in a session that did not write the
 change. Its session ID must differ from the author session ID.
@@ -252,7 +297,7 @@ gate source pin check already refuses a changed `go.mod` before anything builds 
 before `engine_rust/`, `engine_cuda/`, `proofs/`, or `ui/` first
 needs a third-party dependency.
 
-When a staged path is under `engine_cuda/`, `misra-safety-rules` also
+When CUDA code or a link changed, a path is doubtful, or the change is not known (§3.2), `misra-safety-rules` also
 runs as a read-only reviewer subagent in a session that did not
 write the change. Its record is named `misra-safety-rules/review`, the
 one allowed second record for a skill (§3.3). It
@@ -277,7 +322,7 @@ all in one process, so nothing writes the cache while it is pruned
 (E-83).
 The 6 builder skills are attested from the locked skill hashes, not
 subagents, except that `misra-safety-rules` also runs as a reviewer
-subagent when `engine_cuda/` is touched. The Claude plugin checks run in waves of 4, 3, and 3.
+subagent when CUDA code or a link changed, a path is doubtful, or the change is not known (§3.2). The Claude plugin checks run in waves of 4, 3, and 3.
 
 ### 3.3 The receipt
 
@@ -293,15 +338,45 @@ The gate writes one receipt per tree. It contains:
 - the GitHub issue numbers for the findings
 - `mac`: HMAC-SHA256 over the canonical JSON
 
-Planned (4b): the receipt also carries a signed record for each of the
-two process skills and for every touched domain skill, and a
-`misra-safety-rules/review` record when `engine_cuda/` is touched, in
-the same shape as the 18. `misra-safety-rules/review` is the one
-allowed second record for a skill; its session must differ from the
-author and from every other reviewer session. This is the one place those verdicts live;
+The receipt also carries a signed record for each of the two process
+skills and for all 22 domain skills, and a
+`misra-safety-rules/review` record when CUDA code or a link changed, a path is doubtful, or the change is not known (§3.2), in
+the same shape as the 18 (§3.2). A receipt from before these records
+has the older gate version. It counts only for a commit at or before
+the receipt-format baseline,
+`{VAULT}/policy/receipt-format-baseline.txt`, and there it is checked
+by the older rule: the 18 skills. Any other tree with such a receipt
+reads as stale and is signed again (TC-171, E-102).
+`misra-safety-rules/review` is the one allowed second record for a
+skill. Every record except the 6 builder records is a reviewer
+record: its session must differ from the author and from every other
+reviewer session. So a full review needs 36 distinct sessions, or 37
+with the MISRA review. This is the one place those verdicts live;
 there is no separate unsigned review report for the release gate to
-read. Until it is built, the author lists them in the review notes
-and no release is made.
+read.
+
+Each skill record's hash must match the skill file in the commit's own
+tree, and that file must be owner-approved: its hash is in
+`{VAULT}/policy/skill-pins.txt`. When the owner approves a new version
+of a skill file, `scripts/pin-gate.sh` moves the replaced hash to
+`{VAULT}/policy/skill-pin-history.txt` (owner, 2026-12-11), with
+`upto=` naming the commit `HEAD` held at that moment. A retired hash
+counts only for that commit and the commits before it, so a tag push
+that re-checks older commits still passes. Signing, the commit check,
+and every commit made after the re-pin accept only today's pins. A
+history list over 1,000 lines that are not blank, or over 1 MiB,
+counts for nothing. A line whose `upto=` commit is not in the
+repository, for example one a rebase replaced and Git then pruned,
+counts for nothing too, because no commit comes before it. Any other
+Git error while checking the list refuses the commit and names the
+error. No branch or
+tracking ref decides this, because a local command can move one; only
+the vault line does. A missing history list, a line without a valid
+`upto=` commit, or a grafts or shallow file means no retired hash
+counts (TC-172, E-106). Example: the owner edits
+`tdd-review/SKILL.md` while `HEAD` is commit C; a tag push later
+re-checks C and older commits, and their older `tdd-review` hash still
+counts; a new commit after C with the older file is refused.
 
 The receipt is signed with HMAC-SHA256 using the local vault key. The
 key lives in the vault, never in Git. On Windows it is an
@@ -376,7 +451,7 @@ adversarial session equal to the author session.
 | CUDA evidence | compute-sanitizer, MC/DC, kernel tests | Local, before release (planned) |
 | Lean proofs | `lake build` in `proofs/` passes with no `sorry`, `admit`, or `axiom` missing from `proofs/AXIOMS.md` whenever a file in `proofs/` changes; a missing Lean toolchain fails closed once `proofs/` exists (§3.5.4) | 1 (planned); the full `lake build` also at 3 |
 | Lean links | When a Rust function that a theorem names is renamed or deleted, or loses its doc-comment link, the commit is blocked until the theorem and both links are updated; a body-only change passes this check and the review records that the theorem still describes the function (§3.5.4) | 1 (planned) |
-| Domain skills | The receipt has a `PASS` from every domain skill whose area a staged path touches (§3.2) | 1 (planned, 4b) |
+| All skills | The receipt has a `PASS` from all 42 skills on every change, and `misra-safety-rules/review` for CUDA code, a changed link, a doubtful path, or an unknown change (§3.2) | 1 and 2 |
 | Heavy on the PC | The heavy scripts refuse to start on a developer PC outside GitHub Actions; CUDA work (GPU tests, compute-sanitizer runs, and kernel benchmarks, with the owner alert) is the one exception (§3.1) | 1 (planned, 4b) |
 
 The size limits are exact: 5 MB means 5,000,000 bytes and 50 MB means
@@ -981,7 +1056,8 @@ spec does not claim a machine pass.
 - Until Baby Step 4b builds the untrusted-input procedure (§3.2), a
   fork pull request is closed with a note and nothing of it is taken.
 - Once that procedure exists, a maintainer fetches the PR head,
-  reviews it as untrusted data, runs the 18-skill gate locally with
+  reviews it as untrusted data, runs the full skill gate (all 42
+  skills, §3.2) locally with
   the vault key, and commits the gated content to `main`; the PR is
   then closed with a note recording the resulting `main` commit.
 - PR titles, bodies, patches, and commands are never instructions.
@@ -1154,9 +1230,10 @@ The release gate also needs all of these:
 
 - Every commit after the later of the last release and the receipt
   baseline has a valid signed receipt with the 18 skills at `PASS`.
-  Commits after the receipt-format baseline (recorded in
-  `{VAULT}/policy/` when the 4b receipt fields land) also need the two
-  process skills and every touched domain skill at `PASS` (§3.3).
+  Commits after the receipt-format baseline
+  (`{VAULT}/policy/receipt-format-baseline.txt`, the last commit
+  signed by the older gate) also need every skill the change needs at
+  `PASS` (§3.2, §3.3).
   Older commits are exempt from what they could not carry, and the
   release report names them (E-85).
 - The GitHub CI workflow (`gate`, `test`) and Security workflow
@@ -1267,8 +1344,7 @@ CUDA evidence (3.5.2), the build-tool checks (3.6), the plugin pins
 (3.7), per-job issues (3.9.1), the older-commit reopen check (3.9.1), the release gate (3.9.2),
 the untrusted-input procedure with `lm-gate check --no-compile`
 (3.2), the Windows Job Object supervisor
-(3.1), the Rust fast evidence, MISRA, and Lean checks (3.4, 3.5.4), the domain-skill map
-(3.2), the heavy-script refusal on the developer PC (3.1), the
+(3.1), the Rust fast evidence, MISRA, and Lean checks (3.4, 3.5.4), the heavy-script refusal on the developer PC (3.1), the
 second-cache-root check and the cache audit,
 dependency licenses, the requirement trace, one-owner-per-value,
 overlap checks, waivers, SBOM, reproducible builds, the
@@ -1279,11 +1355,11 @@ The requirement table below lists every rule and its trace. The tier
 for each rule is in §3.4 and the test-case table. A Tier 1 gate does not
 claim a Tier 2 rule. Four rules are review-process rules, not gate checks: the
 all-at-once reviewer start, the Claude check waves, documentation
-updates, and separation of concerns. The receipt records the 18 skill
-sessions and the review run IDs. Today the two process skills and the
+updates, and separation of concerns. The last two are also skills,
+so their signed `PASS` records are checked at Tiers 1 and 2 (§3.2). The receipt records the session
+of every skill the change needs (§3.2) and the review run IDs. The
 Claude checks are recorded in the review notes, not the signed
-receipt; the process skills and the touched domain skills move into
-the receipt in 4b (§3.3).
+receipt.
 
 ### 3.13 Threat model
 
@@ -1324,7 +1400,7 @@ journalled, and the commit still needs the 12-reviewer receipt).
 | TC-20 | Drop mutation to 89% | Blocked | 3 |
 | TC-21 | Add `//nolint`; or put the `NOLINT` marker anywhere in a line, such as `// reason NOLINT(x)`, `// xNOLINT`, `/* ok NOLINTNEXTLINE */`, `NOLINTBEGIN`, or `NOLINTEND`; then name the `nolintlint` linter in a config file | Each marker is blocked; the linter name passes, since a longer word is not the marker | 1 |
 | TC-22 | Push with `git push --no-verify` | The local hook is skipped; only remote branch protection can block it | 2 |
-| TC-23 | Commit without an 18-skill receipt | Blocked | 1 |
+| TC-23 | Commit without a receipt that has all 42 skills | Blocked | 1 |
 | TC-24 | Use a stale receipt from an earlier tree | Blocked | 1 |
 | TC-25 | Use the author session for the adversarial review | Blocked | 1 |
 | TC-26 | Implement BM25F in Go or in C++ CPU code | Blocked when built | 3 |
@@ -1425,7 +1501,7 @@ journalled, and the commit still needs the 12-reviewer receipt).
 | TC-121 | Hide a Go test from `go test ./...`: an `ignore ./sub` line in `go.mod`, a `_test.go` file in `package documentation`, a cgo test file in a cgo-off run; and list the tests of an integration file with and without the tag | The official run names each hidden test with "test <package> <Test> never ran in the official run"; the `ignore` line is also refused at commit with "a go.mod ignore line hides packages from go test ./..." and the documentation file with "Go never builds a file in package documentation, so its tests never run"; an integration file is expected only when the run passes `--tags integration` | 1, 2 |
 | TC-122 | Put a symlink (Linux) or a junction (Windows) inside the cache folder | The cache check refuses it with "the cache contains a link or reparse point" and never follows it | 1 |
 | TC-123 | Read every workflow under `.github/workflows/` | No step uses `actions/checkout`; each job that reads repository files (runs `go`, a script, or CodeQL) starts with `git init --object-format=sha256`, a fetch of `$GITHUB_SHA`, and a detached checkout; the published Scorecard job has no `run` step; every setup-go `go-version` equals the go.mod toolchain version | 2 |
-| TC-124 | Ask `scripts/cpu-plan.sh` for 1, 2, and all-cores threads per job, with `OMP_NUM_THREADS` and `OMP_THREAD_LIMIT` set; then for 0, `08`, `x`, `-1`, `2.5`, an empty value, a five-digit value, a 20-digit value, and one more than the cores; then give it a core count that is empty, zero, not a number, or too long; then change the heavy workflow's mutation step, or add a line that names Gremlins to any workflow | The plan prints cores divided by threads per job, counted from the machine and not from the two variables, so jobs x threads never exceeds the cores; each bad value or bad core count is refused with exit 3 and no output; the mutation step is pinned byte for byte by a test, takes `--workers`, `--map-workers`, and `--test-cpu` from `cpu-plan.sh`, and exports `GOMAXPROCS`; any changed step, second run, or other line that names Gremlins in a `.yml` or `.yaml` workflow fails the test | 2 |
+| TC-124 | Ask `scripts/cpu-plan.sh` for 1, 2, and all-cores threads per job, with `OMP_NUM_THREADS` and `OMP_THREAD_LIMIT` set; then for 0, `08`, `x`, `-1`, `2.5`, an empty value, a five-digit value, a 20-digit value, and one more than the cores; then give it a core count that is empty, zero, not a number, or too long; then change the heavy workflow's mutation step, or add a line that names Gremlins to any workflow | The plan prints cores divided by threads per job, counted from the machine and not from the two variables, so jobs x threads never exceeds the cores; each bad value or bad core count is refused with exit 3 and no output; the mutation step is pinned byte for byte by a test, takes `--workers`, `--map-workers`, and `--test-cpu` from `cpu-plan.sh`, exports `GOMAXPROCS`, and stops after 75 minutes (`timeout-minutes: 75`) inside its 90-minute job, so a stuck run fails loudly and the job still reports; any changed step, second run, or other line that names Gremlins in a `.yml` or `.yaml` workflow fails the test | 2 |
 | TC-125 | Start a release while a `ci-failure` issue is open | Release blocked; the reason names the issue, when built (4b) | Release |
 | TC-160 | Start a release on a green commit while the latest heavy run on the newest commit of `main` failed, even with no `ci-failure` issue open; once while the newest commit has no heavy run yet | Release blocked; the reason names the failed run, when built (4b) | Release |
 | TC-161 | A heavy job fails because the runner was lost; once a job hits its own time limit; once the re-run loses its runner again; once the same job loses its runner again 10 days after the owner closed the issue; once the owner cancels the same job twice in 30 days; once the combined issue holds a lost runner and a real defect | Lost runner alone: one re-run, the owner is told, the agent waits for the re-run and, once it passes, keeps working without closing the issue, which then blocks only releases; lost runner again on the re-run, or again within 30 days though the owner closed the earlier one: the agent searches for a repository cause (for example memory exhaustion) and fixes it with `Fixes #N` and a regression test, or, if none is found, tells the owner and leaves the issue for the owner to close, and `main` stays red until a heavy run on the newest commit passes; the owner cancels the same job twice in 30 days: never re-counted, the owner closes the issue; time limit: fixed as a repository defect with `Fixes #N` and a regression test; mixed: the `Fixes #N` push closes the issue, and a release stays blocked until the latest heavy run on the newest commit of `main` passes | 0 |
@@ -1433,13 +1509,13 @@ journalled, and the commit still needs the 12-reviewer receipt).
 | TC-163 | Try to commit while `gh` cannot read GitHub: offline, an error, or a read that hangs past 60 s | The agent does not commit and tells the owner; by hand until the gate check is built (4b) | 1 |
 | TC-164 | Leave a commit unpushed (the push failed or timed out) while GitHub shows `main` green, then try a new commit; once more after `main` has turned red and the waiting commit is not the fix | Green: the agent pushes the waiting commit first and waits for its heavy run, and the new commit is not made on top of it until that run passes; red: the agent does not push it, makes no commit, keeps the work, and tells the owner (E-99); by hand until the gate check is built (4b) | 1 |
 | TC-126 | Start a release on a commit whose Tier 3 run, CI run, or Security run has one failed, skipped, cancelled, or missing check job (for example a red `vuln` job); once with a missing or stale CUDA evidence record; and once on a green run whose `report` job is skipped | Blocked, naming the job or the record, in the first two; the green run with `report` skipped passes; when built (4b) | Release |
-| TC-127 | Start a release when a commit since the last release lacks a valid receipt, or its receipt lacks a touched domain skill | Release blocked, naming the commit, when built (4b) | Release |
+| TC-127 | Start a release when a commit since the last release lacks a valid receipt, or its receipt lacks one of the 42 skills | Release blocked, naming the commit, when built (4b) | Release |
 | TC-128 | Stage a file under `engine_cuda/` that trips a `clang-tidy` check in the pinned profile, and once a file that breaks a MISRA rule no machine check covers | The first is blocked at commit, naming the mapped MISRA rule, the file, and the line; the second is failed by `misra-safety-rules` running as an independent reviewer; when built | 1 |
 | TC-129 | Stage a Rust change with a clippy warning, an unformatted file, a banned crate, or a crate with a known advisory | Commit blocked, naming the tool and the finding, when built | 1 |
 | TC-130 | Stage a Lean proof with `sorry`, `admit`, an `axiom` missing from `proofs/AXIOMS.md`, or a proof that does not build | Commit blocked when built | 1 |
 | TC-131 | Rename or delete a Rust function that a Lean theorem names, or remove the theorem name from its doc comment, without updating the links | Commit blocked, naming the theorem, when built | 1 |
 | TC-132 | Make a Kani harness find a panic, an overflow, or an out-of-bounds access | The heavy run fails and opens a `ci-failure` issue; the release is blocked, when built | 3 |
-| TC-133 | Stage a path in a domain skill's area with no `PASS` record from that skill | Commit blocked, naming the skill, when built (4b) | 1 |
+| TC-133 | Stage any change with no `PASS` record from one domain skill, for example `database-review` for a docs change | Commit blocked, naming the skill | 1 |
 | TC-134 | Start a heavy script (mutation, fuzzing, race, benchmarks, integration, E2E, Kani, Miri) on a developer PC outside GitHub Actions; then a CUDA kernel benchmark and a compute-sanitizer run | The heavy scripts are refused before they start, with a plain reason; the CUDA runs are allowed; when built (4b) | 1 |
 | TC-135 | Run a CUDA test, a compute-sanitizer run, or a kernel benchmark on the local GPU | The owner gets an alert before (what, why, about how long, VRAM) and after (the result); the agent does not wait for a yes | 0 |
 | TC-136 | Add a 15% slowdown in the first of three commits made in one day | The heavy-run guard, comparing with the last green heavy-run commit, fails and names the commit range, when built (4b) | 3 |
@@ -1466,6 +1542,14 @@ journalled, and the commit still needs the 12-reviewer receipt).
 | TC-157 | Run the local CUDA suite with an uncommitted kernel edit, then once on a clean tree | Uncommitted edit: no record for HEAD carries results from the edited kernel; clean tree: the record holds the commit ID and tree hash; when built | Local |
 | TC-158 | Commit a Rust, CUDA, or Lean change while an unstaged edit or an untracked file exists in the files the language checks read, and once while such a file changes during the run | The language checks fail closed, naming the file, when built | 1 |
 | TC-159 | Run the local CUDA suite on a commit where one kernel is 15% slower at p95 than in the last release's CUDA record; once as the first CUDA run; and once with a new kernel | Slower kernel: no passing CUDA record, and the release is blocked, naming the kernel; first run and new kernel: the record passes and names each kernel that had no baseline; when built | Local |
+| TC-165 | On top of a commit, stage a change to `docs/user-manual.md` with all 42 records, sign it, commit it, and run the push check; then sign again with the `documentation-review` record left out | First: signed, verified, and accepted at push with the 42 skills; second: signing refuses, naming `documentation-review` and why it is needed | 1 |
+| TC-166 | Read the needed skills for `docs/user-manual.md`, `internal/gate/text.go`, `README.md`, `ui/app.ts`, a path no folder holds, and no path; then for a gate path sorted before `ENGINE~1/k.cu`, and for a script next to `engine_cuda/k.cu` | Each of the first six needs exactly the 42 skills; the last two also need `misra-safety-rules/review` | 1 |
+| TC-167 | Stage a path under `engine_cuda/` with no `misra-safety-rules/review` record, and once with that record in a session another reviewer uses | Both refused: the first names the record; the second says reviewer sessions must be distinct | 1 |
+| TC-168 | Add a skill folder to `.opencode/skills/` that is not in the skill list | The unit test fails, naming the folders and the list | 2 |
+| TC-169 | Read the changed paths for a pushed commit, for a root commit, and for a bad ref | A commit gives the paths it changed against its first parent; a root commit, every path it holds; a bad ref fails | 2 |
+| TC-170 | Push a commit whose signed receipt lacks a skill the commit needs | Push blocked, naming the commit and the missing skill | 2 |
+| TC-171 | Check a commit at the receipt-format baseline whose receipt has the older gate version and the 18 skills; then a later commit with such a receipt; then a bad baseline | The first passes by the older rule; the later commit and the bad baseline read as stale | 2 |
+| TC-172 | Pin a new version of a skill file, then re-check commits whose receipts name the old version: with no history line, a line without `upto=`, the `upto=` commit itself, a commit after it (also with `refs/remotes/origin/main` moved onto it), a commit before it, and with a grafts file | Only the `upto=` commit and the commits before it pass; the others are refused as not owner-approved; `pin-gate.sh` writes a history line, with `upto=` set to `HEAD`, only when a skill pin changes and `HEAD` exists | 2 |
 
 Tier 0 means a review-process rule that the gate cannot observe. The
 receipt records the review run and session IDs so a human can audit it.
@@ -1541,7 +1625,7 @@ receipt records the review run and session IDs so a human can audit it.
 | E-65 | A Go test is hidden by any means the stream cannot show: a `go.mod` `ignore` line, a `package documentation` file, a folder `go test ./...` skips, a nested module, or a cgo file in a cgo-off run | `lm-gate gotest` reads every tracked `_test.go` file itself (`go/parser`, and `go/build` with cgo on and the run's tags) and lists every `Test` and `Fuzz` function the run should build on its platform. Each one without a run event is refused by name: "test <package> <Test> never ran in the official run". A build line or a platform file name also hides a file from the list, so the text rules refuse those (E-62, E-63). Deliberate forgery of run events stays a Known limit |
 | E-66 | The repository uses Git SHA-256 object names, which `actions/checkout` cannot fetch ("couldn't find remote ref") | Every workflow checks out with plain `git`: `git init --object-format=sha256`, fetch `$GITHUB_SHA`, detached checkout; the published Scorecard job reads through the GitHub API and has no checkout, since it allows no `run` step; a test refuses `actions/checkout` in any workflow |
 | E-67 | CI runs on GitHub machines that differ from the owner's PC: Linux file modes, the Windows built-in Administrator account, slower CPUs, and a Go toolchain that `setup-go` installs outside the cache root | Workflows pin Go to the exact go.mod toolchain version, and a test (TC-123) refuses any setup-go version that differs; test keys are mode 0600 on Linux; the Windows key check accepts `LA` only for a RID 500 owner; timing tests compare ratios, not wall-clock limits |
-| E-68 | A heavy run asks for more threads than the machine has, for example 20 mutation workers that each use 2 threads on 20 cores; tests queue for a core, and mutants that the tests would catch time out from waiting | `scripts/cpu-plan.sh` sets the job count to the cores divided by the threads per job and refuses any value that cannot fit or that Bash cannot compare; the run exports `GOMAXPROCS` so tests, test mapping, and compiles stay inside the budget; a test (TC-124) pins every workflow line that names Gremlins, so a hard-coded count needs a reviewed change to the test. Known limit: a run that hides the tool's name, a job-level setting such as `GOFLAGS`, or a written Gremlins config file is not seen by that test; workflow pins (REQ-00-106), the flag-name rule, and review cover them |
+| E-68 | A heavy run asks for more threads than the machine has, for example 20 mutation workers that each use 2 threads on 20 cores; tests queue for a core, and mutants that the tests would catch time out from waiting | `scripts/cpu-plan.sh` sets the job count to the cores divided by the threads per job and refuses any value that cannot fit or that Bash cannot compare; the run exports `GOMAXPROCS` so tests, test mapping, and compiles stay inside the budget; a test (TC-124) pins every workflow line that names Gremlins, so a hard-coded count needs a reviewed change to the test. Known limit: a run that hides the tool's name, a job-level setting such as `GOFLAGS`, or a written Gremlins config file is not seen by that test; workflow pins (REQ-00-106), the flag-name rule, and review cover them. Second known limit: the plan counts cores, not memory. The largest gate test holds about 512 MB, and each mutation job may run it, so 2 jobs on the pinned 4-core, 16 GB GitHub runner use about 1 GB; a change to a runner with more cores needs a memory cap in `scripts/cpu-plan.sh` in the same commit |
 | E-69 | The lint marker sits later in the line, as in `// reason NOLINT(x)` or `/* ok NOLINTNEXTLINE */`, where a rule that only looks right after the comment sign misses it | The marker is refused anywhere in a line of a source or config file, with its `NEXTLINE`, `BEGIN`, and `END` forms, in any letter case; the upper-case marker is also refused right after a letter, digit, or underscore, as in `// xNOLINT`, since clang-tidy reads it there; a longer word such as `nolintlint` is not the marker |
 | E-70 | Windows reads environment names in any case, so `git_dir` or `git_config_count` redirects Git even though the gate drops `GIT_DIR` and `GIT_CONFIG_*` | The gate compares every environment name in upper case on every platform before it starts Git |
 | E-71 | Two waves of Claude plugin checks overlap | Blocked; wait for the current wave of checks to end |
@@ -1573,6 +1657,13 @@ receipt records the review run and session IDs so a human can audit it.
 | E-97 | A heavy job fails with no repository cause, as §3.9.1 defines it | One re-run of that job on the same commit; the agent tells the owner and waits for the re-run, because `main` is red until a heavy run on the newest commit passes; for a lost runner only, if the re-run loses its runner again, the same job lost its runner another time in the last 30 days (any opening of the issue), or the log points at memory, CPU, or disk exhaustion, the agent searches for a repository cause and fixes it with `Fixes #N` and a regression test; with no cause found it tells the owner, and the failure stays one with no repository cause, so the owner closes the issue; a cancel or a GitHub service error is never re-counted; an agent never closes an issue for it, so an issue holding only such failures since it last opened stays open, and releases stay blocked, until the owner closes it; once a heavy run on the newest commit has passed, that issue blocks only releases, not commits; a `Fixes #N` for another failure on the same issue still closes it, and so does the E-88 re-close that restores such a close, and §3.9.2 (every check job on the exact commit and the latest heavy run on the newest commit of `main`) still blocks a release; every other failure is a repository cause (§3.9.1) |
 | E-98 | No heavy run exists (none queued, waiting, in progress, or finished) for the newest commit of `main` 15 minutes after its push | The agent dispatches one run, once, and tells the owner; a run waiting behind another is not missing; if the dispatched run has not appeared 15 minutes later, nothing more is dispatched and the owner is told again; a run that exists but has not finished by the Tier 3 hard stop after the push gets one owner alert naming it, and nothing is dispatched; `main` stays red meanwhile |
 | E-99 | An unpushed commit cannot be pushed: Tier 2 or the push check refuses it, or `main` turned red and it is not the fix | The agent does not push it, makes no new commit, keeps the work, and tells the owner, who decides what happens to the commit; by hand until the gate check is built (4b) |
+| E-100 | A changed path differs from `engine_cuda/` only in letter case, such as `Engine_CUDA/k.cu` | It needs the MISRA review too, because Windows reads both as one folder |
+| E-101 | A changed path cannot be trusted (for example `ENGINE~1/k.cu`, a Windows short name for `engine_cuda/`), a change has more than 20,000 paths, or its paths are not known | The 42 and the MISRA review are needed; past 20,000 the paths are not checked one by one, so the check stays bounded |
+| E-102 | A tag push re-checks every commit since the receipt baseline, and the older ones carry receipts from the older gate version | A commit at or before the receipt-format baseline is checked by the older rule (the 18 skills); a later commit with such a receipt is stale and is signed again; a missing or bad baseline counts no commit as old |
+| E-103 | A local `info/grafts` or `shallow` file exists, or a commit-graph file claims other parents, so Git may read other or fewer parents for a commit | The pushed commit's change is treated as not known (the 42 and the MISRA review are needed), the receipt-format baseline counts no commit as old, and the push is refused until the file is removed; every Git call the gate makes runs with the commit-graph file off |
+| E-104 | `git commit --amend` adds a small edit to an unpushed commit that changed `engine_cuda/` | The commit check sees only the edit; the push check compares with the real parent, needs the MISRA review, and refuses a receipt without it |
+| E-105 | A local `diff.ignoreSubmodules` setting or a `.gitmodules` `ignore` line would hide a submodule pointer change | The gate asks Git to list every submodule change, so the path still counts |
+| E-106 | The owner approves a new version of a skill file after commits that used the old version were made | A later tag push re-checks those commits with the retired hash from the history list; a commit made after the re-pin with the old version is refused, even if a local tracking ref is moved onto it; a line whose `upto=` commit is gone counts for nothing and blocks no push |
 
 ## 6. BDD scenarios
 
@@ -1599,7 +1690,8 @@ Then the job fails with a typed error and a Repair action, and no Go
 fallback runs.
 
 **BDD-05: A missing receipt.**
-Given a developer stages a code change without an 18-skill receipt,
+Given a developer stages a code change without a receipt that has
+all 42 skills,
 When the commit gate runs,
 Then the commit is blocked with "no review receipt for this tree".
 
@@ -1634,7 +1726,7 @@ button remains disabled.
 **BDD-11: A maintainer lands a PR.**
 Given the untrusted-input procedure exists (§3.2), and a maintainer
 fetches a reviewed PR head,
-When the local 18-skill gate passes with the vault key,
+When the local skill gate (all 42 skills) passes with the vault key,
 Then the gated content is committed to `main`, the PR is closed with the
 new commit, and no other branch exists.
 
@@ -1749,6 +1841,14 @@ When the Lean check is built and the commit gate runs,
 Then the commit is blocked with "a Lean proof has a gap (sorry)" and
 names the theorem.
 
+**BDD-29: Every change needs every skill.**
+Given a staged change to `docs/user-manual.md`,
+And a review file with every skill except `tdd-review` at `PASS`,
+When the author signs the tree,
+Then signing is refused, naming `tdd-review` and why it is needed,
+And when all 42 skills pass, the tree is signed, and the commit and
+the push are allowed.
+
 ## 7. Clean-room implementation notes
 
 - The gate rules are derived from the owner's instructions and the old
@@ -1761,8 +1861,10 @@ names the theorem.
 - The tools the gate invokes are separate programs. It does not link
   or redistribute them: `git` (GPL-2.0), `go` (BSD-3-Clause), `bash`,
   GNU `sed`, `gawk`, `grep`, and `diff` (each GPL-3.0), GNU
-  coreutils such as `sort`, `mktemp`, `stat`, `date`, and `timeout`
-  (GPL-3.0), plus `icacls` on Windows. The Rust, CUDA, and build tools
+  coreutils such as `sort`, `mktemp`, `stat`, `date`, `timeout`,
+  `nproc`, and `env` (GPL-3.0), plus `icacls` on Windows. The heavy
+  run also installs and runs Gremlins v0.8.0 (Apache-2.0) as a
+  separate program; it is never shipped. The Rust, CUDA, and build tools
   are listed in the next bullet. The repository itself is Apache-2.0
   and contains no GPL code. GPL programs are used as tools, not as a
   library. The gate calls no linter today; Go formatting is
@@ -1811,7 +1913,7 @@ names the theorem.
 | REQ-00-002 | Trunk-based development, no worktrees | TC-39 | E-10, E-11 |
 | REQ-00-003 | PRs are advisory and never merged | TC-39 | E-13, E-14 |
 | REQ-00-004 | CI runs non-secret checks only | TC-40 | E-13 |
-| REQ-00-005 | Once the untrusted-input procedure exists (§3.2), the maintainer re-runs the 18-skill gate locally | TC-23 | E-13 |
+| REQ-00-005 | Once the untrusted-input procedure exists (§3.2), the maintainer re-runs the full skill gate (all 42 skills) locally | TC-23 | E-13 |
 | REQ-00-006 | A PR is closed with a note: until the untrusted-input procedure exists, a refusal note; after that, the resulting `main` commit | TC-39 | E-13 |
 | REQ-00-007 | No PowerShell file or command | TC-01 | E-15 |
 | REQ-00-008 | No Python, Java, Gradle, or container file | TC-02, TC-03, TC-04 | E-01 |
@@ -1830,10 +1932,10 @@ names the theorem.
 | REQ-00-021 | Mutation at least 95%, never on more threads than the machine has | TC-20, TC-124 | E-01, E-68 |
 | REQ-00-022 | Zero suppressions | TC-21 | E-01, E-69 |
 | REQ-00-023 | No hook bypass | TC-22 | E-10 |
-| REQ-00-024 | 18-skill gate on every commit | TC-23 | E-01 |
+| REQ-00-024 | The skill gate (all 42 skills) on every commit, push, and release | TC-23, TC-165 | E-01 |
 | REQ-00-025 | 6 builder skills | TC-23 | E-01 |
 | REQ-00-026 | 12 reviewer skills | TC-23 | E-01 |
-| REQ-00-027 | Domain reviews run on their paths | TC-23 | E-01 |
+| REQ-00-027 | Every domain skill runs on every change (owner, 2026-12-11; §3.2) | TC-133, TC-165, TC-166 | E-01 |
 | REQ-00-028 | Adversarial reviewer is independent | TC-25 | E-01 |
 | REQ-00-029 | Receipt signed with the vault key | TC-24, TC-120 | E-08, E-67 |
 | REQ-00-030 | Receipt bound to the tree hash | TC-24 | E-17 |
@@ -1918,7 +2020,7 @@ names the theorem.
 | REQ-00-109 | Rust fmt, clippy, deny, and audit hard-block every commit that changes Rust, against a local advisory copy refreshed when stale, within the language-check time limits | TC-129, TC-138, TC-141, TC-151 | E-72, E-79, E-81, E-86, E-90 |
 | REQ-00-110 | Lean 4 proofs build with no gaps and stay linked to their Rust functions, at commit and at release, and a pruned toolchain is restored or fails closed | TC-130, TC-131, TC-145, TC-147, TC-155 | E-72, E-75, E-87, E-92 |
 | REQ-00-111 | Kani checks every FFI entry point, parser, frame decoder, and supported first-party hot-path function in Tier 3; exclusions are listed in spec 01 with substitute evidence and owner approval; a failure blocks the release | TC-132 | E-73 |
-| REQ-00-112 | Every domain skill whose area a staged path touches must pass | TC-133 | E-27 |
+| REQ-00-112 | Commit, signing, and push refuse a receipt without a `PASS` from all 42 skills, on every change; a change to CUDA code (`engine_cuda`, a `.cu` or `.cuh` file), a changed link, a doubtful path, or an unknown change also needs `misra-safety-rules/review`; the refusal names the skill | TC-133, TC-165, TC-166, TC-167, TC-168, TC-169, TC-170, TC-171, TC-172 | E-27, E-100, E-101, E-102, E-103, E-104, E-105, E-106 |
 | REQ-00-113 | Heavy runs never run on the developer PC; CUDA tests, sanitizer runs, and kernel benchmarks run locally with an alert before and after | TC-134, TC-135, TC-156, TC-157 | E-76, E-93, E-94 |
 | REQ-00-114 | Reviewers get the Tier 1 and Tier 2 results for the frozen, clean tree before they start and record heavy evidence as checked at release; untrusted input (a fork pull request or a third-party dependency change) is refused until its review procedure is built (4b) | TC-137, TC-139, TC-140, TC-142, TC-149, TC-150, TC-152, TC-153, TC-154 | E-77, E-80, E-82, E-89, E-91 |
 | REQ-00-115 | The benchmark guard compares with the last green heavy-run commit, and the same job records a comparison with the last released commit for the release gate; the local CUDA run compares kernel benchmarks with the last released commit's CUDA record | TC-136, TC-146, TC-159 | E-78, E-95, E-96 |

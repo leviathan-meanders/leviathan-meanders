@@ -246,8 +246,7 @@ func TestCheckSecretsBinaryContent(t *testing.T) {
 
 func TestLoadDenyList(t *testing.T) {
 	dir := t.TempDir()
-	vaultOverride = dir
-	t.Cleanup(func() { vaultOverride = "" })
+	useVault(t, dir)
 	p := filepath.Join(dir, "policy", "denylist.txt")
 	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 		t.Fatal(err)
@@ -357,15 +356,14 @@ func TestReportRedaction(t *testing.T) {
 }
 
 func TestDenyListPathDefault(t *testing.T) {
-	vaultOverride = ""
-	t.Cleanup(func() { vaultOverride = "" })
+	useVault(t, "")
 	got := denyListPath("/repo")
 	want := filepath.Join("/repo", "..", "leviathan-meanders-vault",
 		"policy", "denylist.txt")
 	if got != want {
 		t.Fatalf("got %q want %q", got, want)
 	}
-	vaultOverride = "/vault"
+	useVault(t, "/vault")
 	if got := denyListPath("/repo"); got !=
 		filepath.Join("/vault", "policy", "denylist.txt") {
 		t.Fatalf("bad vault path: %q", got)

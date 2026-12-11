@@ -59,6 +59,10 @@ func verifyPushLine(root, line string, m *denyMatcher) error {
 	if err := scanMessage("a ref name", localRef, m); err != nil {
 		return err
 	}
+	if hasGrafts(root) {
+		return fmt.Errorf("a grafts or shallow file can change which " +
+			"commits are checked; remove it before you push")
+	}
 	if strings.HasPrefix(localRef, "refs/tags/") {
 		return verifyTag(root, localRef, localSHA, remoteSHA, m)
 	}

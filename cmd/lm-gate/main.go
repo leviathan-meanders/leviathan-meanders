@@ -141,7 +141,7 @@ func verifyHead(root string) int {
 	if err := gate.VerifyRef(root, "HEAD"); err != nil {
 		fmt.Fprintf(os.Stderr, "GATE FAIL: %v\n", err)
 		fmt.Fprintln(os.Stderr,
-			"  fix: run the review waves, then sign the tree.")
+			"  fix: run every needed review, then sign the tree.")
 		return 2
 	}
 	fmt.Println("Receipt verified for HEAD.")

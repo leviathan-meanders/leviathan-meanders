@@ -168,7 +168,7 @@ func TestReviewJSONRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got.Waves[0] != "w" || got.Issues[0] != 1 ||
-		len(got.Skills) != len(skillNames) {
+		len(got.Skills) != len(allSkills()) {
 		t.Fatalf("bad round trip: %+v", got)
 	}
 }

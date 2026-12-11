@@ -16,9 +16,11 @@ Purpose: no review or worker subagent hangs.
   mark a missing review as PASS.
 - Record a stalled subagent as a GitHub issue labelled `stalled`, with
   the skill, session ID, start time, last output, and the action taken.
-- The parent records the final reviewer session ID and review run ID
-  for each of the 18 gate skills in the receipt. Process-skill, Claude-check, and
-  stalled or replacement sessions go in the review notes.
+- The parent records the final session ID and review run ID for
+  every skill the change needs in the receipt: all 42 skills, plus
+  `misra-safety-rules/review` when spec 00 §3.2 asks for it. Only
+  Claude-check sessions and stalled or replacement sessions go in the
+  review notes.
 - All 12 reviewers start at the same time. Reviewers only read: they
   run no tests and no builds, so a quiet reviewer is reading, never
   waiting for a test machine.

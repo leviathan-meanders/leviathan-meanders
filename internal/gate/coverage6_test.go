@@ -120,8 +120,7 @@ func TestFakeGitErrors(t *testing.T) {
 }
 
 func TestReadKeyMissing(t *testing.T) {
-	vaultOverride = t.TempDir()
-	t.Cleanup(func() { vaultOverride = "" })
+	useVault(t, t.TempDir())
 	if _, err := readKey("/repo"); err == nil {
 		t.Fatal("a missing key must fail")
 	}

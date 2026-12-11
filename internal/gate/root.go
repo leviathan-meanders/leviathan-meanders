@@ -14,8 +14,8 @@ func Root() (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(),
 		gitTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "git", "--no-replace-objects",
-		"rev-parse", "--show-toplevel")
+	cmd := exec.CommandContext(ctx, "git", append(append([]string{},
+		gitSafe...), "rev-parse", "--show-toplevel")...)
 	cmd.WaitDelay = waitDelay
 	cmd.Env = safeEnv()
 	var out, errb bytes.Buffer

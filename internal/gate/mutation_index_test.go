@@ -274,9 +274,7 @@ func TestMutationIndexTagChainDepth(t *testing.T) {
 
 // TC-64: an update push with no baseline still checks each commit.
 func TestMutationIndexVerifyRangeNoBaseline(t *testing.T) {
-	old := vaultOverride
-	vaultOverride = t.TempDir()
-	t.Cleanup(func() { vaultOverride = old })
+	useVault(t, t.TempDir())
 	dir, _ := mutIdxRepo(t, "c\n")
 	runGit(t, dir, "add", "blob.txt")
 	runGit(t, dir, "commit", "-q", "-m", "one")

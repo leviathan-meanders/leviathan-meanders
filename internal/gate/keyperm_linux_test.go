@@ -13,8 +13,7 @@ import (
 // keyacl_windows_test.go.
 func TestKeyPermissions(t *testing.T) {
 	vault := t.TempDir()
-	vaultOverride = vault
-	t.Cleanup(func() { vaultOverride = "" })
+	useVault(t, vault)
 	p := writeAt(t, vault, "policy/gate.key",
 		strings.Repeat("k", 32))
 	if err := os.Chmod(p, 0o644); err != nil {

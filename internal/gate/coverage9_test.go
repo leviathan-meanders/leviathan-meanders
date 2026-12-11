@@ -32,8 +32,7 @@ func TestVerifyEmptySkillPins(t *testing.T) {
 
 func TestReadKeyDir(t *testing.T) {
 	vault := t.TempDir()
-	vaultOverride = vault
-	t.Cleanup(func() { vaultOverride = "" })
+	useVault(t, vault)
 	if err := os.MkdirAll(
 		filepath.Join(vault, "policy", "gate.key"), 0o755); err != nil {
 		t.Fatal(err)

@@ -129,8 +129,7 @@ func TestBadPathLong(t *testing.T) {
 }
 
 func TestScanTextMissingVault(t *testing.T) {
-	vaultOverride = t.TempDir()
-	t.Cleanup(func() { vaultOverride = "" })
+	useVault(t, t.TempDir())
 	if err := ScanText(t.TempDir(), "clean"); err == nil {
 		t.Fatal("a missing deny-list must fail")
 	}

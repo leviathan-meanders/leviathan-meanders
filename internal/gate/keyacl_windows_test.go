@@ -44,8 +44,7 @@ func TestDecodeACL(t *testing.T) {
 
 func TestReadKeyACLEveryone(t *testing.T) {
 	vault := t.TempDir()
-	vaultOverride = vault
-	t.Cleanup(func() { vaultOverride = "" })
+	useVault(t, vault)
 	p := writeAt(t, vault, "policy/gate.key",
 		"0123456789abcdef0123456789abcdef")
 	if out, err := exec.Command("icacls", p, "/grant",

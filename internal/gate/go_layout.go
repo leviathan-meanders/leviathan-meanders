@@ -12,21 +12,21 @@ import (
 // module. A test there never runs and leaves no skip event, so the
 // gate refuses those places (spec 00 3.4.1).
 
-var (
-	goHiddenMsg = cat("go test ./... never builds a Go file here, so its ",
-		"tests never run in the official run")
-	goHiddenFix = cat("move it out of testdata/, vendor/, and any folder ",
-		"or file whose name starts with _ or .")
-	goNestedMsg = cat("one Go module: a nested module's tests never run ",
-		"in the official run")
-	goNestedFix = cat("remove this go.mod (any letter case) and use the ",
-		"root go.mod")
-	goIgnoreMsg = cat("a go.mod ignore line hides packages from ",
-		"go test ./...")
-	goIgnoreFix = cat("remove the ignore line; move data out of the ",
-		"module tree or into testdata/ without Go files")
-	goTestCaseMsg = cat("Go runs tests only from files ending in lower-case ",
-		"_test.go")
+const (
+	goHiddenMsg = "go test ./... never builds a Go file here, so its " +
+		"tests never run in the official run"
+	goHiddenFix = "move it out of testdata/, vendor/, and any folder " +
+		"or file whose name starts with _ or ."
+	goNestedMsg = "one Go module: a nested module's tests never run " +
+		"in the official run"
+	goNestedFix = "remove this go.mod (any letter case) and use the " +
+		"root go.mod"
+	goIgnoreMsg = "a go.mod ignore line hides packages from " +
+		"go test ./..."
+	goIgnoreFix = "remove the ignore line; move data out of the " +
+		"module tree or into testdata/ without Go files"
+	goTestCaseMsg = "Go runs tests only from files ending in lower-case " +
+		"_test.go"
 	goTestCaseFix = "rename the file to end in _test.go"
 )
 

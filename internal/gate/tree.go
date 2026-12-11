@@ -2,8 +2,10 @@
 package gate
 
 import (
+	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 )
 
@@ -51,6 +53,66 @@ func LoadTree(root, ref string) (*Index, error) {
 		return nil, err
 	}
 	return idx, nil
+}
+
+// LoadCommit reads a commit's tree and the paths it changed against
+// its first parent, or against nothing for a root commit. If the
+// change cannot be read, Changed stays nil and every skill must pass.
+func LoadCommit(root, ref string) (*Index, error) {
+	ref, err := commitID(root, ref)
+	if err != nil {
+		return nil, err
+	}
+	idx, err := LoadTree(root, ref)
+	if err != nil {
+		return nil, err
+	}
+	if hasGrafts(root) {
+		return idx, nil
+	}
+	out, err := git(root, "rev-list", "--parents", "-n", "1", ref)
+	f := strings.Fields(out)
+	if err != nil || len(f) == 0 {
+		return idx, nil
+	}
+	args := []string{"diff-tree", "-r", "--no-renames", "--raw",
+		"--no-abbrev", "-z", "--no-commit-id", "--ignore-submodules=none"}
+	if len(f) == 1 {
+		args = append(args, "--root", f[0])
+	} else {
+		args = append(args, f[1], f[0])
+	}
+	raw, err := git(root, args...)
+	if err != nil {
+		return idx, nil
+	}
+	entries, err := parseRaw(raw)
+	if err != nil {
+		return idx, nil
+	}
+	setChanged(idx, entries)
+	return idx, nil
+}
+
+// hasGrafts reports a local info/grafts or shallow file. Either can
+// change or cut a commit's parents without a replace ref, so the
+// change is then not known and every skill must pass. If a path
+// cannot be read, the answer is yes.
+func hasGrafts(root string) bool {
+	for _, name := range []string{"info/grafts", "shallow"} {
+		out, err := git(root, "rev-parse", "--git-path", name)
+		p := strings.TrimSpace(out)
+		if err != nil || p == "" {
+			return true
+		}
+		if !filepath.IsAbs(p) {
+			p = filepath.Join(root, p)
+		}
+		if _, err := os.Lstat(p); !errors.Is(err, os.ErrNotExist) {
+			return true
+		}
+	}
+	return false
 }
 
 // fillPaths parses ls-files -s or ls-tree -r records into the index
@@ -132,6 +194,9 @@ func safeEnv() []string {
 		"GIT_OBJECT_DIRECTORY":             true,
 		"GIT_ALTERNATE_OBJECT_DIRECTORIES": true,
 		"GIT_NAMESPACE":                    true, "GIT_SHALLOW_FILE": true,
+		"GIT_CONFIG": true, "GIT_EXEC_PATH": true,
+		"GIT_ATTR_SOURCE": true, "GIT_TEMPLATE_DIR": true,
+		"GIT_EXTERNAL_DIFF": true, "GIT_GRAFT_FILE": true,
 	}
 	var env []string
 	for _, kv := range os.Environ() {
@@ -145,4 +210,16 @@ func safeEnv() []string {
 		env = append(env, kv)
 	}
 	return append(env, "GIT_NO_REPLACE_OBJECTS=1")
+}
+
+// commitID resolves ref to one commit ID, once, so every later step
+// reads the same commit even if a branch moves meanwhile.
+func commitID(root, ref string) (string, error) {
+	out, err := git(root, "rev-parse", "--verify", "--end-of-options",
+		ref+"^{commit}")
+	sha := strings.TrimSpace(out)
+	if err != nil || !isObjectID(sha) {
+		return "", fmt.Errorf("cannot read commit %q: %v", ref, err)
+	}
+	return sha, nil
 }

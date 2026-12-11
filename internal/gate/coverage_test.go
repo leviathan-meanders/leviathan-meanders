@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -200,6 +201,8 @@ func TestSignErrors(t *testing.T) {
 	}
 }
 
+// Each bad review file fails for its own reason, and the test checks
+// that reason, so deleting one check makes the test fail.
 func TestValidateReviewsErrors(t *testing.T) {
 	dir := buildFixture(t)
 	idx, err := LoadIndex(dir)
@@ -207,38 +210,49 @@ func TestValidateReviewsErrors(t *testing.T) {
 		t.Fatal(err)
 	}
 	base := skillRecords(t, dir, idx)
-	cases := []Reviews{
-		{Author: "", Waves: []string{"w"}, Skills: base},
-		{Author: "author", Waves: []string{"w"},
-			Skills: append(base[:16], SkillRecord{Name: "nope"})},
-		{Author: "author", Waves: []string{"w"},
-			Skills: append(base, base[0])},
-		{Author: "author", Waves: []string{"w"},
-			Skills: base[:17]},
+	edit := func(f func(r []SkillRecord) []SkillRecord) []SkillRecord {
+		return f(slices.Clone(base))
 	}
-	badFile := append([]SkillRecord(nil), base...)
-	badFile[0].File = "x"
-	cases = append(cases, Reviews{Author: "author",
-		Waves: []string{"w"}, Skills: badFile})
-	badVerdict := append([]SkillRecord(nil), base...)
-	badVerdict[0].Verdict = "FAIL"
-	cases = append(cases, Reviews{Author: "author",
-		Waves: []string{"w"}, Skills: badVerdict})
-	noSession := append([]SkillRecord(nil), base...)
-	noSession[0].Session = ""
-	cases = append(cases, Reviews{Author: "author",
-		Waves: []string{"w"}, Skills: noSession})
-	adv := append([]SkillRecord(nil), base...)
-	for i := range adv {
-		if adv[i].Name == "adversarial-review" {
-			adv[i].Session = "author"
-		}
+	set := func(name string, f func(*SkillRecord)) []SkillRecord {
+		return edit(func(r []SkillRecord) []SkillRecord {
+			for i := range r {
+				if r[i].Name == name {
+					f(&r[i])
+				}
+			}
+			return r
+		})
 	}
-	cases = append(cases, Reviews{Author: "author",
-		Waves: []string{"w"}, Skills: adv})
-	for i := range cases {
-		if err := validateReviews(dir, idx, &cases[i]); err == nil {
-			t.Errorf("case %d should fail", i)
+	cases := []struct {
+		author, want string
+		skills       []SkillRecord
+	}{
+		{"", "author session is required", base},
+		{"author", "unknown skill", edit(func(r []SkillRecord) []SkillRecord {
+			return append(r, SkillRecord{Name: "nope"})
+		})},
+		{"author", "duplicate skill", append(slices.Clone(base), base[0])},
+		{"author", "has no PASS record", base[:len(base)-1]},
+		{"author", "wrong file", set("code-review",
+			func(s *SkillRecord) { s.File = "x" })},
+		{"author", "did not pass", set("code-review",
+			func(s *SkillRecord) { s.Verdict = "FAIL" })},
+		{"author", "has no session", set("code-review",
+			func(s *SkillRecord) { s.Session = "" })},
+		{"author", "not owner-approved", set("code-review",
+			func(s *SkillRecord) { s.Hash = "x" })},
+		{"author", "adversarial session must differ", set(
+			"adversarial-review",
+			func(s *SkillRecord) { s.Session = "author" })},
+		{"author", "reviewer sessions must be distinct", set("tdd-review",
+			func(s *SkillRecord) { s.Session = "s-code-review" })},
+	}
+	for i, c := range cases {
+		rev := Reviews{Author: c.author, Waves: []string{"w"},
+			Skills: c.skills}
+		err := validateReviews(dir, idx, &rev)
+		if err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("case %d: got %v, want %q", i, err, c.want)
 		}
 	}
 }

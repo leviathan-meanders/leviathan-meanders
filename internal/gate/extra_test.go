@@ -125,8 +125,7 @@ func TestCheckFunctionsSkipsOther(t *testing.T) {
 }
 
 func TestDenyListVault(t *testing.T) {
-	vaultOverride = filepath.Join("x", "y")
-	t.Cleanup(func() { vaultOverride = "" })
+	useVault(t, filepath.Join("x", "y"))
 	if got := denyListPath("/repo"); got !=
 		filepath.Join("x", "y", "policy", "denylist.txt") {
 		t.Fatalf("got %q", got)

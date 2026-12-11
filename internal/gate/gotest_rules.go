@@ -41,24 +41,24 @@ var goTestMain = regexp.MustCompile(
 // goFuncEnd finds the closing brace of a gofmt top-level function.
 var goFuncEnd = regexp.MustCompile(`(?m)^}`)
 
-var (
-	goBuildMsg = cat("a build constraint on a test file can hide its tests ",
-		"from the official run")
-	goBuildFix = cat("remove the //go:build line (only //go:build ",
-		"integration is allowed); use a _windows_test.go or ",
-		"_linux_test.go name for a platform test")
-	goPlatformMsg = cat("a test file named for a platform the official ",
-		"runs never use hides its tests")
-	goPlatformFix = cat("name it _windows_test.go, _linux_test.go, or ",
-		"drop the platform suffix")
+const (
+	goBuildMsg = "a build constraint on a test file can hide its tests " +
+		"from the official run"
+	goBuildFix = "remove the //go:build line (only //go:build " +
+		"integration is allowed); use a _windows_test.go or " +
+		"_linux_test.go name for a platform test"
+	goPlatformMsg = "a test file named for a platform the official " +
+		"runs never use hides its tests"
+	goPlatformFix = "name it _windows_test.go, _linux_test.go, or " +
+		"drop the platform suffix"
 	goForgedMsg = "a test file must not print go test result lines"
-	goForgedFix = cat("remove the === RUN / --- PASS text and the \\x16 ",
-		"byte; let go test report results")
+	goForgedFix = "remove the === RUN / --- PASS text and the \\x16 " +
+		"byte; let go test report results"
 	goIntegOSMsg = "integration tests run only on Linux"
-	goIntegOSFix = cat("drop the platform word from the file name, or ",
-		"use _linux_test.go")
-	goDocPkgMsg = cat("Go never builds a file in package documentation, ",
-		"so its tests never run")
+	goIntegOSFix = "drop the platform word from the file name, or " +
+		"use _linux_test.go"
+	goDocPkgMsg = "Go never builds a file in package documentation, " +
+		"so its tests never run"
 	goDocPkgFix   = "use the package name of the folder"
 	goTestMainMsg = "a TestMain must take m *testing.M and call m.Run()"
 	goTestMainFix = "call m.Run() in TestMain and return its code"

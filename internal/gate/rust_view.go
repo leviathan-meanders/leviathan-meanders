@@ -93,8 +93,8 @@ var rustBareAttr = regexp.MustCompile(cat(`\[\s*(?:r#)?(?:`,
 	`rustfmt_skip\b)`))
 
 // rustOutsideMsg is the finding for Rust read from a non-.rs file.
-var rustOutsideMsg = cat("Rust code may only come from a .rs file; ",
-	"#[path] and include! must name one plain \".rs\" string")
+const rustOutsideMsg = "Rust code may only come from a .rs file; " +
+	"#[path] and include! must name one plain \".rs\" string"
 
 // rustOddSpace holds the whitespace rustc accepts beyond the ASCII
 // blanks: vertical tab, NEL, the two direction marks, and the line and
@@ -103,11 +103,11 @@ var rustOutsideMsg = cat("Rust code may only come from a .rs file; ",
 const rustOddSpace = "\v\u0085\u200e\u200f\u2028\u2029"
 
 // Messages for the shebang and odd whitespace rules.
-var (
-	rustShebangMsg = cat("a Rust file may not start with #! unless it is ",
-		"an inner attribute #![")
-	rustSpaceMsg = cat("a Rust file may not use a vertical tab or a ",
-		"Unicode space or direction mark outside strings and comments")
+const (
+	rustShebangMsg = "a Rust file may not start with #! unless it is " +
+		"an inner attribute #!["
+	rustSpaceMsg = "a Rust file may not use a vertical tab or a " +
+		"Unicode space or direction mark outside strings and comments"
 )
 
 // rustFinding runs every Rust rule on the code view of src. It

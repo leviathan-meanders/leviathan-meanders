@@ -152,10 +152,30 @@ before it is saved. Each one looks at one thing: for example code
 quality, security, speed, or whether the change matches its spec. All
 12 start at the same time, so a review takes about as long as the
 slowest reviewer. Reviewers only read; they never run tests. A change
-is saved only when all 12 say PASS, plus every extra reviewer for the
-parts it touches, for example the database reviewer for a database
-change. Today the agent lists those extra reviewers by hand; an
-automatic check is planned.
+is saved only when all 42 skills say PASS: the 12 reviewers, 6 style
+and safety skills, 2 process skills, and 22 skills for special areas
+(such as the database, privacy, tests, and the user screens). Every
+save, every upload, and every release needs all 42, whatever the
+change touches. The save and the upload are each refused until every
+one says PASS, and the refusal names the missing skill. The release
+check will refuse in the same way (it is planned; until it exists, no
+release can be made).
+
+- Example: a one-word typo fix in this manual needs all 42, the same
+  as a change to the checking machinery.
+- A change to the graphics-card (CUDA) code also needs the MISRA
+  safety reviewer, in its own session. So does a changed shortcut
+  link, which may point at that code, and a file name the gate
+  cannot trust, for example a Windows short name like `ENGINE~1`.
+- When the owner approves a new version of a skill, the old version
+  is kept in a history list, with the newest commit at that moment.
+  That commit and older ones still pass with the version they were
+  reviewed with, so making a release tag keeps working. Every later
+  change must be reviewed with the newest version, so a change saved
+  after the approval but reviewed with the old version is reviewed
+  again. So is a change not yet uploaded to GitHub that `git pull --rebase`
+  rewrote after the approval, because rewriting gives it a new
+  commit ID.
 
 The project checks every change fully before the next one starts:
 
@@ -271,7 +291,14 @@ Three more cases come to you while work is stopped:
   commit.
 - The word `NOLINT` is refused anywhere in a line of code or config,
   not only right after `//`. For example, `// reason NOLINT(x)` is
-  blocked. Fix the lint finding instead of silencing it.
+  blocked, and so is `// xNOLINT`, with a letter glued in front,
+  because the CUDA linter still reads it there. Fix the lint finding
+  instead of silencing it.
+- The same rule runs on Go, Rust, TypeScript, PHP, shell, and config
+  files, so an upper-case name such as `MY_NOLINT_FLAG` is refused
+  there too. Rename it, for example to `MY_LINT_OFF_FLAG`. Longer
+  words such as `NOLINTS` and lower-case names such as `x_nolint`
+  pass. Markdown pages may name the word.
 - If a push check says "package ... ran no tests in the official run",
   the package passed without running a single test. Every Go package
   needs at least one `Test` function, even a small one. Make
