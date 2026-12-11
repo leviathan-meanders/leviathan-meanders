@@ -24,12 +24,14 @@ matcher used about 2% of the budget at p95.
 
 ## Regression guard
 
-The nightly job runs the benchmark five times with `GOMAXPROCS=1` and
+The heavy job runs the benchmark five times with `GOMAXPROCS=1` and
 compares the best `ns/op` and the best `allocs/op` with the parent
 commit. It fails when either grows by more than 10%. Shared GitHub
-runners are noisy. Before the guard's result blocks a release (ADR-0018),
-the noise of a few nightly runs is measured and recorded here; if it
-nears 10%, the guard takes more samples (`-benchtime=3x` or more).
+runners are noisy. A guard failure turns `main` red and freezes work
+(ADR-0019), and blocks a release. The noise of a few heavy runs is
+measured and recorded here. If noise alone trips the guard, or the
+noise nears 10%, the fix is more samples (`-benchtime=3x` or more),
+committed with `Fixes #N` (spec 00 §3.9.1).
 
 ## Other paths
 

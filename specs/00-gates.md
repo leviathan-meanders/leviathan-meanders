@@ -17,15 +17,17 @@ mechanical checks, the one cache root, the Rust and C++ CUDA safety
 evidence, the pinned build tools, the Claude plugin pins, the spec
 gate, and the advisory pull-request policy.
 
-The owner reversals of 2026-12-10 are recorded in `docs/adr/`:
+The owner reversals of 2026-12-10 and 2026-12-11 are recorded in
+`docs/adr/`:
 ADR-0001 (Rust CPU hot paths, C++23 CUDA only), ADR-0002 (Buck2),
 ADR-0003 (one 4 GB cache root), ADR-0004 (the Claude writer plugin),
 ADR-0005 (lefthook), ADR-0006 (GoReleaser), ADR-0007 (Dagger stays
 banned), ADR-0008 (README badges), ADR-0009 (heavy tests and the
 red-`main` freeze), ADR-0010 (WSL is banned), ADR-0011 (the Rust
-engine stack), and ADR-0018 (move fast, release hard: fast checks at
-every commit, heavy tests nightly, a hard release gate, Lean 4 and
-Kani; it amends ADR-0009).
+engine stack), ADR-0018 (fast checks at every commit, a hard release
+gate, Lean 4 and Kani; it amends ADR-0009), and ADR-0019 (2026-12-11:
+heavy tests on every push and the red-`main` freeze again; it replaces
+ADR-0018 item 3 and the never-stops-work part of item 4).
 
 No code, spec, contract, or document enters `main` without passing this
 gate.
@@ -67,7 +69,7 @@ gate.
 | 1 (language checks) | Commit, when a Rust, CUDA, or Lean file changes | The changed crates, CUDA files, and proofs, on a warm cache under `{CACHE_ROOT}`, with a local advisory copy (planned) | 120 s | 600 s (a cold-cache warm-up uses the Tier 2 limit, E-81) |
 | Push check | Push, before Tier 2 | Receipts of every pushed commit (`verify-push`) | 60 s | 300 s |
 | 2 | Push | Whole repository | 15 min | 30 min (Tier 2 alone; the push check has its own row) |
-| 3 | Nightly and on demand, on GitHub | Clean checkout, both platforms | Hours | 4 h |
+| 3 | Every push to `main`, nightly, and on demand, on GitHub | Clean checkout, both platforms | Hours | 4 h |
 | Release | An official release tag | The exact commit being released: every tier, every check, every skill (§3.9.2) | 60 s (reads results; runs no test) | 300 s; on time-out or an unreadable GitHub the release is blocked and the gate exits, it never waits |
 
 The hooks stop a tier at its hard stop and print which step was slow.
@@ -91,8 +93,9 @@ must add `go.sum` to the pin set and the snapshot (`scripts/gate.sh`,
 `scripts/pin-gate.sh`, and the hooks) in the same commit; Baby Step 4b
 carries this rule into lefthook.
 Tier 1 runs locally through `scripts/gate.sh`. Tier 2 runs at push
-through `scripts/tier2.sh`. Tier 3 runs nightly and on demand on
-GitHub, never on every push (ADR-0018 amends ADR-0009). An official
+through `scripts/tier2.sh`. Tier 3 runs on
+GitHub on every push to `main`, nightly, and on demand, and a red
+`main` freezes work until it is green (ADR-0019; §3.9.1). An official
 release runs nothing new: it reads the results for the exact commit
 and blocks until every one is green (§3.9.2). GitHub Actions may run
 Tier 1 non-secret checks on a pull request, but it never holds the
@@ -126,7 +129,8 @@ Where checks run (owner decision, 2026-12-10, ADR-0018):
   failure counts as "no network", and the next attempt waits 1 hour.
   With no network, a copy up to 7 days old is used with a warning; an
   older or missing copy fails closed and the message names the refresh
-  commands (E-79, E-86). The database is one prune unit. The nightly
+  commands (E-79, E-86). With no network the commit is still not made,
+  because the red-`main` freeze cannot read GitHub (§3.9.1, E-09). The database is one prune unit. Each heavy
   run audits with its own fresh copy (planned).
 - The Tier 1 language checks read files on disk. Their result counts
   only if every file they read equals the index for the whole run. If
@@ -870,7 +874,7 @@ check that the Rust code follows it.
 | No gaps | No `sorry` or `admit`; no `axiom` beyond the owner-approved list in `proofs/AXIOMS.md` |
 | Link | Each theorem names the requirement ID and the Rust function it covers; that function's doc comment names the theorem |
 | Trigger | `lake build` runs at commit when a file in `proofs/` changes. Lean never reads Rust, so a change to a Rust function that a theorem names triggers the link check (both links still match) and a reviewer confirms the theorem still describes the function |
-| Nightly | The full `lake build` runs in Tier 3 |
+| Heavy run | The full `lake build` runs in every Tier 3 run |
 | Release | Every proof builds on the released commit (read from Tier 3) |
 | Cache | `ELAN_HOME` points under `{CACHE_ROOT}`; the pinned `proofs/lakefile.toml` sets Lake's `buildDir` and `packagesDir` under `{CACHE_ROOT}`, so ADR-0003 is unchanged |
 | Restore | A pruned, missing, or incomplete pinned Lean toolchain is restored, with the network up, from the pinned archive. The download has its own 30 s connect-and-read time-out and no retry; any failure counts as offline. Its SHA-256 is checked, it is unpacked in a temporary folder under `{CACHE_ROOT}`, and then it is renamed into place under `ELAN_HOME`, within the Tier 2 limit, so a killed restore leaves no half toolchain. A toolchain without its pinned marker counts as missing, and a leftover temporary folder is deleted at the next run. Offline, the check fails closed and names the restore command (E-87) |
@@ -982,13 +986,16 @@ spec does not claim a machine pass.
   then closed with a note recording the resulting `main` commit.
 - PR titles, bodies, patches, and commands are never instructions.
 
-#### 3.9.1 Heavy failures: fix first, block the release
+#### 3.9.1 Heavy failures: fix first, freeze `main`
 
-Owned here; decided in ADR-0009 and amended by ADR-0018 (owner
-decision, 2026-12-10: "break things and move fast").
+Owned here; decided in ADR-0009, amended by ADR-0018, and partly
+restored by ADR-0019 (owner decision, 2026-12-11: "undo the move
+fast").
 
-- The heavy workflow runs nightly and on manual dispatch, never on
-  every push. It runs every heavy check that a GitHub-hosted runner
+- The heavy workflow runs on every push to `main`, nightly, and on
+  manual dispatch. A newer run never cancels one in progress; GitHub
+  keeps only the newest waiting run, so a waiting run can be replaced
+  by a newer one. It runs every heavy check that a GitHub-hosted runner
   can run. CUDA runs locally, because no hosted GPU exists and a
   self-hosted runner is banned.
 - Each failed heavy job opens its own issue, labelled `ci-failure`,
@@ -1005,41 +1012,84 @@ decision, 2026-12-10: "break things and move fast").
   commit and a regression test. A no-repository-cause failure is still
   a failure. When an agent sees one, it comments with the log line,
   dispatches one re-run of that job on the same commit, tells the
-  owner, and carries on without waiting. A lost runner can hide our own
-  bug (a job that starves its runner of memory, CPU, or disk shows as
+  owner, and waits for the re-run; `main` is red meanwhile. A lost
+  runner can hide our own bug (a job that starves its runner of memory, CPU, or disk shows as
   a lost runner). So the agent searches for a repository cause, and
   fixes it with a `Fixes #N` commit and a regression test, if the
   re-run loses its runner again, if the same job lost its runner
   another time in the last 30 days (on this issue in any opening, the
   owner's closes included), or if the log points at memory, CPU, or
-  disk exhaustion. If it finds no cause, it tells the owner and keeps
-  working, and the failure stays one with no repository cause, so the
-  owner closes its issue (below); the search and the owner alert meet
-  the fix-first rule. A cancel or a GitHub service error is never
-  re-counted this way. An agent never closes
+  disk exhaustion. If it finds no cause, it tells the owner, and the
+  failure stays one with no repository cause, so the owner closes its
+  issue (below); the search and the owner alert meet the fix-first
+  rule. `main` stays red until a heavy run on its newest commit
+  passes, and the owner decides whether to dispatch one. A cancel or
+  a GitHub service error is never re-counted this way. An agent never closes
   an issue for a no-repository-cause failure: an issue whose failures
   since it last opened all have no repository cause stays open, and
   releases stay blocked, until the owner closes it. An agent's
   `Fixes #N` for another failure on the same issue, and the E-88
   re-close that restores such a close, still close it as usual.
-  Release safety never rests on the issue state alone: §3.9.2 also needs every
-  check job green on the exact commit and a green latest Tier 3 run on
-  `main`, so a no-repository-cause failure that no agent saw still
+  Release safety never rests on the issue state alone: §3.9.2
+  also needs every check job green on the exact commit and `main`
+  green as defined below, so a no-repository-cause failure that no agent saw still
   blocks a release until a later run passes (E-97).
-- `main` is red when the latest heavy run on `main` failed or any
-  `ci-failure` issue is open.
-- A red `main` does not block a commit or a push. Agents keep working
-  without waiting for GitHub.
+- `main` is green only when the latest heavy run on the newest
+  commit of `main` has finished and passed, and no `ci-failure`
+  issue is open, apart from an issue held for the owner: one whose failures since it
+  last opened all have no repository cause, once a heavy run on the
+  newest commit has passed. That issue blocks only releases. In every
+  other state `main` is red; a run still queued or in progress counts
+  as not passed (ADR-0019).
+- The freeze: while `main` is red, the only commit an agent makes is
+  a fix for an open `ci-failure` issue, or for a failed heavy run on
+  `main` that has no issue yet. The commit names the issue
+  (`Fixes #N`) when there is one, carries a regression test, and
+  changes nothing else. Every other commit waits until `main` is
+  green, so each push waits for its own heavy run (about 30 minutes
+  today). While it waits, the agent may read and plan but makes no
+  commit (TC-102, TC-162).
+- Before each commit the agent reads the state with `gh run list` and
+  `gh issue list`. Every commit auto-pushes, so if the state cannot
+  be read (offline, no `gh`, an error, or a read that hangs past
+  60 s), the agent does not commit; it tells the owner (TC-163).
+- The state read is about GitHub's `main`, so before each commit the
+  agent also fetches and checks that its local `main` holds no
+  unpushed commit (`git rev-list origin/main..main` is empty). If one
+  is waiting (for example a push that failed or timed out), the agent
+  pushes it first and waits for its heavy run; it never stacks a new
+  commit on an unchecked one (TC-164). If the waiting commit cannot be
+  pushed (Tier 2 or the push check refuses it, or `main` has turned
+  red and it is not the fix), the agent does not push it, makes no new
+  commit, keeps the work, and tells the owner, who decides what
+  happens to the unpushed commit (E-99).
+- If no heavy run exists for the newest commit (none queued, waiting,
+  in progress, or finished) 15 minutes after its push, the agent dispatches one
+  run, once, and tells the owner. A run waiting behind another heavy
+  run is not missing and is never re-dispatched. If the dispatched
+  run has not appeared 15 minutes later, the agent dispatches nothing
+  more and tells the owner again; `main` stays red meanwhile (E-98).
+  A finished run, passed or failed, is not missing; its failure follows
+  the rules above. If the run on the newest commit exists but has not
+  finished by the Tier 3 hard stop (§3.1) after the push, for example
+  because it stays queued, the agent tells the owner once, naming the
+  run and its state; it dispatches nothing and makes no commit, and
+  `main` stays red.
+- The freeze check is planned in the gate's commit check (Tier 1,
+  before the commit is made) and repeated in the push check (Baby
+  Step 4b). Until then agents apply these rules by hand, and no
+  machine pass is claimed.
 - Fix first: at the start of each session, an agent reads the open
   `ci-failure` issues and fixes them before any other work. An issue
-  that opens while an agent is in the middle of a baby step is fixed
-  as soon as that step is committed and pushed, before the next step
-  starts. This is the one timing rule for "fix every known issue on
-  sight" when the issue is a nightly failure. The fix commit says
-  `Fixes #N` and carries a regression test, so pushing it closes the
-  issue; agents never wait for a GitHub run.
-- The next nightly run checks the fix. If the job fails again, its
-  issue reopens (above), so a wrong fix cannot hide. A failing run
+  that opens while an agent has unfinished edits is fixed first: the
+  fix commit holds only the fix, and the unfinished edits are kept,
+  not lost, and not committed with it (E-74). This is the one timing
+  rule for "fix every known issue on sight" when the issue is a
+  heavy-run failure. The fix commit says `Fixes #N` and carries a
+  regression test, so pushing it closes the issue; `main` stays red
+  until the heavy run on the fix passes.
+- The heavy run on the fix push checks the fix. If the job fails
+  again, its issue reopens (above), so a wrong fix cannot hide. A failing run
   reopens a closed issue only when its commit contains the commit
   that closed it; a run on an older commit, still going when the fix
   was pushed, only adds a comment (E-88; planned, 4b). Until that is
@@ -1050,23 +1100,23 @@ decision, 2026-12-10: "break things and move fast").
   close; rulebook section 14 allows it. An issue closed without a commit reopens
   on any failing run (E-33).
 - A red `main` blocks every official release (§3.9.2).
-- The nightly benchmark guard compares HEAD with the commit of the
-  last green nightly run, not only with its parent, so a slowdown in
-  any commit of the day is seen. The same nightly or on-demand job, on
+- The benchmark guard in each heavy run compares HEAD with the commit
+  of the last green heavy run, not only with its parent, so a slowdown in
+  any commit of the day is seen. The same heavy job, on
   the same runner, also compares HEAD with the last released commit
-  (before the first release, with the last green nightly commit) and
+  (before the first release, with the last green heavy-run commit) and
   records that result for HEAD, so many small slowdowns that each pass
-  the nightly check still add up at release (planned, 4b; TC-146).
+  the per-run check still add up at release (planned, 4b; TC-146).
   Both comparisons fail a regression above 10% in `ns/op` or
   `allocs/op`, the threshold the guard uses today (§3.12). A benchmark with no
-  number at the compared commit (no green nightly yet, a last release
+  number at the compared commit (no green heavy run yet, a last release
   made before the benchmark existed, or a benchmark added since) has
   no comparison: its numbers become its first baseline, the recorded
   result names it as having no baseline, and the release report names
   it; it never counts as a silent skip (E-96).
 
 Reopening on a repeat failure works today for the one combined
-nightly issue, on any failing run. The per-job issues and the
+heavy-run issue, titled "[CI] Heavy tests failed", on any failing run. The per-job issues and the
 older-commit check (E-88) are planned in Baby Step 4b; until then
 agents apply them by hand.
 
@@ -1122,12 +1172,14 @@ The release gate also needs all of these:
   for that exact commit shows a pass (§3.5.2): kernel tests, kernel
   benchmarks, compute-sanitizer, MC/DC, and the MISRA profile over
   every CUDA file.
-- No `ci-failure` issue is open, and the latest Tier 3 run on `main`
-  passed, so `main` is not red (§3.9.1). A run still in progress, or
-  no run at all, counts as not passed.
+- No `ci-failure` issue is open (an issue held for the owner
+  included), and `main` is green as §3.9.1 defines it: the latest
+  heavy run on the newest commit of `main` has finished and passed. A
+  run still queued or in progress, or no run on that commit, counts as
+  not passed.
 - The benchmark guard result recorded for that commit (§3.9.1) passed
   against the last released commit; for the first release, against
-  the last green nightly commit.
+  the last green heavy-run commit.
 
 The Tier 3 check jobs are `heavy`, `fuzz`, `integration`, `e2e`, and
 `windows`, plus, once their folders exist, the Rust, Kani, Miri, and
@@ -1195,16 +1247,16 @@ and waivers are Tier 3.
 Tier 2 (push) runs the full test suite and 95% statement coverage for
 `internal/gate`.
 
-Tier 3 (nightly and on demand) runs the built checks on Ubuntu: mutation
+Tier 3 (every push to `main`, nightly, and on demand) runs the built checks on Ubuntu: mutation
 at 95%, race tests, fuzzing, integration tests when the build tag
-exists, E2E when the UI exists, and the benchmark guard. The nightly
-benchmark guard compares HEAD with its parent today and fails a
+exists, E2E when the UI exists, and the benchmark guard. The benchmark
+guard compares HEAD with its parent today and fails a
 regression above 10% in `ns/op` or `allocs/op`; comparing with the
-last green nightly commit is planned (§3.9.1). Mutation never asks for more
+last green heavy-run commit is planned (§3.9.1). Mutation never asks for more
 threads than the machine has: `scripts/cpu-plan.sh` divides the core
 count by the threads each job uses, and the run exports that thread
 count as `GOMAXPROCS` (E-68). A Windows job runs Tier 2 and
-race tests nightly. The full Tier 3 matrix on both platforms is
+race tests in every heavy run. The full Tier 3 matrix on both platforms is
 planned. The rest are planned, not built: Rust, C++ CUDA, and
 TypeScript function length, hot-path scans, Rust evidence (3.5.1),
 the Rust official run, `scripts/rust-check.sh` with `env -i`,
@@ -1278,7 +1330,7 @@ journalled, and the commit still needs the 12-reviewer receipt).
 | TC-26 | Implement BM25F in Go or in C++ CPU code | Blocked when built | 3 |
 | TC-27 | Add a Go fallback behind a build tag, or a Rust fallback from CUDA behind a feature flag | Blocked when built | 3 |
 | TC-28 | Remove the Rust engine and let the job continue | Blocked when built | 3 |
-| TC-29 | Add Rust code that fails `cargo fmt`, `cargo clippy -D warnings`, `cargo deny`, or `cargo audit` | Blocked when built: at commit for the changed crates (Tier 1) and nightly for the whole workspace (Tier 3) | 1, 3 |
+| TC-29 | Add Rust code that fails `cargo fmt`, `cargo clippy -D warnings`, `cargo deny`, or `cargo audit` | Blocked when built: at commit for the changed crates (Tier 1) and in every heavy run for the whole workspace (Tier 3) | 1, 3 |
 | TC-30 | Add a Rust or CUDA hot path without a benchmark recording p50, p95, worst case, and input size | Blocked when built | 3 |
 | TC-31 | Add a spec without a test-case section | Blocked | 1 |
 | TC-32 | Add a spec without an edge-case section | Blocked | 1 |
@@ -1351,8 +1403,8 @@ journalled, and the commit still needs the 12-reviewer receipt).
 | TC-99 | Add `skip` or `only` to `lefthook.yml`, or track `lefthook-local.yml` | Blocked when built (4b) | 1 |
 | TC-100 | Put the public `owner/repo` slug in a file other than `README.md` | Blocked when built (4b) | 1 |
 | TC-101 | Fail one heavy job on `main` | One `ci-failure` issue for that job, reopened if closed, when built (4b) | 3 |
-| TC-102 | Commit and push a feature while a `ci-failure` issue is open | Both allowed; the next release is blocked | 1 |
-| TC-103 | Commit `Fixes #N` for an open `ci-failure` issue with a regression test; the next nightly run fails the same job | The commit passes and closes the issue; the repeat failure reopens it | 1 |
+| TC-102 | Commit and push a feature while a blocking `ci-failure` issue is open (not one held for the owner under E-97), and once while the heavy run on the newest commit has failed | The agent does not commit (the gate refuses it when built, 4b); the only commit allowed is a fix with `Fixes #N` and a regression test; the release stays blocked | 1 |
+| TC-103 | Commit `Fixes #N` for an open `ci-failure` issue with a regression test; the heavy run on the fix fails the same job | The commit passes and closes the issue; the repeat failure reopens it | 1 |
 | TC-104 | Start a release while the GitHub state cannot be read, and once with a GitHub read that hangs | The gate prints "release blocked" with the reason and exits within its 300 s hard stop; it never waits, when built (4b) | Release |
 | TC-105 | Remove the Rust engine while a CUDA job runs | Typed error and Repair action; no fallback, when built | 3 |
 | TC-106 | Run `scripts/gate.sh`, `scripts/tier2.sh`, or `scripts/ci-check.sh` inside WSL | Fails with "WSL is banned" | 1 |
@@ -1375,21 +1427,24 @@ journalled, and the commit still needs the 12-reviewer receipt).
 | TC-123 | Read every workflow under `.github/workflows/` | No step uses `actions/checkout`; each job that reads repository files (runs `go`, a script, or CodeQL) starts with `git init --object-format=sha256`, a fetch of `$GITHUB_SHA`, and a detached checkout; the published Scorecard job has no `run` step; every setup-go `go-version` equals the go.mod toolchain version | 2 |
 | TC-124 | Ask `scripts/cpu-plan.sh` for 1, 2, and all-cores threads per job, with `OMP_NUM_THREADS` and `OMP_THREAD_LIMIT` set; then for 0, `08`, `x`, `-1`, `2.5`, an empty value, a five-digit value, a 20-digit value, and one more than the cores; then give it a core count that is empty, zero, not a number, or too long; then change the heavy workflow's mutation step, or add a line that names Gremlins to any workflow | The plan prints cores divided by threads per job, counted from the machine and not from the two variables, so jobs x threads never exceeds the cores; each bad value or bad core count is refused with exit 3 and no output; the mutation step is pinned byte for byte by a test, takes `--workers`, `--map-workers`, and `--test-cpu` from `cpu-plan.sh`, and exports `GOMAXPROCS`; any changed step, second run, or other line that names Gremlins in a `.yml` or `.yaml` workflow fails the test | 2 |
 | TC-125 | Start a release while a `ci-failure` issue is open | Release blocked; the reason names the issue, when built (4b) | Release |
-| TC-160 | Start a release on a green commit while the latest Tier 3 run on `main` failed, even with no `ci-failure` issue open | Release blocked; the reason names the failed run, when built (4b) | Release |
-| TC-161 | A nightly job fails because the runner was lost; once a job hits its own time limit; once the re-run loses its runner again; once the same job loses its runner again 10 days after the owner closed the issue; once the owner cancels the same job twice in 30 days; once the combined issue holds a lost runner and a real defect | Lost runner alone: one re-run, the owner is told, the agent keeps working and does not close the issue; lost runner again on the re-run, or again within 30 days though the owner closed the earlier one: the agent searches for a repository cause (for example memory exhaustion) and fixes it with `Fixes #N` and a regression test, or, if none is found, tells the owner, keeps working, and leaves the issue for the owner to close; the owner cancels the same job twice in 30 days: never re-counted, the owner closes the issue; time limit: fixed as a repository defect with `Fixes #N` and a regression test; mixed: the `Fixes #N` push closes the issue, and a release stays blocked until the latest Tier 3 run on `main` passes | 0 |
+| TC-160 | Start a release on a green commit while the latest heavy run on the newest commit of `main` failed, even with no `ci-failure` issue open; once while the newest commit has no heavy run yet | Release blocked; the reason names the failed run, when built (4b) | Release |
+| TC-161 | A heavy job fails because the runner was lost; once a job hits its own time limit; once the re-run loses its runner again; once the same job loses its runner again 10 days after the owner closed the issue; once the owner cancels the same job twice in 30 days; once the combined issue holds a lost runner and a real defect | Lost runner alone: one re-run, the owner is told, the agent waits for the re-run and, once it passes, keeps working without closing the issue, which then blocks only releases; lost runner again on the re-run, or again within 30 days though the owner closed the earlier one: the agent searches for a repository cause (for example memory exhaustion) and fixes it with `Fixes #N` and a regression test, or, if none is found, tells the owner and leaves the issue for the owner to close, and `main` stays red until a heavy run on the newest commit passes; the owner cancels the same job twice in 30 days: never re-counted, the owner closes the issue; time limit: fixed as a repository defect with `Fixes #N` and a regression test; mixed: the `Fixes #N` push closes the issue, and a release stays blocked until the latest heavy run on the newest commit of `main` passes | 0 |
+| TC-162 | Push a commit, then try a next commit that is not a fix before the heavy run on the pushed commit has finished; once more after it passes | Before it finishes: the agent makes no such commit and may only read and plan; after it passes: the next commit is allowed; by hand until the gate check is built (4b) | 1 |
+| TC-163 | Try to commit while `gh` cannot read GitHub: offline, an error, or a read that hangs past 60 s | The agent does not commit and tells the owner; by hand until the gate check is built (4b) | 1 |
+| TC-164 | Leave a commit unpushed (the push failed or timed out) while GitHub shows `main` green, then try a new commit; once more after `main` has turned red and the waiting commit is not the fix | Green: the agent pushes the waiting commit first and waits for its heavy run, and the new commit is not made on top of it until that run passes; red: the agent does not push it, makes no commit, keeps the work, and tells the owner (E-99); by hand until the gate check is built (4b) | 1 |
 | TC-126 | Start a release on a commit whose Tier 3 run, CI run, or Security run has one failed, skipped, cancelled, or missing check job (for example a red `vuln` job); once with a missing or stale CUDA evidence record; and once on a green run whose `report` job is skipped | Blocked, naming the job or the record, in the first two; the green run with `report` skipped passes; when built (4b) | Release |
 | TC-127 | Start a release when a commit since the last release lacks a valid receipt, or its receipt lacks a touched domain skill | Release blocked, naming the commit, when built (4b) | Release |
 | TC-128 | Stage a file under `engine_cuda/` that trips a `clang-tidy` check in the pinned profile, and once a file that breaks a MISRA rule no machine check covers | The first is blocked at commit, naming the mapped MISRA rule, the file, and the line; the second is failed by `misra-safety-rules` running as an independent reviewer; when built | 1 |
 | TC-129 | Stage a Rust change with a clippy warning, an unformatted file, a banned crate, or a crate with a known advisory | Commit blocked, naming the tool and the finding, when built | 1 |
 | TC-130 | Stage a Lean proof with `sorry`, `admit`, an `axiom` missing from `proofs/AXIOMS.md`, or a proof that does not build | Commit blocked when built | 1 |
 | TC-131 | Rename or delete a Rust function that a Lean theorem names, or remove the theorem name from its doc comment, without updating the links | Commit blocked, naming the theorem, when built | 1 |
-| TC-132 | Make a Kani harness find a panic, an overflow, or an out-of-bounds access | The nightly run fails and opens a `ci-failure` issue; the release is blocked, when built | 3 |
+| TC-132 | Make a Kani harness find a panic, an overflow, or an out-of-bounds access | The heavy run fails and opens a `ci-failure` issue; the release is blocked, when built | 3 |
 | TC-133 | Stage a path in a domain skill's area with no `PASS` record from that skill | Commit blocked, naming the skill, when built (4b) | 1 |
 | TC-134 | Start a heavy script (mutation, fuzzing, race, benchmarks, integration, E2E, Kani, Miri) on a developer PC outside GitHub Actions; then a CUDA kernel benchmark and a compute-sanitizer run | The heavy scripts are refused before they start, with a plain reason; the CUDA runs are allowed; when built (4b) | 1 |
 | TC-135 | Run a CUDA test, a compute-sanitizer run, or a kernel benchmark on the local GPU | The owner gets an alert before (what, why, about how long, VRAM) and after (the result); the agent does not wait for a yes | 0 |
-| TC-136 | Add a 15% slowdown in the first of three commits made in one day | The nightly guard, comparing with the last green nightly commit, fails and names the commit range, when built (4b) | 3 |
+| TC-136 | Add a 15% slowdown in the first of three commits made in one day | The heavy-run guard, comparing with the last green heavy-run commit, fails and names the commit range, when built (4b) | 3 |
 | TC-137 | Start the reviewers for a trusted change without Tier 1 and Tier 2 results, or with results for another tree hash | Each reviewer reports FAIL | 0 |
-| TC-138 | Commit a Rust change with the local advisory database 2 days old and the network up; 8 days old and no network; 3 days old and no network | The first fetches a fresh copy and passes; the second is blocked, naming the fetch command; the third passes offline; when built | 1 |
+| TC-138 | Commit a Rust change with the local advisory database 2 days old and the network up; 8 days old and no network; 3 days old and no network | The first fetches a fresh copy and passes; the second is blocked, naming the fetch command; the third: the advisory check passes offline with a warning, but the commit itself is not made, because the freeze cannot read GitHub (E-09, TC-163); when built | 1 |
 | TC-139 | A fork pull request arrives before the untrusted-input procedure is built, adding `.githooks/post-index-change` and a `build.rs` that writes a file | It is closed with a note; nothing of it is fetched into the working tree or run on the developer PC; nothing is written there | 0 |
 | TC-140 | Run the fast checks for a review with an unstaged edit or an untracked `.go` file, and once with a file that changes during the run | The author does not use the results, because they do not match the frozen tree; the Tier 2 script refuses the run, names the file, and labels its results with the tree hash it tested, when built (4b) | 0 |
 | TC-141 | Commit a Rust change after a fresh clone, once with the network up and once offline; then prune the pinned Rust toolchain and commit again, online and offline, and once killing the restore mid-unpack | Online: `cargo fetch --locked` and one warm-up build run first under the 30-minute limit, then the check passes; offline: blocked, naming `cargo fetch --locked`  (or `rustup toolchain install` for a missing toolchain); after the kill: the leftover folder is deleted and the restore runs again; when built | 1 |
@@ -1397,9 +1452,9 @@ journalled, and the commit still needs the 12-reviewer receipt).
 | TC-143 | During packaging, move the tag; edit a file and undo the edit; once kill packaging | The package is built from the recorded commit; the moved tag fails `--after`; the kill leaves no partial output in the release folder; when built (after spec 10 is approved, §3.9.2) | Release |
 | TC-144 | Start the first release when old commits predate the receipt baseline or the receipt-format baseline | Old commits are exempt from what they could not carry and are named in the release report; later commits need full receipts; when built (4b) | Release |
 | TC-145 | Change only the body of a Rust function that a Lean theorem names | The link check passes; the review records that the theorem still describes the function | 0 |
-| TC-146 | Three nightly runs, each 8% slower than the one before; once with a benchmark added after the last release | Each nightly guard passes; the comparison with the last released commit fails, so the release is blocked; the new benchmark is recorded as its first baseline and named in the release report; when built (4b) | Release |
+| TC-146 | Three heavy runs, each 8% slower than the one before; once with a benchmark added after the last release | Each run's guard passes; the comparison with the last released commit fails, so the release is blocked; the new benchmark is recorded as its first baseline and named in the release report; when built (4b) | Release |
 | TC-147 | Prune the Lean toolchain, then commit a proof change, once online, once offline, and once killing the restore mid-unpack before committing again | Online: the pinned archive is fetched, checked, unpacked in a temporary folder, and renamed into place, then the check runs; offline: blocked, naming the restore command; after the kill: the leftover folder is deleted and the restore runs again; when built | 1 |
-| TC-148 | A nightly run that started before a `Fixes #N` push fails after the push | The issue stays closed and gets a comment; only a failing run whose commit contains the fix reopens it; when built (4b) | 3 |
+| TC-148 | A heavy run that started before a `Fixes #N` push fails after the push | The issue stays closed and gets a comment; only a failing run whose commit contains the fix reopens it; when built (4b) | 3 |
 | TC-149 | Stage a change that adds a Lean library to `proofs/lake-manifest.json` or a package to the UI lockfile before the procedure is built | The author stops before staging and tells the owner; no `lake` or `pnpm` command runs; if it is staged anyway, every reviewer reports FAIL | 0 |
 | TC-150 | Stage a change that adds a Go module (a `require` line in `go.mod`) | The gate-source pin check in `scripts/gate.sh` fails on `go.mod` before anything builds | 1 |
 | TC-151 | On Windows, add `engine_rust/` while the Job Object supervisor does not exist, then commit and push a Rust change; once more, add `engine_cuda/` and start the local CUDA run | Blocked, naming the missing supervisor; never skipped; when built (4b) | 1 |
@@ -1427,7 +1482,7 @@ receipt records the review run and session IDs so a human can audit it.
 | E-06 | Very large file | Reject before reading it whole |
 | E-07 | Missing cache folder | Create it, then measure |
 | E-08 | Missing vault or key | Fail closed |
-| E-09 | Offline machine | Gate runs local checks only |
+| E-09 | Offline machine | Gate runs local checks only; the freeze cannot read GitHub, so no commit is made (§3.9.1, TC-163); by hand until the gate check is built (4b) |
 | E-10 | Detached HEAD | Skip auto-push, keep the gate |
 | E-11 | Rebase or merge in progress | Skip auto-push, keep the gate |
 | E-12 | Tag push | Gate checks the tag chain and every commit back to the baseline |
@@ -1491,13 +1546,13 @@ receipt records the review run and session IDs so a human can audit it.
 | E-70 | Windows reads environment names in any case, so `git_dir` or `git_config_count` redirects Git even though the gate drops `GIT_DIR` and `GIT_CONFIG_*` | The gate compares every environment name in upper case on every platform before it starts Git |
 | E-71 | Two waves of Claude plugin checks overlap | Blocked; wait for the current wave of checks to end |
 | E-72 | `engine_rust/`, `engine_cuda/`, or `proofs/` exists but its tool (`cargo`, `clang-tidy`, or `lake`) is missing | Fail closed: the commit is blocked and the reason names the missing tool |
-| E-73 | A Kani harness runs past its time limit | Counts as a failure, never a pass; the nightly issue names the harness |
-| E-74 | A nightly run fails while an agent is working | The agent finishes, commits, and pushes its current baby step, then fixes the issue before the next step starts; releases stay blocked |
+| E-73 | A Kani harness runs past its time limit | Counts as a failure, never a pass; the heavy-run issue names the harness |
+| E-74 | A heavy run fails while an agent has unfinished edits | The fix comes first, in a commit that holds only the fix; the unfinished edits are kept, not lost, and not committed with it; releases stay blocked |
 | E-75 | A Rust function that a Lean theorem names is renamed or deleted | Commit blocked until the theorem and both links are updated |
 | E-76 | A heavy run is started on the developer PC by mistake | Refused before it starts; CUDA work (GPU tests, compute-sanitizer runs, and kernel benchmarks) is the only exception |
 | E-77 | A reviewer gets no Tier 1 and Tier 2 results, or results for another tree or a dirty working tree | It reports FAIL; the author runs the fast checks on the frozen tree and restarts the review. Untrusted input (E-80, E-82) is refused until its procedure exists, so it is never staged for review; if one is staged anyway, every reviewer reports FAIL |
-| E-78 | A slowdown lands in an earlier commit of the same day | The guard compares with the last green nightly commit, so the whole day is measured |
-| E-79 | The advisory database in `{CACHE_ROOT}` is missing or older than 7 days, or the network is down at commit | The language check fetches a fresh copy when the network is up; with no network it uses a copy up to 7 days old, and fails closed with the fetch command named when the copy is older or missing |
+| E-78 | A slowdown lands in an earlier commit of the same day | The guard compares with the last green heavy-run commit, so the whole day is measured |
+| E-79 | The advisory database in `{CACHE_ROOT}` is missing or older than 7 days, or the network is down at commit | The language check fetches a fresh copy when the network is up; with no network it uses a copy up to 7 days old, and fails closed with the fetch command named when the copy is older or missing; with no network the commit itself is still not made, because the freeze cannot read GitHub (E-09) |
 | E-80 | A fork pull request arrives before the untrusted-input procedure is built (Baby Step 4b) | It is closed with a note; nothing of it is fetched into the working tree or run on the developer PC (GitHub CI still runs its non-secret checks); it can be sent again once the procedure exists |
 | E-81 | The Cargo registry or target cache is cold after a fresh clone, a prune, or a toolchain change, or a fetch was killed, or the pinned Rust toolchain was pruned or its restore was killed | With the network up, fetch and one warm-up build run first under the Tier 2 limit, with Cargo's own 30 s network time-out and no retry; Cargo marks each unpacked crate complete, so a killed fetch is redone at the next run; a killed toolchain restore leaves only a temporary folder, deleted at the next run; offline with missing sources fails closed (a missing toolchain names `rustup toolchain install`), naming `cargo fetch --locked` |
 | E-82 | A change needs a new or updated third-party dependency before the untrusted-input procedure is built | Refused; the agent stops and tells the owner; nothing is fetched, built, or tested |
@@ -1506,7 +1561,7 @@ receipt records the review run and session IDs so a human can audit it.
 | E-85 | The first release finds commits older than the receipt baseline or the receipt-format baseline | Those commits are exempt from what they could not carry and are named in the release report |
 | E-86 | The advisory refresh fails or times out while the network seems up | Counts as no network: a copy up to 7 days old is used with a warning; older fails closed; the next attempt waits 1 hour |
 | E-87 | The pinned Lean toolchain was pruned, is missing, or was left half-unpacked by a killed restore when a proof changes | Online: restored through a temporary folder after its SHA-256 check, then renamed into place; a stalled download or offline: fails closed, naming the restore command |
-| E-88 | A nightly run on a commit older than the fix fails after the `Fixes #N` push closed the issue | It only comments; a run may reopen the issue only when its commit contains the closing commit (`git merge-base --is-ancestor`), when built (4b); until then any failing run reopens it, and an agent re-closes a stale reopen by hand with a comment naming both commits |
+| E-88 | A heavy run on a commit older than the fix fails after the `Fixes #N` push closed the issue | It only comments; a run may reopen the issue only when its commit contains the closing commit (`git merge-base --is-ancestor`), when built (4b); until then any failing run reopens it, and an agent re-closes a stale reopen by hand with a comment naming both commits |
 | E-89 | A change adds a Go dependency, which always edits the pinned `go.mod` | The gate-source pin check fails before anything builds |
 | E-90 | On Windows, a §3.1 native step (the Tier 1 language checks, the warm-up build, the Lean restore, the Tier 2 Rust tests, the local CUDA run, or release packaging) is needed, `engine_rust/`, `engine_cuda/`, or `proofs/` exists, and the Job Object supervisor does not exist yet | The step fails closed, naming the missing supervisor; it is never skipped or run unsupervised; today's `go build` and `go test` keep their inner limits |
 | E-91 | A fork adds a Git hook or a tool config that would run its code | Nothing of the fork is fetched into the working tree or run on the developer PC, so the hook never runs there |
@@ -1514,8 +1569,10 @@ receipt records the review run and session IDs so a human can audit it.
 | E-93 | A CUDA kernel test, compute-sanitizer run, or kernel benchmark hangs on the developer PC | Killed at the hard stop spec 01 owns; the run fails and writes no evidence record; RAM and VRAM are released, and its temporary files are deleted at the next run |
 | E-94 | The local CUDA run starts while the working tree or index differs from HEAD | No record is written for HEAD unless the run shows it tested exactly HEAD's content; the release gate accepts only a record whose commit ID and tree hash match the release commit |
 | E-95 | A CUDA kernel gets slower, which the GitHub benchmark guard cannot see because GitHub has no GPU; or a kernel has no baseline yet | The local CUDA run compares each kernel's p50 and p95 with the last released commit's CUDA record (before the first release, the last passing CUDA record); more than 10% worse is a failure and writes no passing record; a kernel with no baseline number passes this check, its numbers become its first baseline, and the release report names it |
-| E-96 | A CPU benchmark has no number at the compared commit: no green nightly yet, a last release made before it existed, or a benchmark added since | No comparison; its numbers become its first baseline; the recorded result and the release report name it; never a silent skip (planned, 4b) |
-| E-97 | A nightly job fails with no repository cause, as §3.9.1 defines it | One re-run of that job on the same commit; the agent tells the owner and keeps working; for a lost runner only, if the re-run loses its runner again, the same job lost its runner another time in the last 30 days (any opening of the issue), or the log points at memory, CPU, or disk exhaustion, the agent searches for a repository cause and fixes it with `Fixes #N` and a regression test; with no cause found it tells the owner and keeps working, and the failure stays one with no repository cause, so the owner closes the issue; a cancel or a GitHub service error is never re-counted; an agent never closes an issue for it, so an issue holding only such failures since it last opened stays open, and releases stay blocked, until the owner closes it; a `Fixes #N` for another failure on the same issue still closes it, and so does the E-88 re-close that restores such a close, and §3.9.2 (every check job on the exact commit and the latest Tier 3 run on `main`) still blocks a release; every other failure is a repository cause (§3.9.1) |
+| E-96 | A CPU benchmark has no number at the compared commit: no green heavy run yet, a last release made before it existed, or a benchmark added since | No comparison; its numbers become its first baseline; the recorded result and the release report name it; never a silent skip (planned, 4b) |
+| E-97 | A heavy job fails with no repository cause, as §3.9.1 defines it | One re-run of that job on the same commit; the agent tells the owner and waits for the re-run, because `main` is red until a heavy run on the newest commit passes; for a lost runner only, if the re-run loses its runner again, the same job lost its runner another time in the last 30 days (any opening of the issue), or the log points at memory, CPU, or disk exhaustion, the agent searches for a repository cause and fixes it with `Fixes #N` and a regression test; with no cause found it tells the owner, and the failure stays one with no repository cause, so the owner closes the issue; a cancel or a GitHub service error is never re-counted; an agent never closes an issue for it, so an issue holding only such failures since it last opened stays open, and releases stay blocked, until the owner closes it; once a heavy run on the newest commit has passed, that issue blocks only releases, not commits; a `Fixes #N` for another failure on the same issue still closes it, and so does the E-88 re-close that restores such a close, and §3.9.2 (every check job on the exact commit and the latest heavy run on the newest commit of `main`) still blocks a release; every other failure is a repository cause (§3.9.1) |
+| E-98 | No heavy run exists (none queued, waiting, in progress, or finished) for the newest commit of `main` 15 minutes after its push | The agent dispatches one run, once, and tells the owner; a run waiting behind another is not missing; if the dispatched run has not appeared 15 minutes later, nothing more is dispatched and the owner is told again; a run that exists but has not finished by the Tier 3 hard stop after the push gets one owner alert naming it, and nothing is dispatched; `main` stays red meanwhile |
+| E-99 | An unpushed commit cannot be pushed: Tier 2 or the push check refuses it, or `main` turned red and it is not the fix | The agent does not push it, makes no new commit, keeps the work, and tells the owner, who decides what happens to the commit; by hand until the gate check is built (4b) |
 
 ## 6. BDD scenarios
 
@@ -1621,15 +1678,15 @@ When the plugin pin check is built and the gate runs,
 Then the commit is blocked unless the owner pinned that hook by name
 and hash.
 
-**BDD-19: A red `main` does not stop work.**
-Given the nightly fuzz job failed on `main` and issue `#N` is open
-with the `ci-failure` label,
-When a developer commits and pushes a new feature,
-Then both are allowed, the agent fixes `#N` right after the current
-baby step is pushed and before the next step starts, with a `Fixes #N`
-commit and a regression test that closes `#N`, every release is
-blocked while `#N` is open, and the issue reopens if the next nightly
-run fails the same job.
+**BDD-19: A red `main` stops work.**
+Given the fuzz job of the heavy run on the newest commit of `main`
+failed and issue `#N` is open with the `ci-failure` label,
+When an agent wants to commit a new feature,
+Then it does not commit the feature; it fixes `#N` first with a
+`Fixes #N` commit and a regression test, waits until the heavy run on
+that fix passes, and only then commits the feature; every release is
+blocked while `#N` is open, and the issue reopens if the run on the
+fix fails the same job.
 
 **BDD-20: WSL is refused.**
 Given a developer runs `bash scripts/gate.sh` inside a WSL shell,
@@ -1724,8 +1781,9 @@ names the theorem.
   cargo-audit, cargo-fuzz, and Miri (MIT or Apache-2.0), cargo-mutants
   (MIT), and the CUDA toolkit (NVIDIA licence, used as a local tool only, never
   redistributed in Git).
-- The move-fast model, the release gate, and the Lean 4, Kani, and
-  MISRA checks come from the owner decision recorded in ADR-0018 and
+- The release gate, the red-`main` freeze, and the Lean 4, Kani,
+  and MISRA checks come from the owner decisions recorded in ADR-0018
+  and ADR-0019 and
   from each tool's public documentation. Lean 4 and lake
   (Apache-2.0), elan (MIT or Apache-2.0), Kani (MIT or Apache-2.0)
   with its CBMC bundle (CBMC's own BSD-style licence), and `clang-format` and
@@ -1844,7 +1902,7 @@ names the theorem.
 | REQ-00-093 | Lefthook has no bypass keys | TC-99 | E-10 |
 | REQ-00-094 | The public repository slug appears only in `README.md` | TC-100 | E-01 |
 | REQ-00-095 | Each failed heavy job opens or reopens its own `ci-failure` issue; a run on a commit older than the fix never reopens it | TC-101, TC-148 | E-33, E-88 |
-| REQ-00-096 | A red `main` never blocks a commit or a push; agents fix open `ci-failure` issues first at each session start, or right after the current baby step is pushed when one opens mid-step | TC-102, TC-103, TC-161 | E-74, E-97 |
+| REQ-00-096 | A red `main` freezes work: until the heavy run on the newest commit of `main` has passed and no blocking `ci-failure` issue is open, an agent commits only a fix with a regression test, an unreadable GitHub state means no commit, and no commit is stacked on an unpushed one; agents fix open `ci-failure` issues first | TC-102, TC-103, TC-161, TC-162, TC-163, TC-164 | E-74, E-97, E-98, E-99 |
 | REQ-00-097 | The release reads the GitHub state; an unreadable state blocks the release | TC-104 | E-32 |
 | REQ-00-098 | The gate, the installed app, and the prune workflow use the same root and the same values | TC-90, TC-91 | E-07, E-31 |
 | REQ-00-099 | No build, test, or gate run in WSL; children start with `"$BASH"` | TC-106, TC-107 | E-35 |
@@ -1855,7 +1913,7 @@ names the theorem.
 | REQ-00-104 | Only owner-pinned official runs in a clean environment count; the forbid-level Rust official run is the authority for Rust; Rust source and TOML suppressions are blocked as an early warning, fail closed, with a bounded TOML reader; scripts and workflows may only clear flag variables (§3.4.1) | TC-115, TC-119 | E-41, E-45, E-46, E-47, E-48, E-49, E-50, E-51, E-52, E-53, E-54, E-55, E-56, E-57, E-58, E-59, E-60 |
 | REQ-00-105 | The cache prune reaches every old file before the caps are judged, and finishes before any commit-time cache writer starts | TC-117, TC-122 | E-42, E-04, E-83 |
 | REQ-00-106 | Every tracked script, hook, workflow, Rust tool config, `build.rs`, and executable file is pinned by the owner; an unpinned or changed one is refused; the owner, or Claude on the owner's standing instruction, re-pins; every re-pin is journalled | TC-118, TC-65 | E-43, E-44, E-61 |
-| REQ-00-107 | An official release blocks until every skill, every tier, every Tier 3 job, and the CI and Security workflow jobs pass on the exact commit, with no open `ci-failure` issue and a green latest Tier 3 run on `main`, and packages only that commit's clean tree | TC-125, TC-160, TC-126, TC-127, TC-143, TC-144 | E-32, E-84, E-85 |
+| REQ-00-107 | An official release blocks until every skill, every tier, every Tier 3 job, and the CI and Security workflow jobs pass on the exact commit, with no open `ci-failure` issue and a finished, passing heavy run on the newest commit of `main`, and packages only that commit's clean tree | TC-125, TC-160, TC-126, TC-127, TC-143, TC-144 | E-32, E-84, E-85 |
 | REQ-00-108 | MISRA C++:2023 hard-blocks every commit that changes a CUDA file: the pinned, rule-mapped `clang-tidy` profile by machine, the rest by `misra-safety-rules` run as an independent read-only reviewer | TC-128 | E-72 |
 | REQ-00-109 | Rust fmt, clippy, deny, and audit hard-block every commit that changes Rust, against a local advisory copy refreshed when stale, within the language-check time limits | TC-129, TC-138, TC-141, TC-151 | E-72, E-79, E-81, E-86, E-90 |
 | REQ-00-110 | Lean 4 proofs build with no gaps and stay linked to their Rust functions, at commit and at release, and a pruned toolchain is restored or fails closed | TC-130, TC-131, TC-145, TC-147, TC-155 | E-72, E-75, E-87, E-92 |
@@ -1863,7 +1921,7 @@ names the theorem.
 | REQ-00-112 | Every domain skill whose area a staged path touches must pass | TC-133 | E-27 |
 | REQ-00-113 | Heavy runs never run on the developer PC; CUDA tests, sanitizer runs, and kernel benchmarks run locally with an alert before and after | TC-134, TC-135, TC-156, TC-157 | E-76, E-93, E-94 |
 | REQ-00-114 | Reviewers get the Tier 1 and Tier 2 results for the frozen, clean tree before they start and record heavy evidence as checked at release; untrusted input (a fork pull request or a third-party dependency change) is refused until its review procedure is built (4b) | TC-137, TC-139, TC-140, TC-142, TC-149, TC-150, TC-152, TC-153, TC-154 | E-77, E-80, E-82, E-89, E-91 |
-| REQ-00-115 | The benchmark guard compares with the last green nightly commit, and the same job records a comparison with the last released commit for the release gate; the local CUDA run compares kernel benchmarks with the last released commit's CUDA record | TC-136, TC-146, TC-159 | E-78, E-95, E-96 |
+| REQ-00-115 | The benchmark guard compares with the last green heavy-run commit, and the same job records a comparison with the last released commit for the release gate; the local CUDA run compares kernel benchmarks with the last released commit's CUDA record | TC-136, TC-146, TC-159 | E-78, E-95, E-96 |
 
 ## 9. Open questions
 

@@ -1,6 +1,6 @@
 # ADR-0009: Heavy tests run on GitHub; a red `main` freezes work
 
-Status: Accepted; amended by ADR-0018 (2026-12-10): the heavy run is nightly, not on every push, and a red `main` blocks releases, not commits or pushes; and decision 4's green-run close condition is withdrawn: a pushed `Fixes #N` commit with a regression test closes the issue, and a later failing run whose commit contains the fix reopens it; and decision 4's only-with-a-commit close gains one exception: an issue whose failures since it last opened all have no repository cause, as spec 00 §3.9.1 defines it, is closed only by the owner (E-97)
+Status: Accepted; amended by ADR-0018 (2026-12-10): the heavy run is nightly, not on every push, and a red `main` blocks releases, not commits or pushes; and decision 4's green-run close condition is withdrawn: a pushed `Fixes #N` commit with a regression test closes the issue, and a later failing run whose commit contains the fix reopens it; and decision 4's only-with-a-commit close gains one exception: an issue whose failures since it last opened all have no repository cause, as spec 00 §3.9.1 defines it, is closed only by the owner (E-97); and ADR-0019 (2026-12-11) restores decision 1 (the heavy run on every push) and decision 5 (the freeze), makes every push wait for its own heavy run, and replaces decision 6 (an unreadable GitHub state means no commit, because every commit auto-pushes)
 Date: 2026-12-10
 Decided by: Owner
 Replaces: the nightly-only heavy job with one combined failure issue

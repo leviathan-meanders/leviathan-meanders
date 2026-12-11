@@ -157,11 +157,12 @@ parts it touches, for example the database reviewer for a database
 change. Today the agent lists those extra reviewers by hand; an
 automatic check is planned.
 
-The project moves fast and releases carefully:
+The project checks every change fully before the next one starts:
 
 - Every save and upload runs the quick checks: file rules, unit
   tests, and coverage. Today they take seconds on your PC.
-- Every night, GitHub runs everything heavy: mutation tests, fuzzing,
+- After every upload, and every night, GitHub runs everything heavy
+  (about 30 minutes today): mutation tests, fuzzing,
   race tests, benchmarks, and, once the engine exists, Kani (which
   proves the key parts of the Rust engine cannot crash on bad input) and Lean 4 proofs
   (which prove the maths behind the scores is right).
@@ -170,34 +171,56 @@ The project moves fast and releases carefully:
   need your RTX 3050, so an agent tells you before one starts (what,
   why, how long, how much video memory) and tells you the result
   after. It does not wait for your yes.
+- The next change waits until GitHub's heavy run on the last one has
+  passed. If it fails, nothing else is saved until it is fixed.
 - An official release is blocked until every single check and
   reviewer has passed on that exact version.
 
-Example: a restaurant tastes every dish as it leaves the kitchen,
-deep-cleans every night, and opens a new branch only after a full
-inspection.
+Example: a restaurant tastes every dish before the next one is
+cooked, deep-cleans every night, and opens a new branch only after a
+full inspection.
 
 ## When the project is "red"
 
-If a nightly test fails on GitHub, an issue labelled `ci-failure`
-opens by itself. Work does not stop: at the start of each session the
-agents fix open failures first, then carry on. No official release is
-made while one is open, so a broken version never reaches your
-install. The README shows the
+If a heavy test fails on GitHub, an issue labelled `ci-failure`
+opens by itself. Work stops: the agents save nothing except the fix,
+and wait until GitHub's heavy run on the fix has passed. Then work
+carries on. No official release is made while an issue is open, so a
+broken version never reaches your install. The README shows the
 number of open failures.
 
-Sometimes a nightly failure is not the project's fault: GitHub lost
-its test machine, GitHub had an outage, or someone cancelled the run.
-Then the agent re-runs that job once, notes the error on the issue,
-tells you, and keeps working. A lost machine can hide a project bug
-(a job that uses up all the memory), so if the machine is lost again
-on the re-run or within 30 days, or the log shows the job ran out of
-memory, CPU, or disk, the agent looks for the bug and fixes it. If it
-finds none, it tells you. If not-our-fault failures are the only kind
-on the issue since it last opened, only you can close it, and no
-release is made until you do. Example: if the oven breaks
-during the night inspection, the chef re-runs the test on another
-oven, but the manager signs off the report.
+Sometimes a heavy-test failure is not the project's fault: GitHub
+lost its test machine, GitHub had an outage, or someone cancelled the
+run. Then the agent re-runs that job once, notes the error on the
+issue, tells you, and waits; work carries on once the re-run
+passes. A lost machine can hide a project bug (a job that uses up all
+the memory), so if the machine is lost again on the re-run or within
+30 days, or the log shows the job ran out of memory, CPU, or disk,
+the agent looks for the bug and fixes it. If it finds none, it tells
+you, and work stays stopped until a heavy run passes: you decide
+whether to start a new heavy run on GitHub or wait for the nightly
+one. To start one, open the repository on GitHub, click Actions,
+choose Heavy, and click Run workflow, or ask the agent to run
+`gh workflow run heavy.yml --ref main` for you. If
+not-our-fault failures are the only kind on the issue since it last
+opened, only you can close it, and no release is made until you do.
+Example: if the oven breaks during an inspection, the chef re-runs
+the test on another oven, but the manager signs off the report.
+
+Every heavy run, the nightly one included, counts as "not passed"
+until it finishes, so work also pauses for about 30 minutes each
+night while the nightly run checks the newest version.
+
+Three more cases come to you while work is stopped:
+
+- GitHub never starts the heavy run for an upload. The agent starts
+  one by hand, once, and tells you; if that one does not appear
+  either, it tells you again and waits for you.
+- The heavy run sits in GitHub's queue for hours. The agent tells you
+  once, names the run, and keeps waiting.
+- A saved change could not be uploaded because a check refused it,
+  or the project turned red first. The agent keeps the work, saves nothing
+  new, and asks you what to do with it.
 
 ## Troubleshooting
 
@@ -235,7 +258,7 @@ oven, but the manager signs off the report.
   skipped test never counts as a pass. A test meant for one system
   goes in a file named `_windows_test.go` or `_linux_test.go`, not
   behind a build line. The one allowed build line is exactly
-  `//go:build integration`; the nightly Heavy job runs those tests on
+  `//go:build integration`; the Heavy job runs those tests on
   Linux.
 - Mutation testing never asks for more threads than the machine has.
   `scripts/cpu-plan.sh 2` prints how many jobs of 2 threads fit the

@@ -150,6 +150,28 @@ private names, domains, tokens, or user data.
   cause. Fixed: spec 00 §3.9.1 holds the only list; the others cite
   it. Escalated: a list or definition lives in one place, and every
   other file cites it instead of copying it.
+- Repeated: 2026-12-11, first review of the ADR-0019 change: E-96,
+  the README red rule, the release gate, a ROADMAP law line, and a
+  hard-block matrix note kept the old wording, and the brief claimed
+  E-96 was changed when its edit matched a different line. Fixed:
+  every one now cites the one green definition in spec 00 §3.9.1.
+  Escalated: for a rule change the author greps each changed term
+  ("nightly", "latest Tier 3 run", "red", "keeps working") across the
+    whole tree, and checks each claimed row by its ID, not only by the
+  phrase the edit matched.
+- Repeated: 2026-12-11, second review: narrowing "items 3 and 4" in
+  the two ADRs left the same phrase in the spec 00 introduction.
+  Fixed: spec 00 now names item 3 and the never-stops-work part of
+  item 4. Escalated: after narrowing a statement, the author greps
+    the old phrase itself across the tree, not only the new one.
+- Repeated: 2026-12-11, third review: E-09 was changed to "offline
+  means no commit", but TC-138 still expected an offline commit to
+  pass. Fixed: TC-138's third case passes the advisory check only.
+  Escalated: when a rule changes what a state allows (here
+  "offline"), the author greps every test row that uses that state.
+
+
+
 
 ## L-005: A rule relied on a step that cannot reach its target
 
@@ -206,6 +228,13 @@ private names, domains, tokens, or user data.
   passed, and the ROADMAP release item names the rule. Escalated: the
   same missing-record check is run on every rule that reads a run or a
   record, before the review.
+- Repeated: 2026-12-11, first review of the ADR-0019 change: the
+  freeze check was planned in the push check, but every commit
+  auto-pushes, so a push-time check cannot stop a commit. Fixed: spec
+  00 §3.9.1 plans it in the commit check, repeated at push (TC-102,
+  TC-163). Escalated: a rule that must stop an act names the check
+  that runs before that act, not after it.
+
 
 ## L-006: Evidence was not tied to the exact tree being signed
 
@@ -443,6 +472,28 @@ private names, domains, tokens, or user data.
   stays a no-repository-cause failure that the owner closes (E-97,
   TC-161). Escalated: every new failure state names who closes it and
   how, and each new trigger lists the cases it must not catch.
+- Superseded in part, 2026-12-11 (ADR-0019): the agent now waits for
+  the re-run instead of working on; `main` stays red until a heavy
+  run on the newest commit passes (E-97, TC-161).
+- Repeated: 2026-12-11, first and second reviews of the ADR-0019
+  change: the missing-run dispatch had no cap and counted a waiting
+  or finished run as missing; a commit could stack on an unpushed one
+  that GitHub never checked; an unpushed commit that could not be
+  pushed had no allowed move; and the ADR-0018 status line replaced
+  rules that ADR-0019 keeps. Fixed: E-98 dispatches once and counts
+  only a run that does not exist at all, plus one owner alert for a
+  run stuck past the Tier 3 hard stop; TC-164 and E-99 give the
+  unpushed commit to the owner; both ADR lines name the parts kept.
+  Escalated: every retry names its cap and its last step to the
+    owner, and every new "wait" state is checked for a case with no
+  allowed move, which goes to the owner (L-009).
+- Repeated: 2026-12-11, third review: the manual gave the owner a new
+  task, starting a heavy run, without saying how. Fixed: the manual's
+  "red" section gives the Actions steps and the command. Escalated:
+  every new owner task in the manual says how to do it, step by step.
+
+
+
 
 ## L-009: A design for an unbuilt safety step kept growing in review
 
@@ -489,3 +540,19 @@ private names, domains, tokens, or user data.
   finding of the last round next to the entry that logs it.
 - Test: `lessons-review` on each change; a search of this file for a
   "Repeated" bullet with no "Escalated" text finds none.
+
+## L-011: A speed trade-off let unchecked work reach `main`
+
+- Date: 2026-12-11.
+- Symptom: under ADR-0018, new commits could land on a `main` that no
+  heavy run had checked, for up to a day. The owner reversed it the
+  next day because it would let low-quality work pile up.
+- Cause: the proposal for ADR-0018 named the speed gain but did not
+  state plainly what could reach `main` unchecked, and for how long.
+- Fix: ADR-0019 runs the heavy tests on every push and freezes work
+  until the run on the newest commit passes (spec 00 §3.9.1).
+- Lesson: when a change trades checks for speed, the proposal states
+  in one line what can reach `main` without a check and for how long,
+  before the owner decides.
+- Test: spec 00 TC-102, TC-162, and BDD-19; `adversarial-review` on
+  each process change.

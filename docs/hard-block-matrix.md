@@ -5,7 +5,7 @@ Meanders and Leviathan. A rule that blocks in only one repo is marked
 with its source and is not part of the intersection.
 
 Status: `gate` means the local gate enforces it today. `push` means
-Tier 2 at push. `nightly` means the heavy GitHub job. `ci` means a
+Tier 2 at push. `nightly` means the heavy GitHub job (every push to `main`, nightly, and on demand). `ci` means a
 GitHub Actions workflow. `later` means the rule is specified and the
 code does not exist yet. `policy` means an owner or remote branch
 protection rule, not a local machine check. `hook` means a local Git
@@ -29,7 +29,7 @@ hook. `n/a` means the rule does not apply to this repository.
 | One branch, no force-push | yes | yes | yes | policy |
 | No hook bypass | yes | yes | yes | policy |
 | Deterministic builds | yes | yes | planned | later |
-| Rust safety evidence (clippy, deny, audit, fuzz, mutants, Miri, Kani) | no | no | planned: fast checks at commit, heavy nightly, all at release (ADR-0018) | later |
+| Rust safety evidence (clippy, deny, audit, fuzz, mutants, Miri, Kani) | no | no | planned: fast checks at commit, heavy on every push to `main` and nightly, all at release (ADR-0018, ADR-0019) | later |
 | MISRA C++:2023 (rule-mapped clang-tidy profile plus the misra-safety-rules review) | no | yes | planned: every commit that changes CUDA (ADR-0018) | later |
 | Lean 4 proofs build with no gaps | no | no | planned: commit and release (ADR-0018) | later |
 | Official release needs every test, skill, and proof green | no | no | planned: `lm-gate release` before GoReleaser (4b), packaging after spec 10 (ADR-0018) | later |
@@ -41,7 +41,7 @@ hook. `n/a` means the rule does not apply to this repository.
 | Pinned build tools (spec 00 §3.4 Build pins row) | no | no | planned | later |
 | Reproducible release | yes | yes | planned | later |
 | Open P0/P1 issues block | yes | no | no | n/a |
-| Heavy-run failure blocks all | yes | no | blocks the release, not commits or pushes (ADR-0018 amends ADR-0009) | later |
+| Heavy-run failure blocks all | yes | no | freezes every commit except its fix until `main` is green, and blocks the release (ADR-0019); by hand until 4b | later |
 | Java/Gradle toolchain | no | yes | no | n/a |
 | Dagger or container pipeline | yes | no | no (ADR-0007) | n/a |
 
@@ -55,7 +55,8 @@ hook. `n/a` means the rule does not apply to this repository.
 - The open-issue block is Meanders-only, so it is not in the
   intersection. The heavy-run block was Meanders-only too, but the owner
   adopted it on 2026-12-10 as the red-`main` freeze (ADR-0009), then
-  narrowed it the same day to a release block (ADR-0018). GitHub
+  narrowed it the same day to a release block (ADR-0018), and
+  restored the freeze on 2026-12-11 (ADR-0019). GitHub
   issues are still our review ledger.
 - Deterministic builds, SBOM, and the dependency whitelist become hard
   blocks when the release pipeline lands. They are listed here so they

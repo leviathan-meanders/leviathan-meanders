@@ -1,5 +1,10 @@
 name: Heavy
 on:
+  # Every push to main runs the heavy tests; a red main freezes work
+  # (ADR-0019, spec 00 §3.9.1).
+  push:
+    branches:
+      - main
   schedule:
     - cron: '0 3 * * *'
   workflow_dispatch:
@@ -292,9 +297,9 @@ jobs:
             gh label create "$label" --repo "$repo" --force \
               >/dev/null 2>&1 || true
           done
-          title="[CI] Nightly tests failed"
+          title="[CI] Heavy tests failed"
           body=$(printf '%s\n' \
-            "Nightly tests failed." "" \
+            "Heavy tests failed." "" \
             "- Commit: \`$SHA\`" "- Run: $RUN_URL" \
             "- Failed or timed-out jobs: $FAILED" \
             "- Mutation efficacy: ${EFF}%" \

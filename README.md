@@ -35,10 +35,12 @@ engine code yet. What exists today:
 - The decision records in [`docs/adr/`](docs/adr/).
 
 The badges above update on their own. "CI failures" counts open
-`ci-failure` issues; when it is not zero, `main` is red: agents fix it
-first at the start of each session, and no official release is made
-until it is zero ([ADR-0018](docs/adr/0018-move-fast-release-hard.md),
-which amends ADR-0009).
+`ci-failure` issues; no official release is made until it is zero.
+`main` is red while the heavy run on its newest commit has not passed,
+or while a `ci-failure` issue is open (apart from one held for the
+owner, spec 00 §3.9.1). While it is red, agents commit nothing but the
+fix ([ADR-0019](docs/adr/0019-heavy-on-every-push-red-main-freezes.md),
+which restores the ADR-0009 freeze).
 
 ## How it works
 
@@ -118,7 +120,7 @@ skills. On GitHub:
 | Workflow | When | What |
 |---|---|---|
 | `ci.yml` | Every push and pull request | Build, format, vet, tests on Ubuntu and Windows |
-| `heavy.yml` | Nightly and on demand | Race tests, coverage, mutation, fuzzing, integration, E2E; a failure opens an issue and blocks the next release |
+| `heavy.yml` | Every push to `main`, nightly, and on demand | Race tests, coverage, mutation, fuzzing, integration, E2E; a failure opens an issue, freezes work until it is fixed, and blocks releases |
 | `security.yml` | Push and schedule | CodeQL and `govulncheck` |
 | `scorecard.yml` | Schedule | OpenSSF Scorecard |
 

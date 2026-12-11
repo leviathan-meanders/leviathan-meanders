@@ -1,6 +1,11 @@
 # ADR-0018: Move fast, release hard
 
-Status: Accepted
+Status: Accepted; item 3 (heavy tests nightly only) and the
+never-stops-work part of item 4 are replaced by ADR-0019 (2026-12-11),
+which runs the heavy tests on every push again and restores the
+red-`main` freeze; item 4's `Fixes #N` close, reopen on repeat, and
+the no-repository-cause re-run and owner close (E-97) stay, as does
+every other item
 Date: 2026-12-10
 Decided by: Owner
 Numbering: ADR numbers 0012 to 0017 are reserved for planned

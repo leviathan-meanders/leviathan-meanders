@@ -58,12 +58,14 @@ owner before doing anything this file does not allow.
    stops from the tray or the `lm` command. When stopped, it uses 0%
    CPU, RAM, and VRAM.
 10. No suppressions and no hook bypass. See section 10.
-11. Where tests run (ADR-0018): fast checks (the commit gate, unit
-    tests, and coverage) may run on the developer PC. Heavy runs never
-    run on the developer PC: mutation, fuzzing, race tests,
-    benchmarks, integration, E2E, Kani, and Miri. They run nightly on
-    GitHub. The one exception is CUDA: GPU tests, compute-sanitizer
-    runs, and kernel benchmarks, which need the local RTX 3050.
+11. Where tests run (ADR-0018, ADR-0019): fast checks (the commit
+    gate, unit tests, and coverage) may run on the developer PC. Heavy
+    runs never run on the developer PC: mutation, fuzzing, race tests,
+    benchmarks, integration, E2E, Kani, and Miri. They run on GitHub on
+    every push to `main`, nightly, and on demand, and a red `main`
+    freezes work (section 14). The one exception is CUDA: GPU tests,
+    compute-sanitizer runs, and kernel benchmarks, which need the
+    local RTX 3050.
     **Before each CUDA run, an agent alerts the owner** with what it
     tests, why, about how long it takes, and how much VRAM it uses.
     **After it, the agent reports the result.** This is an alert
@@ -168,8 +170,8 @@ Every Rust change shows all of these:
   cannot reason about inline assembly, threads, or many SIMD
   intrinsics (Candle and faer reach them); spec 01 lists each excluded
   function with its reason and substitute evidence (fuzz, Miri,
-  tests), and the owner approves each exclusion. It runs nightly
-  and before release, never on the developer PC.
+  tests), and the owner approves each exclusion. It runs in the
+  heavy run on GitHub and before release, never on the developer PC.
 - Lean 4: the math of each scoring and graph algorithm that matters
   most has a theorem in `proofs/`, checked by `lake build` with no
   `sorry` and no unapproved `axiom`. Lean proves the design; Kani and
@@ -178,7 +180,8 @@ Every Rust change shows all of these:
 When `engine_rust/` exists, fmt, clippy, deny, and audit hard-block
 every commit that changes Rust. Tests hard-block every push. The same
 four checks over the whole workspace, plus fuzz, mutants, Miri, and
-Kani, run nightly, and every one must pass before a release. When
+Kani, run in every heavy run, and every one must pass before a
+release. When
 `proofs/` exists, `lake build` hard-blocks every commit that changes a
 proof. A change to a function a theorem names must keep both links
 (theorem to function, doc comment to theorem), and a reviewer
@@ -672,7 +675,7 @@ At commit, the gate passes:
 - Code, scripts, and configs within 400 lines and 80 characters.
   Pinned `uses:` lines in workflows may be longer.
 - Go and Bash functions within 60 lines; Rust, C++ CUDA, and
-  TypeScript function length is planned for the nightly heavy job.
+  TypeScript function length is planned for the heavy job.
 - One cache root, `{CACHE_ROOT}`, at most 4,000,000,000 bytes, with
   files older than 7 days pruned. A second tracked cache root, a
   stray build-output folder, and a cache over 80% of the cap (a
@@ -693,8 +696,8 @@ seconds, and its budget is the spec 00 §3.1 Tier 2 row):
 - 100% of tests pass.
 - Coverage at least 95% statement coverage.
 
-At the heavy job (nightly and on demand on GitHub, never on every
-push; CUDA locally), the gate also passes:
+At the heavy job (on GitHub on every push to `main`, nightly, and on
+demand; CUDA locally), the gate also passes:
 
 - Mutation score at least 95%.
 - Race detector and fuzzing.
@@ -708,14 +711,15 @@ push; CUDA locally), the gate also passes:
 - Rust, C++ CUDA, and TypeScript function length (planned).
 - CUDA evidence runs locally on the RTX 3050, never on GitHub.
 
-A failed heavy job never blocks a commit or a push. It opens a
-`ci-failure` issue (section 14).
+A failed heavy job opens a `ci-failure` issue and freezes work: no
+commit except its fix until `main` is green again (section 14).
 
 At an official release, everything hard-blocks (ADR-0018): every
 skill, every tier, every heavy job, every CI and Security workflow
 job, Miri, Kani, every Lean proof, MISRA, and the local CUDA evidence
 must pass on the exact commit being released, no `ci-failure` issue
-may be open, and the latest heavy run on `main` must have passed. A
+may be open, and the latest heavy run on the newest commit of `main`
+must have passed. A
 skipped, cancelled, or missing check job is a failure (the
 failure-report job, which runs only on failure, is not a check job).
 If GitHub cannot be read, the release is blocked and the gate exits;
@@ -799,29 +803,36 @@ a written, time-limited waiver, and it must live in `docs/waivers/`.
 - Before coding: read the open GitHub issues labelled `ci-failure`,
   `gate`, and `review`, and the lesson log `docs/lessons.md` for the
   files you will touch.
-- **Fix nightly failures first, then keep moving.** `main` is red when
-  the latest heavy run on `main` failed or any `ci-failure` issue is
-  open. A red `main` does not block commits or pushes; agents never
-  wait for GitHub. At the start of each session, fix the open
-  `ci-failure` issues before any other work, then carry on. An issue
-  that opens in the middle of a baby step is fixed as soon as that
-  step is committed and pushed, before the next step starts. This is
-  the timing of "fix on sight" for nightly failures. Today a
-  failed nightly run opens or reopens one combined `ci-failure`
-  issue; one issue per failed job is planned for Baby Step 4b. The
-  fix commit says `Fixes #N` and carries a regression test; pushing it
-  closes the issue, and the issue reopens if the next nightly run
-  fails the same job. A red `main` blocks every official release. See
-  ADR-0018, which amends ADR-0009.
+- **A red `main` freezes work.** `main` is green only when the latest
+  heavy run on its newest commit has finished and passed and no blocking
+  `ci-failure` issue is open; a run still queued or in progress counts
+  as not passed. While `main` is red, the only commit an agent makes
+  is a fix for the failure, with `Fixes #N` when there is an issue
+  and a regression test, and nothing else. Every other commit waits,
+  so each push waits for its own heavy run. While it waits, an agent
+  may read and plan but makes no commit. Before each commit an agent
+  reads the GitHub state and checks that its local `main` has no
+  unpushed commit; if it cannot read the state, or an unpushed commit
+  cannot be pushed, it does not commit and tells the owner. Fix open
+  `ci-failure` issues before any other work; unfinished edits are
+  kept and never committed with the fix. Today a failed run opens or
+  reopens one combined `ci-failure` issue; one issue per failed job
+  is planned for Baby Step 4b. Pushing the fix closes the issue, and
+  the issue reopens if the heavy run on the fix fails the same job.
+  The freeze check is planned for the gate in Baby Step 4b; until
+  then agents apply it by hand. A red `main` blocks every official
+  release. Spec 00 §3.9.1 owns the exact rules. See ADR-0019, which
+  replaces part of ADR-0018 and restores the ADR-0009 freeze.
 - Fix every known issue on sight. Do not defer, waive, or leave a known
   defect open.
 - Close an issue only with a commit and a passing regression test.
-  Re-closing an issue that a nightly run on an older commit reopened,
+  Re-closing an issue that a heavy run on an older commit reopened,
   with a comment naming the fix commit and the run commit, restores
   the close made by the fix commit and is allowed (spec 00 §3.9.1).
   An issue whose failures since it last opened all have no repository
   cause, as spec 00 §3.9.1 defines it, is closed only by the owner; an
-  agent re-runs the job once, tells the owner, and keeps working. A
+  agent re-runs the job once and tells the owner; once a heavy run on
+  the newest commit has passed, the issue blocks only releases. A
   lost runner that spec 00 §3.9.1 makes an agent search for a cause
   stays in this group when no cause is found. A `Fixes #N` for another
   failure on the same issue, or the re-close above, still closes it;

@@ -82,7 +82,7 @@ Goal: a working gate that can check every later step.
 - [x] ADR-0007: Dagger stays banned.
 - [x] ADR-0008: README badges may name the public repository.
 - [x] ADR-0009: heavy tests on GitHub; a red `main` freezes work
-  (amended by ADR-0018: a red `main` now blocks releases only).
+  (amended by ADR-0018; the freeze is restored by ADR-0019).
 - [x] ADR-0010: WSL is banned; scripts run children with `"$BASH"`.
 - [x] ADR-0011: the Rust engine stack (Tantivy, Candle, Tract safety
   net, XGBoost served in Rust).
@@ -102,19 +102,27 @@ Goal: a working gate that can check every later step.
 - [x] Record ADR-0018 (move fast, release hard) in the rulebooks,
       spec 00, and the docs; the checks it adds are the open items
       below.
+- [x] Record ADR-0019 (heavy tests on every push; a red `main`
+      freezes work again) and switch on the push trigger of
+      `heavy.yml`.
+- [ ] The freeze check in the commit check, repeated in the push
+      check: read the GitHub state before each commit and push, refuse
+      a commit on top of an unpushed one, and refuse every commit except a
+      fix while `main` is red (spec 00 §3.9.1). Until it lands,
+      agents apply it by hand.
 - [ ] One-cache-root check, cache audit, and prune tests.
 - [ ] Buck2, lefthook, and GoReleaser pin checks; local-only checks.
 - [ ] Move `.githooks/` to `lefthook.yml` and `scripts/hooks/`.
 - [ ] Claude plugin pin list; plugin hooks blocked unless pinned.
 - [ ] README-only slug check.
-- [ ] One issue per failed nightly job, reopen on repeat, and reopen
+- [ ] One issue per failed heavy job, reopen on repeat, and reopen
       only from a run whose commit contains the fix (spec 00 E-88).
 - [ ] The untrusted-input review procedure with `lm-gate check
       --no-compile` (spec 00 §3.2). Until it lands, fork pull requests
       and new third-party dependencies are refused.
 - [ ] The release gate, `lm-gate release`, before GoReleaser: every
       check green on the exact commit, no open `ci-failure` issue,
-      a green latest Tier 3 run on `main`
+            a passing heavy run on the newest commit of `main`
       (spec 00 §3.9.2).
 - [ ] The domain-skill map: a commit needs a PASS from every domain
       skill whose area it touches.
@@ -137,8 +145,8 @@ Goal: a working gate that can check every later step.
 - [ ] Owner: align the `adversarial-review` skill's input line with
       spec 00 §3.2 (the fast-check results and tree hash are machine
       evidence it also gets); agents may not edit `.opencode/skills/`.
-- [ ] Measure benchmark noise across nightly runs before the guard
-      can block a release; compare with the last green nightly
+- [ ] Measure benchmark noise across heavy runs before the guard
+      can block a release; compare with the last green heavy-run
       commit, not only the parent.
 - [ ] Pin pnpm and Playwright, and verify browser downloads, before
       the e2e job runs.
@@ -251,7 +259,9 @@ safe to delete.
 7. One `main` branch, trunk-based, advisory PRs only.
 8. 16 GB RAM, 8 GB app cap, 6 GB VRAM, 45 GB disk.
 9. One cache root, 4 GB, 7-day prune, vault outside Git.
-   A red `main` blocks releases; agents fix it first, then move on.
+      A red `main` freezes work: only the fix is committed until the
+   heavy run on the newest commit passes; it also blocks releases
+   (ADR-0019).
 10. Go host + Gin + MCP, Rust engine, CUDA C++23, Buck2, lefthook,
     GoReleaser, XGBoost, NATS, Temporal, PostgreSQL 19 + AGE +
     pgvector, Angular 22, ECharts.
