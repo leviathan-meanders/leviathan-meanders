@@ -145,12 +145,59 @@ show the safe range and the effect of the change.
 The vault is the permanent data folder. The installer never deletes it.
 An update keeps the vault and cache and rolls back on failure.
 
+## How changes are checked
+
+Every change to the project is checked by 12 independent AI reviewers
+before it is saved. Each one looks at one thing: for example code
+quality, security, speed, or whether the change matches its spec. All
+12 start at the same time, so a review takes about as long as the
+slowest reviewer. Reviewers only read; they never run tests. A change
+is saved only when all 12 say PASS, plus every extra reviewer for the
+parts it touches, for example the database reviewer for a database
+change. Today the agent lists those extra reviewers by hand; an
+automatic check is planned.
+
+The project moves fast and releases carefully:
+
+- Every save and upload runs the quick checks: file rules, unit
+  tests, and coverage. Today they take seconds on your PC.
+- Every night, GitHub runs everything heavy: mutation tests, fuzzing,
+  race tests, benchmarks, and, once the engine exists, Kani (which
+  proves the key parts of the Rust engine cannot crash on bad input) and Lean 4 proofs
+  (which prove the maths behind the scores is right).
+- Heavy tests never run on your PC. The one exception is the graphics
+  card (GPU) work: GPU tests, GPU memory checks, and GPU speed tests
+  need your RTX 3050, so an agent tells you before one starts (what,
+  why, how long, how much video memory) and tells you the result
+  after. It does not wait for your yes.
+- An official release is blocked until every single check and
+  reviewer has passed on that exact version.
+
+Example: a restaurant tastes every dish as it leaves the kitchen,
+deep-cleans every night, and opens a new branch only after a full
+inspection.
+
 ## When the project is "red"
 
-If an automatic test fails on GitHub, an issue labelled `ci-failure`
-opens by itself. Until it is fixed, the project accepts only the fix.
-This protects your install from a broken update. The README shows the
+If a nightly test fails on GitHub, an issue labelled `ci-failure`
+opens by itself. Work does not stop: at the start of each session the
+agents fix open failures first, then carry on. No official release is
+made while one is open, so a broken version never reaches your
+install. The README shows the
 number of open failures.
+
+Sometimes a nightly failure is not the project's fault: GitHub lost
+its test machine, GitHub had an outage, or someone cancelled the run.
+Then the agent re-runs that job once, notes the error on the issue,
+tells you, and keeps working. A lost machine can hide a project bug
+(a job that uses up all the memory), so if the machine is lost again
+on the re-run or within 30 days, or the log shows the job ran out of
+memory, CPU, or disk, the agent looks for the bug and fixes it. If it
+finds none, it tells you. If not-our-fault failures are the only kind
+on the issue since it last opened, only you can close it, and no
+release is made until you do. Example: if the oven breaks
+during the night inspection, the chef re-runs the test on another
+oven, but the manager signs off the report.
 
 ## Troubleshooting
 

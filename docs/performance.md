@@ -27,7 +27,7 @@ matcher used about 2% of the budget at p95.
 The nightly job runs the benchmark five times with `GOMAXPROCS=1` and
 compares the best `ns/op` and the best `allocs/op` with the parent
 commit. It fails when either grows by more than 10%. Shared GitHub
-runners are noisy. Before Baby Step 4b runs this guard on every push,
+runners are noisy. Before the guard's result blocks a release (ADR-0018),
 the noise of a few nightly runs is measured and recorded here; if it
 nears 10%, the guard takes more samples (`-benchtime=3x` or more).
 

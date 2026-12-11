@@ -29,16 +29,19 @@ hook. `n/a` means the rule does not apply to this repository.
 | One branch, no force-push | yes | yes | yes | policy |
 | No hook bypass | yes | yes | yes | policy |
 | Deterministic builds | yes | yes | planned | later |
-| Rust safety evidence (clippy, deny, audit, fuzz, mutants, Miri) | no | no | planned | later |
+| Rust safety evidence (clippy, deny, audit, fuzz, mutants, Miri, Kani) | no | no | planned: fast checks at commit, heavy nightly, all at release (ADR-0018) | later |
+| MISRA C++:2023 (rule-mapped clang-tidy profile plus the misra-safety-rules review) | no | yes | planned: every commit that changes CUDA (ADR-0018) | later |
+| Lean 4 proofs build with no gaps | no | no | planned: commit and release (ADR-0018) | later |
+| Official release needs every test, skill, and proof green | no | no | planned: `lm-gate release` before GoReleaser (4b), packaging after spec 10 (ADR-0018) | later |
 | CUDA compute-sanitizer and MC/DC | no | yes | planned, local GPU | later |
 | WSL banned; children run with `"$BASH"` | not covered | not covered | gate.sh, tier2.sh, ci-check.sh refuse WSL (ADR-0010) | gate (token scan: later) |
 | One cache root, 4 GB, 7-day prune | no cap found | 2 GB | 4,000,000,000 bytes | gate (one-root check: later) |
 | Build and test outputs inside the cache budget; whole-unit prune; 80% warning | not covered | not covered | ADR-0003 items 9 to 16 | later (4b) |
 | No shipped crate with hidden C, C++, or assembly | not covered | not covered | ADR-0011, `cargo deny` bans | later (engine) |
-| Pinned build tools (Buck2, lefthook, GoReleaser) | no | no | planned | later |
+| Pinned build tools (spec 00 §3.4 Build pins row) | no | no | planned | later |
 | Reproducible release | yes | yes | planned | later |
 | Open P0/P1 issues block | yes | no | no | n/a |
-| Heavy-run failure blocks all | yes | no | yes (red-`main` freeze, ADR-0009) | later |
+| Heavy-run failure blocks all | yes | no | blocks the release, not commits or pushes (ADR-0018 amends ADR-0009) | later |
 | Java/Gradle toolchain | no | yes | no | n/a |
 | Dagger or container pipeline | yes | no | no (ADR-0007) | n/a |
 
@@ -51,7 +54,8 @@ hook. `n/a` means the rule does not apply to this repository.
   CPU code to mutate.
 - The open-issue block is Meanders-only, so it is not in the
   intersection. The heavy-run block was Meanders-only too, but the owner
-  adopted it on 2026-12-10 as the red-`main` freeze (ADR-0009). GitHub
+  adopted it on 2026-12-10 as the red-`main` freeze (ADR-0009), then
+  narrowed it the same day to a release block (ADR-0018). GitHub
   issues are still our review ledger.
 - Deterministic builds, SBOM, and the dependency whitelist become hard
   blocks when the release pipeline lands. They are listed here so they

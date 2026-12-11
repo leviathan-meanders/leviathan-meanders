@@ -71,7 +71,7 @@ Goal: a working gate that can check every later step.
 - [x] Add Go tests for every gate check.
 - [x] Enforce the 18-skill gate and the signed receipt (slice A2).
 
-### [ ] Baby Step 4a - Record the owner reversal
+### [x] Baby Step 4a - Record the owner reversal
 
 - [x] ADR-0001: Rust owns CPU hot paths; C++23 owns CUDA only.
 - [x] ADR-0002: Buck2 is the top-level build graph (owner reversal).
@@ -81,37 +81,70 @@ Goal: a working gate that can check every later step.
 - [x] ADR-0006: GoReleaser packages releases under Buck2.
 - [x] ADR-0007: Dagger stays banned.
 - [x] ADR-0008: README badges may name the public repository.
-- [x] ADR-0009: heavy tests on GitHub; a red `main` freezes work.
+- [x] ADR-0009: heavy tests on GitHub; a red `main` freezes work
+  (amended by ADR-0018: a red `main` now blocks releases only).
 - [x] ADR-0010: WSL is banned; scripts run children with `"$BASH"`.
 - [x] ADR-0011: the Rust engine stack (Tantivy, Candle, Tract safety
   net, XGBoost served in Rust).
+- [x] ADR-0018: move fast, release hard (amends ADR-0009).
 - [x] Update the rulebooks, `specs/00-gates.md`, the skills, and docs.
 - [x] Set the gate cache cap to 4,000,000,000 bytes.
 - [x] Record the plugin workflow: the app ships the plugin; Windsor
   and DataForSEO stay Claude connectors; the app has its own Go
   connectors for Search Console, GA4, and Bing (specs 02, 07, 08, 10).
-- [ ] Run the three review waves, sign, commit, and push.
+- [x] Run the review, sign, commit, and push.
 
 ### [ ] Baby Step 4b - Finish the gate under the new rules
 
+- [x] Fix the nightly mutation run that hung (issue #16).
+- [x] All 12 reviewers start at the same time; reviewers only read
+      and run no tests.
+- [x] Record ADR-0018 (move fast, release hard) in the rulebooks,
+      spec 00, and the docs; the checks it adds are the open items
+      below.
 - [ ] One-cache-root check, cache audit, and prune tests.
 - [ ] Buck2, lefthook, and GoReleaser pin checks; local-only checks.
 - [ ] Move `.githooks/` to `lefthook.yml` and `scripts/hooks/`.
 - [ ] Claude plugin pin list; plugin hooks blocked unless pinned.
 - [ ] README-only slug check.
-- [ ] Heavy job on every push to `main`, one issue per failed job,
-      reopen on repeat, and the red-`main` freeze.
+- [ ] One issue per failed nightly job, reopen on repeat, and reopen
+      only from a run whose commit contains the fix (spec 00 E-88).
+- [ ] The untrusted-input review procedure with `lm-gate check
+      --no-compile` (spec 00 §3.2). Until it lands, fork pull requests
+      and new third-party dependencies are refused.
+- [ ] The release gate, `lm-gate release`, before GoReleaser: every
+      check green on the exact commit, no open `ci-failure` issue,
+      a green latest Tier 3 run on `main`
+      (spec 00 §3.9.2).
+- [ ] The domain-skill map: a commit needs a PASS from every domain
+      skill whose area it touches.
+- [ ] The receipt carries signed records for the two process skills,
+      every touched domain skill, and `misra-safety-rules/review` when
+      `engine_cuda/` is touched (spec 00 §3.3), plus the
+      receipt-format baseline.
+- [ ] The Tier 2 script prints the `git write-tree` hash, refuses a
+      dirty working tree, and labels its results with the tree hash it
+      tested (spec 00 §3.2, TC-140).
+- [ ] Heavy scripts refuse to start on the developer PC (CUDA
+      excepted).
+- [ ] Rust fast evidence, MISRA, and Lean checks, fail closed when
+      `engine_rust/`, `engine_cuda/`, or `proofs/` first appears.
 - [ ] Rust, CUDA, and TypeScript function-length checks.
 - [ ] Close issues #1 to #13 with commits and passing tests.
 - [ ] Windows hard stops end native child processes too (a Job
-      Object supervisor).
-- [ ] Measure benchmark noise on GitHub runners before the guard
-      runs on every push.
+      Object supervisor), before `engine_rust/`, `engine_cuda/`, or
+      `proofs/` first appears (spec 00 §3.1).
+- [ ] Owner: align the `adversarial-review` skill's input line with
+      spec 00 §3.2 (the fast-check results and tree hash are machine
+      evidence it also gets); agents may not edit `.opencode/skills/`.
+- [ ] Measure benchmark noise across nightly runs before the guard
+      can block a release; compare with the last green nightly
+      commit, not only the parent.
 - [ ] Pin pnpm and Playwright, and verify browser downloads, before
       the e2e job runs.
 - [ ] Skills step: add the `build-cache-budget` skill (ADR-0003 item
       17) and update AGENTS 11.1, spec 00 3.2, REQ-00-024..026, the
-      receipt skill list, and the waves together.
+      receipt skill list, and the reviewer list together.
 
 ### [ ] Baby Step 4c - Source inventories
 
@@ -127,7 +160,13 @@ by the gate.
 
 Goal: one clean spec set, written in order, one spec per step.
 
-- [ ] `specs/01-architecture.md`
+- [ ] `specs/01-architecture.md`, including the items spec 00
+      delegates to it (see `docs/spec-rewrite-plan.md` row 01). Before
+      `engine_rust/`, `engine_cuda/`, or `proofs/` first appears: pin
+      every tool of the spec 00 §3.4 Build pins row (REQ-00-088) that
+      has no pin yet, decide how the nightly toolchain that Miri needs
+      is pinned, and give the local CUDA run its hard stop (spec 00
+      E-93).
 - [ ] `specs/02-data-and-connectors.md`
 - [ ] `specs/03-corpus-and-index.md`
 - [ ] `specs/04-discovery-and-gates.md`
@@ -136,7 +175,9 @@ Goal: one clean spec set, written in order, one spec per step.
 - [ ] `specs/07-plugins.md`
 - [ ] `specs/08-ui-and-api.md`
 - [ ] `specs/09-operations.md`
-- [ ] `specs/10-install-and-lifecycle.md`
+- [ ] `specs/10-install-and-lifecycle.md`, including the release
+      packaging steps; packaging and `lm-gate release --after` are built
+      after it is approved (spec 00 §3.9.2)
 - [ ] Contracts, ADRs, and traceability after the specs.
 
 Every spec has test cases, edge cases, BDD scenarios, clean-room
@@ -187,10 +228,9 @@ safe to delete.
 
 ## Current status
 
-- Done: Baby Steps 1, 2, and 3.
-- Next: Baby Step 4a (owner reversal), then 4b (gate), then 4c
-  (inventories), then specs 01 to 10.
-- Waiting for: the review waves for 4a.
+- Done: Baby Steps 1, 2, 3, and 4a.
+- Now: Baby Step 4b (gate), then 4c (inventories), then specs 01 to
+  10.
 - License: Apache-2.0.
 - Platforms: Windows 11 x64 and Ubuntu 24.04/Debian 12 x64.
 - Product shape: local web app with installer, tray, start, stop.
@@ -204,14 +244,14 @@ safe to delete.
 3. Code 400/60/80. Markdown docs are unlimited.
 4. Apache-2.0 everywhere.
 5. Rust for every CPU hot path, C++23 for CUDA only, no fallback.
-   Rust: clippy, deny, audit, fuzz, mutants, Miri. CUDA: MISRA, NASA,
-   Google, and DO-178C-aligned.
+   Rust: clippy, deny, audit, fuzz, mutants, Miri, Kani. Lean 4
+   proofs. CUDA: MISRA, NASA, Google, and DO-178C-aligned.
 6. No Python, no Java, no Gradle, no Bazel, no Dagger, no containers.
    PHP only in the two CMS plugins.
 7. One `main` branch, trunk-based, advisory PRs only.
 8. 16 GB RAM, 8 GB app cap, 6 GB VRAM, 45 GB disk.
 9. One cache root, 4 GB, 7-day prune, vault outside Git.
-   A red `main` freezes all other work.
+   A red `main` blocks releases; agents fix it first, then move on.
 10. Go host + Gin + MCP, Rust engine, CUDA C++23, Buck2, lefthook,
     GoReleaser, XGBoost, NATS, Temporal, PostgreSQL 19 + AGE +
     pgvector, Angular 22, ECharts.

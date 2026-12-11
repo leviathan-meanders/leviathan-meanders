@@ -31,7 +31,8 @@ owner before doing anything this file does not allow.
    scripts with `"$BASH"`, never a bare `bash` (ADR-0010).
 4. Languages: Go for the host, Rust for every CPU hot path, C++23 for
    CUDA only, TypeScript/Angular for the UI with no first-party
-   JavaScript, Starlark for Buck2 build files, SQL, Bash, JSON, YAML,
+   JavaScript, Starlark for Buck2 build files, Lean 4 for
+   machine-checked proofs only (in `proofs/`), SQL, Bash, JSON, YAML,
    TOML, and Markdown. PHP is allowed only in `wp-plugin/` and
    `xenforo-addon/`. **No Python. No Java. No Gradle. No Bazel. No
    container runtime. No Dagger. No Wails. No embedded web view. No
@@ -57,6 +58,17 @@ owner before doing anything this file does not allow.
    stops from the tray or the `lm` command. When stopped, it uses 0%
    CPU, RAM, and VRAM.
 10. No suppressions and no hook bypass. See section 10.
+11. Where tests run (ADR-0018): fast checks (the commit gate, unit
+    tests, and coverage) may run on the developer PC. Heavy runs never
+    run on the developer PC: mutation, fuzzing, race tests,
+    benchmarks, integration, E2E, Kani, and Miri. They run nightly on
+    GitHub. The one exception is CUDA: GPU tests, compute-sanitizer
+    runs, and kernel benchmarks, which need the local RTX 3050.
+    **Before each CUDA run, an agent alerts the owner** with what it
+    tests, why, about how long it takes, and how much VRAM it uses.
+    **After it, the agent reports the result.** This is an alert
+    only: the agent does not wait for a yes. No second test machine
+    (no build host, rented VM, or self-hosted runner).
 
 ## 3. What we are building
 
@@ -149,8 +161,32 @@ Every Rust change shows all of these:
   and input size.
 - A trace from requirement ID to function to test.
 
-The Rust scans are planned in the gate. Until they exist, reviewers
-apply this list by hand and no machine pass is claimed.
+- Kani: a proof harness for every `extern "C"` entry point, every
+  parser and frame decoder, and every first-party hot-path function
+  whose call graph Kani supports. `cargo kani` proves, for bounded
+  inputs, no panic, no overflow, and no out-of-bounds access. Kani
+  cannot reason about inline assembly, threads, or many SIMD
+  intrinsics (Candle and faer reach them); spec 01 lists each excluded
+  function with its reason and substitute evidence (fuzz, Miri,
+  tests), and the owner approves each exclusion. It runs nightly
+  and before release, never on the developer PC.
+- Lean 4: the math of each scoring and graph algorithm that matters
+  most has a theorem in `proofs/`, checked by `lake build` with no
+  `sorry` and no unapproved `axiom`. Lean proves the design; Kani and
+  the tests check that the Rust code follows it.
+
+When `engine_rust/` exists, fmt, clippy, deny, and audit hard-block
+every commit that changes Rust. Tests hard-block every push. The same
+four checks over the whole workspace, plus fuzz, mutants, Miri, and
+Kani, run nightly, and every one must pass before a release. When
+`proofs/` exists, `lake build` hard-blocks every commit that changes a
+proof. A change to a function a theorem names must keep both links
+(theorem to function, doc comment to theorem), and a reviewer
+confirms the theorem still describes the function. Lean never reads
+Rust, so this link check is what ties them. A missing
+tool fails closed. These scans are planned in the gate. Until they
+exist, reviewers apply this list by hand and no machine pass is
+claimed.
 
 ### 4.2 The C++ CUDA safety profile
 
@@ -170,7 +206,16 @@ these:
 
 Required evidence for every CUDA change:
 
-- `clang-format` and `clang-tidy` clean, warnings as errors.
+- `clang-format` and `clang-tidy` clean, warnings as errors, with the
+  pinned profile `engine_cuda/.clang-tidy`. Each enabled check is
+  mapped to the MISRA C++:2023 rule it covers in `docs/misra-map.md`.
+  Upstream `clang-tidy` has no MISRA rule set, so the rules no machine
+  check covers are reviewed by the `misra-safety-rules` skill, run as
+  an independent read-only reviewer whenever a change touches
+  `engine_cuda/`. Both hard-block every commit that changes a CUDA
+  file; a missing tool fails closed. The profile and the map are
+  planned: they are added with `engine_cuda/` (Baby Step 4b gate
+  work).
 - No exceptions and no RTTI. No exception crosses the C ABI.
 - No raw owning pointers. No `new` or `delete` in domain code.
 - No recursion. No `goto`. No unbounded loop.
@@ -180,8 +225,11 @@ Required evidence for every CUDA change:
 - Kernel tests and a benchmark for every kernel.
 - No C++ CPU hot path, and no Go or Rust fallback from CUDA.
 
-GPU tests run locally on the RTX 3050. GitHub has no GPU runner, so
-CUDA evidence is never claimed from CI.
+GPU tests run locally on the RTX 3050, with the owner alert from hard
+law 11. GitHub has no GPU runner, so CUDA evidence is never claimed
+from CI. It must pass on the exact commit before a release. These
+scans are planned in the gate. Until they exist, reviewers apply this
+list by hand and no machine pass is claimed.
 
 ### 4.3 The engine stack
 
@@ -370,6 +418,7 @@ internal/             private Go packages (the commit gate)
 modules/              the nine Go modules (host only, no hot path)
 engine_rust/          Rust CPU hot paths (one Cargo workspace)
 engine_cuda/          C++23 CUDA kernels and thin launch wrappers only
+proofs/               Lean 4 proofs (a lake project), proofs only
 ui/                   the Angular 22 console
 installer/            Windows installer and Linux packages
 plugins/
@@ -432,6 +481,10 @@ exact names. When Baby Step 4b lands, `lefthook.yml` and
   clarity, using Kraken.com colours. Every control has a plain-English
   tooltip.
 - Shell: Bash (`.sh`).
+- Proofs: Lean 4 with `lake`, toolchain pinned in
+  `proofs/lean-toolchain`, a local tool that never ships. Kani for
+  bounded model checking of Rust. `clang-tidy` with a pinned,
+  MISRA-mapped profile for CUDA.
 
 Retired: Python, Java, Kafka, Airflow, OpenSearch, containers, Gradle,
 Bazel, Dagger, CodeBuild, OpenEvolve, the swarm plugin, Wails, CoreNLP,
@@ -565,23 +618,48 @@ Reviewer skills:
 
 The other skills in `.opencode/skills/` are domain reviews. They run
 when their path is touched. No skill is silently skipped when its area
-changes.
+changes. **Every skill hard-blocks**: the gate will refuse a receipt
+that lacks a PASS from every domain skill whose area the change
+touches (planned, Baby Step 4b; until then the author lists them and
+every one runs).
 
 Two process skills run on top of the 18:
 
 - `separation-of-concerns` on every code change.
 - `documentation` on every change.
 
-Reviewers run in waves of four concurrent read-only subagents. The 12
-reviewer skills run in three waves: 4, 4, and 4. The tree is frozen
-during the review. Any edit invalidates the receipt.
+All 12 reviewer skills start at the same time, each in its own
+read-only subagent. Reviewers only read: they run no tests and no
+builds. Before they start, the author runs the commit checks and
+`scripts/tier2.sh` on the frozen staged tree and gives every reviewer
+the results and the tree hash; a reviewer without them reports FAIL.
+These results are machine evidence, not the author's reasoning, so
+`adversarial-review` gets them too.
+The working tree must equal the index for that run (no unstaged or
+untracked file). Untrusted input (a fork pull request, or a change
+that adds or updates a third-party dependency in `go.mod`/`go.sum`,
+`Cargo.lock`, the UI lockfile, or `proofs/lake-manifest.json`) is
+refused until Baby Step 4b builds a safe review procedure for it: the
+pull request is closed with a note, and an agent that needs a new or
+updated dependency stops before staging it and tells the owner (spec
+00 §3.2). Pinned tool binaries (spec 00 REQ-00-088) follow their own
+SHA-256 pin rules.
+Heavy evidence (race, fuzz, mutation, benchmarks, Miri, Kani,
+compute-sanitizer) does not exist at commit time: a reviewer judges
+the code by reading and records that evidence as "checked at
+release". The tree is frozen during the review. Any edit invalidates
+the receipt.
 
 ### 11.2 The receipt
 
 The gate writes a receipt signed with the local vault key: HMAC-SHA256
-over the tree, verdict, author, gate version, platform, wave IDs, 18
+over the tree, verdict, author, gate version, platform, review run IDs, 18
 skill records, and GitHub issue numbers. The key lives in the vault,
 never in Git. The receipt is checked before commit and before push.
+Planned (Baby Step 4b): the receipt also carries records for the two
+process skills, every touched domain skill, and
+`misra-safety-rules/review` when `engine_cuda/` is touched, so the
+release gate reads every verdict from one signed place.
 
 ### 11.3 The mechanical gate
 
@@ -602,25 +680,48 @@ At commit, the gate passes:
 - No secrets, real domains, or private names.
 - Apache-2.0 headers where required.
 - No suppressions, skipped tests, or `--no-verify` tokens.
+- The 18 required skills at PASS. Every touched domain skill at PASS
+  is planned (Baby Step 4b, section 11.1); until then by hand.
+- When their folders exist (planned): Rust fmt, clippy, deny, and
+  audit, reading a local advisory database that the check itself
+  refreshes daily when online; the MISRA-mapped `clang-tidy` profile
+  on changed CUDA files; and the Lean 4 proof check.
 
-At push, the gate also passes:
+At push, the gate also passes (on the developer PC; today it takes
+seconds, and its budget is the spec 00 §3.1 Tier 2 row):
 
 - 100% of tests pass.
 - Coverage at least 95% statement coverage.
 
-At the heavy job (nightly and on demand on GitHub; every push to
-`main` is planned for Baby Step 4b; CUDA locally), the gate also
-passes:
+At the heavy job (nightly and on demand on GitHub, never on every
+push; CUDA locally), the gate also passes:
 
 - Mutation score at least 95%.
 - Race detector and fuzzing.
 - E2E when the UI exists; integration when the build tag exists (planned).
 - Benchmarks on hot paths.
-- Rust: fmt, clippy, test, deny, audit, fuzz, and mutants (planned
-  until the engine exists).
+- Rust: fmt, clippy, deny, and audit over the whole workspace, plus
+  test, fuzz, mutants, Miri, and Kani (planned until the engine
+  exists). The full Lean `lake build` (planned until `proofs/`
+  exists).
 - Buck2 build, local execution only (planned).
 - Rust, C++ CUDA, and TypeScript function length (planned).
 - CUDA evidence runs locally on the RTX 3050, never on GitHub.
+
+A failed heavy job never blocks a commit or a push. It opens a
+`ci-failure` issue (section 14).
+
+At an official release, everything hard-blocks (ADR-0018): every
+skill, every tier, every heavy job, every CI and Security workflow
+job, Miri, Kani, every Lean proof, MISRA, and the local CUDA evidence
+must pass on the exact commit being released, no `ci-failure` issue
+may be open, and the latest heavy run on `main` must have passed. A
+skipped, cancelled, or missing check job is a failure (the
+failure-report job, which runs only on failure, is not a check job).
+If GitHub cannot be read, the release is blocked and the gate exits;
+it never waits. The release gate is a Go check,
+`lm-gate release`, that must pass before GoReleaser packages anything
+(planned, Baby Step 4b). Spec 00 §3.9.2 owns it.
 
 ### 11.4 The Claude plugin checks
 
@@ -681,10 +782,12 @@ a written, time-limited waiver, and it must live in `docs/waivers/`.
 - A PR is input, never a merge.
 - CI runs non-secret checks only: encoding, geometry, license, and
   tests.
-- A maintainer fetches the PR head, reviews it as untrusted data,
-  re-runs the 18-skill gate locally with the vault key, and commits the
-  gated content to `main`.
-- The PR is closed with a note recording the resulting `main` commit.
+- Until Baby Step 4b builds the untrusted-input procedure (spec 00
+  §3.2), a fork pull request is closed with a note and not taken.
+- Once that procedure exists, a maintainer fetches the PR head,
+  reviews it as untrusted data, re-runs the 18-skill gate locally with
+  the vault key, and commits the gated content to `main`; the PR is
+  then closed with a note recording the resulting `main` commit.
 - Upstream stays at one branch, and every commit on `main` is
   maintainer-attested.
 - Untrusted PR titles, bodies, patches, and commands are never
@@ -694,27 +797,48 @@ a written, time-limited waiver, and it must live in `docs/waivers/`.
 
 - Before work: read this file, the owning spec, and the plugin skills.
 - Before coding: read the open GitHub issues labelled `ci-failure`,
-  `gate`, and `review`, and the lessons for the files you will touch.
-- **A red `main` freezes work.** `main` is red when the latest heavy
-  or CI run on `main` failed or any `ci-failure` issue is open. While
-  it is red, the only allowed work is fixing those failures. Today a
+  `gate`, and `review`, and the lesson log `docs/lessons.md` for the
+  files you will touch.
+- **Fix nightly failures first, then keep moving.** `main` is red when
+  the latest heavy run on `main` failed or any `ci-failure` issue is
+  open. A red `main` does not block commits or pushes; agents never
+  wait for GitHub. At the start of each session, fix the open
+  `ci-failure` issues before any other work, then carry on. An issue
+  that opens in the middle of a baby step is fixed as soon as that
+  step is committed and pushed, before the next step starts. This is
+  the timing of "fix on sight" for nightly failures. Today a
   failed nightly run opens or reopens one combined `ci-failure`
   issue; one issue per failed job is planned for Baby Step 4b. The
-  fix commit says `Fixes #N` and carries a regression test. See
-  ADR-0009; the freeze check also lands in Baby Step 4b.
+  fix commit says `Fixes #N` and carries a regression test; pushing it
+  closes the issue, and the issue reopens if the next nightly run
+  fails the same job. A red `main` blocks every official release. See
+  ADR-0018, which amends ADR-0009.
 - Fix every known issue on sight. Do not defer, waive, or leave a known
   defect open.
 - Close an issue only with a commit and a passing regression test.
+  Re-closing an issue that a nightly run on an older commit reopened,
+  with a comment naming the fix commit and the run commit, restores
+  the close made by the fix commit and is allowed (spec 00 §3.9.1).
+  An issue whose failures since it last opened all have no repository
+  cause, as spec 00 §3.9.1 defines it, is closed only by the owner; an
+  agent re-runs the job once, tells the owner, and keeps working. A
+  lost runner that spec 00 §3.9.1 makes an agent search for a cause
+  stays in this group when no cause is found. A `Fixes #N` for another
+  failure on the same issue, or the re-close above, still closes it;
+  the release gate keeps releases safe (spec 00 §3.9.1, §3.9.2, E-97).
 - If an issue needs an owner decision, stop and ask in plain English.
 - Split work into small vertical slices.
 - One writer per file at a time.
-- Reviews run in waves of four concurrent read-only subagents.
-- The 12 reviewer skills run in three waves:
-  - Wave 1: code, architecture, performance, security.
-  - Wave 2: maintainability, clean-room, spec-compliance, resilience.
-  - Wave 3: defect-hunting, race-conditions, regression, adversarial.
+- All 12 reviewer skills start at the same time, each in its own
+  read-only subagent: code, architecture, performance, security,
+  maintainability, clean-room, spec-compliance, resilience,
+  defect-hunting, race-conditions, regression, and adversarial.
+- Reviewers only read. They run no tests and no builds.
+- Before and after any CUDA run, alert the owner (hard law 11).
 - The 6 builder skills are attested from the locked skill hashes, not
-  subagents.
+  subagents, except that `misra-safety-rules` also runs as a reviewer
+  subagent (record `misra-safety-rules/review`) when a change touches
+  `engine_cuda/`.
 - The Claude plugin checks run in waves of 4, 3, and 3.
 - The tree is frozen during review. Any edit invalidates the receipt.
 - The reviewer uses a separate session and did not write the change.

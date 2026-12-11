@@ -6,8 +6,8 @@ Purpose: no review or worker subagent hangs.
 
 - Poll each running subagent at most 5 minutes apart (300 seconds).
   Never wait 15 minutes.
-- A completion notification is healthy. Re-arm the timer for the next
-  wave.
+- A completion notification is healthy. Re-arm the timer for the
+  reviewers still running.
 - After 5 minutes with no result, send one status prompt to the same
   session.
 - After 10 minutes with no result, stop the subagent and respawn it with
@@ -15,33 +15,36 @@ Purpose: no review or worker subagent hangs.
 - Never skip a mandatory review. Wait, nudge, or switch models. Never
   mark a missing review as PASS.
 - Record a stalled subagent as a GitHub issue labelled `stalled`, with
-  the wave, session ID, start time, last output, and the action taken.
-- The parent records the final reviewer session ID and wave for each of
-  the 18 gate skills in the receipt. Process-skill, Claude-check, and
-  stalled or replacement sessions go in the review report.
-- At most 4 reviewers run at once: 12 reviewers in waves of 4, 4, and 4.
+  the skill, session ID, start time, last output, and the action taken.
+- The parent records the final reviewer session ID and review run ID
+  for each of the 18 gate skills in the receipt. Process-skill, Claude-check, and
+  stalled or replacement sessions go in the review notes.
+- All 12 reviewers start at the same time. Reviewers only read: they
+  run no tests and no builds, so a quiet reviewer is reading, never
+  waiting for a test machine.
 
 ## Why 5 minutes
 
 Meanders used 300-second liveness polls. A review that has produced no
 token in 5 minutes is either stuck or reading a very large file. One
-nudge resolves the ambiguity. Waiting 15 minutes wastes a whole wave.
+nudge resolves the ambiguity. Waiting 15 minutes holds up the whole
+review.
 
 ## What is not allowed
 
 - Killing a subagent without recording it.
 - Reusing a stalled session's partial answer as PASS.
-- Shrinking a wave to hide a hang.
+- Dropping a reviewer from the review to hide a hang.
 - A reviewer running `git push`, `git commit`, or any remote write.
   Reviewers are read-only.
 
 ## Stalled issue format
 
-Title: `[WATCH] <wave> <skill> stalled`
+Title: `[WATCH] <review run> <skill> stalled`
 
 Body:
 
-- Wave and session ID
+- Review run ID and session ID
 - Start time and last output time
 - Last line of output
 - Action: nudged, respawned, or stopped

@@ -35,8 +35,10 @@ engine code yet. What exists today:
 - The decision records in [`docs/adr/`](docs/adr/).
 
 The badges above update on their own. "CI failures" counts open
-`ci-failure` issues; when it is not zero, `main` is red and all other
-work stops until it is fixed ([ADR-0009](docs/adr/0009-heavy-tests-on-github-and-red-main-freeze.md)).
+`ci-failure` issues; when it is not zero, `main` is red: agents fix it
+first at the start of each session, and no official release is made
+until it is zero ([ADR-0018](docs/adr/0018-move-fast-release-hard.md),
+which amends ADR-0009).
 
 ## How it works
 
@@ -116,7 +118,7 @@ skills. On GitHub:
 | Workflow | When | What |
 |---|---|---|
 | `ci.yml` | Every push and pull request | Build, format, vet, tests on Ubuntu and Windows |
-| `heavy.yml` | Nightly (every push to `main` is planned) | Race tests, coverage, mutation, fuzzing, integration, E2E |
+| `heavy.yml` | Nightly and on demand | Race tests, coverage, mutation, fuzzing, integration, E2E; a failure opens an issue and blocks the next release |
 | `security.yml` | Push and schedule | CodeQL and `govulncheck` |
 | `scorecard.yml` | Schedule | OpenSSF Scorecard |
 
@@ -157,7 +159,9 @@ without a way around it.
 
 ## Contributing
 
-`main` is the only branch. Pull requests are advisory: open one from
+`main` is the only branch. Pull requests are advisory, and fork pull
+requests are paused until Baby Step 4b builds a safe way to review
+untrusted code. Then: open one from
 your fork, and a maintainer reviews it, re-runs the full gate locally,
 and commits the result to `main`. If the change adds or edits a
 pinned file (a script, workflow, hook, Rust tool config, `build.rs`,
