@@ -24,7 +24,7 @@ matcher used about 2% of the budget at p95.
 
 ## Regression guard
 
-The heavy job runs the benchmark five times with `GOMAXPROCS=1` and
+The full heavy job runs the benchmark five times with `GOMAXPROCS=1` and
 compares the best `ns/op` and the best `allocs/op` with the parent
 commit. It fails when either grows by more than 10%. Shared GitHub
 runners are noisy. A guard failure turns `main` red and freezes work

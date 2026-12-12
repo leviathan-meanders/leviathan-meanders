@@ -115,13 +115,14 @@ All build caches go to one folder, `./.cache/`, capped at
 Every commit runs the local gate: the raw Git index, UTF-8 and LF,
 file types, file and line sizes, paths, secrets, the private
 deny-list, spec headings, and a signed review receipt with a PASS from
-all 42 skills, plus `misra-safety-rules/review` for CUDA code
+all 42 skills, plus `misra-safety-rules/review` for CUDA code, a
+changed link or submodule, a doubtful path, or an unknown change
 ([spec 00 §3.2](specs/00-gates.md)). On GitHub:
 
 | Workflow | When | What |
 |---|---|---|
 | `ci.yml` | Every push and pull request | Build, format, vet, tests on Ubuntu and Windows |
-| `heavy.yml` | Every push to `main`, nightly, and on demand | Race tests, coverage, mutation, fuzzing, integration, E2E; a failure opens an issue, freezes work until it is fixed, and blocks releases |
+| `heavy.yml` | Every push to `main`, nightly, and on demand | Scoped to the changed packages on a push; everything on a full nightly or hand-started run, which a release needs. Race tests, coverage, mutation, fuzzing, integration, and E2E once the UI exists; each failed job opens an issue and freezes work until it is fixed, unless it is held for the owner under E-97, and blocks releases |
 | `security.yml` | Push and schedule | CodeQL and `govulncheck` |
 | `scorecard.yml` | Schedule | OpenSSF Scorecard |
 
@@ -154,7 +155,7 @@ claim text, or sentences from a paper, a patent, or another project.
   active patent, a written design-around names each claim step we do
   not do, and the owner decides before the method is built.
 - The `clean-room-ip-review` skill checks all of this on every
-  commit, as one of the 12 required reviewers.
+  commit, as one of the 36 required reviewers.
 
 Example: we may cook a dish we read about, using our own recipe. We
 may not photocopy the cookbook, and we may not use a patented oven

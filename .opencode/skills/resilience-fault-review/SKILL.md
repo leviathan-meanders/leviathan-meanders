@@ -32,5 +32,11 @@ without a cap, or leave a child process running after the window closes.
 
 ## Output
 
-Report each finding as: file, line, failure, result, fix. End with one
-line: `PASS` or `FAIL`.
+Use the shared format in `docs/review-protocol.md`:
+
+- `BLOCK | file:line | rule | evidence | fix`
+- `NOTE | file:line | rule | evidence | fix`
+- a final line: `VERDICT: PASS` or `VERDICT: FAIL`
+
+A `VERDICT: PASS` must name the checks done and the Tier 1 and Tier 2
+evidence in the report. Never run tests or builds.

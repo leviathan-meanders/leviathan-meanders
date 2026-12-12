@@ -15,8 +15,8 @@ func commitAll(t *testing.T, dir, msg string) {
 	t.Helper()
 	runGit(t, dir, "add", "-A")
 	runGit(t, dir, "-c", "core.hooksPath=/dev/null", "-c",
-		"user.email=t@example.com", "-c", "user.name=t", "commit",
-		"-q", "-m", msg)
+		"commit.gpgSign=false", "-c", "user.email=t@example.com", "-c",
+		"user.name=t", "commit", "-q", "-m", msg)
 }
 
 // TC-169: a pushed commit's needed skills come from the paths it
@@ -103,7 +103,7 @@ func TestReceiptMisraReviewRecord(t *testing.T) {
 			m = s
 		}
 	}
-	m.Name, m.Session = misraReview, "s-misra-review"
+	m.Name, m.Session, m.Wave = misraReview, "s-misra-review", "all"
 	rev := Reviews{Author: "author", Waves: []string{"r"},
 		Skills: append(recs, m)}
 	if err := validateReviews(dir, idx, &rev); err != nil {
@@ -201,7 +201,8 @@ func TestReceiptDocsOnlyChange(t *testing.T) {
 }
 
 // writeOldReceipt writes a receipt the older gate would have written:
-// gate version A1A2 and the 18 skills only.
+// gate version A1A2, the 18 skills only, and no tree or wave on any
+// record (spec 00 §3.3).
 func writeOldReceipt(t *testing.T, dir string, idx *Index,
 	recs []SkillRecord) {
 	t.Helper()
@@ -209,6 +210,7 @@ func writeOldReceipt(t *testing.T, dir string, idx *Index,
 		Author: "author", Gate: legacyGate, Platform: "x",
 		Waves: []string{"r"}}
 	for _, s := range recs {
+		s.Tree, s.Wave = "", ""
 		if slices.Contains(skillNames, s.Name) {
 			rec.Skills = append(rec.Skills, s)
 		}

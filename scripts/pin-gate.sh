@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
 # Rewrite the vault pins for the staged tree. Run by the
-# owner, or by Claude on the owner's standing instruction. A re-pin
-# approves nothing alone: the commit still needs the 12-reviewer
+# owner, or by any agent on the owner's standing instruction. A re-pin
+# approves nothing alone: the commit still needs the 42-skill
 # receipt. Every run is journalled (spec 00 section 3.4.1).
 set -u
 set -o pipefail

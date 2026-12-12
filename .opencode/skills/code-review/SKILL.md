@@ -5,9 +5,11 @@ description: Use before every commit to review the staged change for correctness
 
 # Code review
 
-Read the whole staged diff first with `git diff --cached`. Judge only
-what the diff contains and what the spec says. Do not edit files during
-a review.
+Read the whole staged diff first, from `diff.patch` in the review pack
+(`diff.patch`, `review-tree.txt`, `findings.md`), with the Tier 1 and
+Tier 2 results and the tree hash. Never read the live Git index. Judge
+only what the diff contains and what the spec says. Do not edit files
+during a review.
 
 ## Checklist
 
@@ -30,5 +32,11 @@ a contradiction with the spec or an accepted ADR.
 
 ## Output
 
-Report each finding as: file, line, problem, fix. End with one line:
-`PASS` or `FAIL`.
+Use the shared format in `docs/review-protocol.md`:
+
+- `BLOCK | file:line | rule | evidence | fix`
+- `NOTE | file:line | rule | evidence | fix`
+- a final line: `VERDICT: PASS` or `VERDICT: FAIL`
+
+A `VERDICT: PASS` must name the checks done and the Tier 1 and Tier 2
+evidence in the report. Never run tests or builds.

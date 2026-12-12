@@ -99,22 +99,57 @@ func TestVerifyMissingReceipt(t *testing.T) {
 	}
 }
 
-func TestValidateReviews(t *testing.T) {
-	idx := &Index{SHAs: map[string]string{}}
-	cases := []Reviews{
-		{Author: "", Skills: fakeSkills()},
-		{Author: "a", Skills: []SkillRecord{{Name: "nope"}}},
-		{Author: "a", Skills: []SkillRecord{{Name: "code-review",
-			File: skillFile("code-review"), Verdict: "FAIL",
-			Session: "s"}}},
-		{Author: "a", Skills: []SkillRecord{{Name: "code-review",
-			File: "wrong", Verdict: "PASS", Session: "s"}}},
-	}
-	for i := range cases {
-		if err := validateReviews("", idx, &cases[i]); err == nil {
-			t.Errorf("case %d should fail", i)
+// The six canaries, six builders, and 30 others have fixed waves.
+func TestExpectedWave(t *testing.T) {
+	canaries := []string{"spec-compliance-review", "code-review",
+		"jit-tests-review", "lessons-review", "documentation-review",
+		"adversarial-review"}
+	isCanary := map[string]bool{}
+	for _, n := range canaries {
+		isCanary[n] = true
+		if got := expectedWave(n); got != "canary" {
+			t.Errorf("%s wave = %q, want canary", n, got)
 		}
 	}
+	for _, n := range allSkills() {
+		want := "all"
+		if builderNames[n] {
+			want = "pin"
+		} else if isCanary[n] {
+			want = "canary"
+		}
+		if got := expectedWave(n); got != want {
+			t.Errorf("%s wave = %q, want %q", n, got, want)
+		}
+	}
+}
+
+// A record from another tree, or a canary in the wrong wave, is
+// refused at signing.
+func TestReviewTreeAndWave(t *testing.T) {
+	dir := buildFixture(t)
+	idx, err := LoadIndex(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rev := Reviews{Author: "a", Waves: []string{"w"},
+		Skills: skillRecords(t, dir, idx)}
+	for i := range rev.Skills {
+		if rev.Skills[i].Name != "code-review" {
+			continue
+		}
+		rev.Skills[i].Tree = "other"
+		if err := validateReviews(dir, idx, &rev); err == nil {
+			t.Fatal("a record from another tree must be refused")
+		}
+		rev.Skills[i].Tree = TreeHash(idx)
+		rev.Skills[i].Wave = "all"
+		if err := validateReviews(dir, idx, &rev); err == nil {
+			t.Fatal("a canary in the wrong wave must be refused")
+		}
+		return
+	}
+	t.Fatal("code-review is missing")
 }
 
 func fakeSkills() []SkillRecord {
@@ -142,6 +177,7 @@ func addSkills(t *testing.T, root string) {
 func skillRecords(t *testing.T, root string, idx *Index) []SkillRecord {
 	t.Helper()
 	out := make([]SkillRecord, 0, len(allSkills()))
+	tree := TreeHash(idx)
 	for _, n := range allSkills() {
 		file := skillFile(n)
 		h, err := blobHash(root, idx, file)
@@ -155,6 +191,7 @@ func skillRecords(t *testing.T, root string, idx *Index) []SkillRecord {
 		out = append(out, SkillRecord{
 			Name: n, File: file, Hash: h,
 			Verdict: "PASS", Session: session,
+			Tree: tree, Wave: expectedWave(n),
 		})
 	}
 	return out

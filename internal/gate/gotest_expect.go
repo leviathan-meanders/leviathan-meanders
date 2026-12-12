@@ -63,13 +63,26 @@ func ExpectedGoTests(root string, tags []string) ([]string, error) {
 }
 
 // goFileTests returns the Test and Fuzz functions of one file, or none
-// when go test would not build the file on this platform.
+// when go test would not build the file on this platform. A file over
+// the size limit is refused before parsing, so a large file cannot
+// exhaust memory (spec 00 §3.4).
 func goFileTests(ctx *build.Context, root, rel string) ([]string,
 	error) {
 	abs := filepath.Join(root, filepath.FromSlash(rel))
+	info, err := os.Stat(abs)
+	if err != nil {
+		return nil, fmt.Errorf("cannot read test file %s: %v",
+			showPath(rel), err)
+	}
+	if limit := sizeLimit(rel); info.Size() > limit {
+		return nil, fmt.Errorf("cannot read test file %s: "+
+			"file is %d bytes; limit is %d bytes",
+			showPath(rel), info.Size(), limit)
+	}
 	ok, err := ctx.MatchFile(filepath.Dir(abs), filepath.Base(abs))
 	if err != nil {
-		return nil, fmt.Errorf("cannot read test file %s: %v", rel, err)
+		return nil, fmt.Errorf("cannot read test file %s: %v",
+			showPath(rel), err)
 	}
 	if !ok {
 		return nil, nil
@@ -77,7 +90,8 @@ func goFileTests(ctx *build.Context, root, rel string) ([]string,
 	f, err := parser.ParseFile(token.NewFileSet(), abs, nil,
 		parser.SkipObjectResolution)
 	if err != nil {
-		return nil, fmt.Errorf("cannot parse test file %s: %v", rel, err)
+		return nil, fmt.Errorf("cannot parse test file %s: %v",
+			showPath(rel), err)
 	}
 	var names []string
 	for _, d := range f.Decls {
@@ -125,7 +139,17 @@ func goTestName(name, prefix string) bool {
 
 // goModulePath reads the module line of the root go.mod.
 func goModulePath(root string) (string, error) {
-	data, err := os.ReadFile(filepath.Join(root, "go.mod"))
+	p := filepath.Join(root, "go.mod")
+	info, err := os.Stat(p)
+	if err != nil {
+		return "", fmt.Errorf("cannot read go.mod: %v", err)
+	}
+	if limit := sizeLimit("go.mod"); info.Size() > limit {
+		return "", fmt.Errorf("cannot read go.mod: "+
+			"file is %d bytes; limit is %d bytes",
+			info.Size(), limit)
+	}
+	data, err := os.ReadFile(p)
 	if err != nil {
 		return "", fmt.Errorf("cannot read go.mod: %v", err)
 	}

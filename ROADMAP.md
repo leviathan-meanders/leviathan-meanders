@@ -97,8 +97,8 @@ Goal: a working gate that can check every later step.
 ### [ ] Baby Step 4b - Finish the gate under the new rules
 
 - [x] Fix the nightly mutation run that hung (issue #16).
-- [x] All 12 reviewers start at the same time; reviewers only read
-      and run no tests.
+- [x] Reviewers start in two waves (6 canaries, then 30; 12 then,
+      36 now); reviewers only read and run no tests.
 - [x] Record ADR-0018 (move fast, release hard) in the rulebooks,
       spec 00, and the docs; the checks it adds are the open items
       below.
@@ -115,8 +115,17 @@ Goal: a working gate that can check every later step.
 - [ ] Move `.githooks/` to `lefthook.yml` and `scripts/hooks/`.
 - [ ] Claude plugin pin list; plugin hooks blocked unless pinned.
 - [ ] README-only slug check.
-- [ ] One issue per failed heavy job, reopen on repeat, and reopen
-      only from a run whose commit contains the fix (spec 00 E-88).
+- [x] Heavy runs on a push test the changed packages and their
+      importers since the newest passed heavy run; the gate,
+      workflows, scripts, hooks, skills, rulebooks, go.mod, go.sum,
+      go.work, lefthook.yml, .githooks/, specs/00-gates.md, and nightly
+      runs test everything; one issue per failed heavy job, reopened on
+      repeat (owner, 2026-12-11; spec 00 §3.9.3).
+- [ ] The release gate reads a nightly or hand-started heavy run on
+      the release commit, never a push run (spec 00 §3.9.2, E-109;
+      with `lm-gate release`).
+- [ ] Reopen a heavy issue only from a run whose commit contains the
+      fix (spec 00 E-88).
 - [ ] The untrusted-input review procedure with `lm-gate check
       --no-compile` (spec 00 §3.2). Until it lands, fork pull requests
       and new third-party dependencies are refused.
@@ -126,15 +135,24 @@ Goal: a working gate that can check every later step.
       (spec 00 §3.9.2).
 - [x] Every commit, push, and release needs a PASS from all 42
       skills, plus `misra-safety-rules/review` for CUDA code, a
-      changed link, a doubtful path, or an unknown change (owner,
-      2026-12-11; spec 00 §3.2). The receipt carries a signed record for each, and a
-      receipt-format baseline keeps older receipts valid (§3.3). The
-      release check itself is still planned with `lm-gate release`.
+      changed link or submodule, a doubtful path, or an unknown change
+      (owner, 2026-12-11; spec 00 §3.2). The receipt carries a signed
+      record for each, and a receipt-format baseline keeps older
+      receipts valid (§3.3). The release check itself is still planned
+      with `lm-gate release`.
 - [ ] The Tier 2 script prints the `git write-tree` hash, refuses a
       dirty working tree, and labels its results with the tree hash it
       tested (spec 00 §3.2, TC-140).
-- [ ] Heavy scripts refuse to start on the developer PC (CUDA
-      excepted).
+- [x] Heavy scripts refuse to start on the developer PC (CUDA
+      excepted): `heavy-go.sh`, `heavy-report.sh`, `heavy-bench.sh`,
+      and `heavy-fuzz.sh` refuse now; a new heavy script must do the
+      same.
+- [ ] Python step 1: import ADR-0012 (Python only under `training/`),
+      update the three rulebooks and spec 00, add the gate exception
+      and the 12 GB training budget to ADR-0003; no Python code yet.
+      The ADR is owner-approved in the vault; importing it is Python
+      step 1. Its draft is at
+    `{VAULT}/drafts/adr/0012-automatic-training-with-a-sealed-python-worker.md`.
 - [ ] Rust fast evidence, MISRA, and Lean checks, fail closed when
       `engine_rust/`, `engine_cuda/`, or `proofs/` first appears.
 - [ ] Rust, CUDA, and TypeScript function-length checks.
@@ -142,9 +160,11 @@ Goal: a working gate that can check every later step.
 - [ ] Windows hard stops end native child processes too (a Job
       Object supervisor), before `engine_rust/`, `engine_cuda/`, or
       `proofs/` first appears (spec 00 §3.1).
-- [ ] Owner: align the `adversarial-review` skill's input line with
+- [x] Owner: align the `adversarial-review` skill's input line with
       spec 00 §3.2 (the fast-check results and tree hash are machine
-      evidence it also gets); agents may not edit `.opencode/skills/`.
+      evidence it also gets); the owner approved the skill edit on
+      2026-12-11, so the skill now reads the review pack, never the
+      live Git index.
 - [ ] Measure benchmark noise across heavy runs before the guard
       can block a release; compare with the last green heavy-run
       commit, not only the parent.
@@ -156,17 +176,92 @@ Goal: a working gate that can check every later step.
 
 ### [ ] Baby Step 4c - Source inventories
 
+Goal: account for every old file, not copy it.
+
+The old repos hold far more than the 11 new specs. Leviathan has 14
+spec files and 18 skills. Meanders has 341 Markdown files under `docs/`
+(112 ADRs and 36+ files under `docs/spec/`, plus reference docs) and 31
+skills. The new spec set is a replacement set, not a copy set. Every old
+file gets exactly one disposition here: mapped to one new owner,
+superseded, or rejected with the reason. The old repos stay read-only
+data.
+
 - [ ] `docs/merge-inventory.md`: every old spec, ADR, method doc,
-      test, fixture, and contract mapped or superseded.
+      test, fixture, contract, and skill mapped or superseded. Each row names
+      the new owner (a spec or an ADR), or says "superseded" or
+      "rejected" and why. No old text is copied word for word. The
+      inventory also names every old gate and heavy check, so 4d can
+      import each one.
 - [ ] `docs/plugin-inventory.md`: every writer zip file mapped or
       rejected.
 
-Done when: a bad file cannot be committed, and a good file is checked
-by the gate.
+Done when: every old file and old gate has one disposition, a bad file
+cannot be committed, and a good file is checked by the gate.
+
+### [ ] Baby Step 4d - Import the old gates and heavy checks
+
+Goal: every old gate and heavy check that still applies becomes a hard
+block at its tier (commit, push, heavy, or release). No imported gate
+is advisory.
+
+The old gate rules are spread across Leviathan
+`specs/11-enterprise-verification-infer-jittest-and-gates.md` and
+`specs/12-enterprise-verification-infer-jittest-and-gates.md`,
+Meanders `docs/spec/15-quality-gates.md`, and the gate ADRs (for
+example 0049, 0069, 0085, 0098, 0100, and 0104). The next step starts
+here. The old repos are read data only; no text is copied word for
+word. Every new tool is pinned by version and SHA-256. A new
+third-party Go dependency waits for the untrusted-input procedure
+(spec 00 §3.2).
+
+- [ ] Write the spec 00 rows first: one requirement ID, test case, and
+      edge case per imported gate; name the tier that runs it and what
+      it blocks.
+- [ ] Classify every old gate: still applies, superseded, or rejected
+      (dead tech or replaced by a new rule). Nothing is silently
+      dropped.
+- [ ] Bring the old heavy checks that apply now:
+      a coverage floor; mutation diff mode and a Bash hook-mutation
+      harness; property tests (rapid); benchstat; security scans
+      (gitleaks, govulncheck, osv-scanner, CodeQL); SBOM, licences, and
+      a reproducible build; a flaky-test hunt (shuffle and count);
+      differential base-vs-candidate runs; and hook end-to-end tests
+      with a bare remote.
+- [ ] Give every imported gate one tier, and write it in the
+      inventory and in spec 00:
+      - Tier 0: a review-process rule the gate cannot observe; the
+        signed receipt records it.
+      - Tier 1: the commit check, fast, on this PC (minutes).
+      - Tier 2: the push check, tests and coverage (seconds today).
+      - Tier 3: the heavy GitHub jobs (mutation, fuzz, race,
+        benchmarks, security scans; tens of minutes).
+      - Release: every tier green on the exact commit, no open
+        `ci-failure` issue, and a full nightly or hand-started heavy
+        run on that commit; a push run does not count.
+      Each gate names its tier, its time limit, and the machine it runs
+      on. Fast gates stay at commit; slow evidence runs at Tier 3 and
+      is checked again at release. No gate is moved to a cheaper tier
+      to make it pass.
+- [ ] Implement each live gate as a hard block at its named tier. A
+      failed, missing, skipped, or cancelled check fails closed.
+- [ ] Every imported gate has a regression test that fails when the
+      gate is removed, and a receipt record where a review rule
+      applies.
+- [ ] Update spec 00, the rulebooks, the manual, and ROADMAP in the
+      same step, so no file claims a gate is planned once it blocks.
+
+Done when: every old gate has a disposition and a tier, every live
+gate hard-blocks at its tier (commit, push, heavy, or release), and a
+test proves each block.
 
 ## [ ] Baby Step 5 - Specs, one at a time
 
-Goal: one clean spec set, written in order, one spec per step.
+Goal: one clean spec set that replaces the old one, written in order,
+one spec per step.
+
+The 11 new specs replace the hundreds of old files; they do not copy
+them. Each value has one owning spec. Old files are cited through
+`docs/merge-inventory.md`, never restated.
 
 - [ ] `specs/01-architecture.md`, including the items spec 00
       delegates to it (see `docs/spec-rewrite-plan.md` row 01). Before
@@ -213,6 +308,10 @@ Goal: a working product, one vertical slice at a time.
 - [ ] Build the Claude plugin: blueprint, master prompt, check skills.
 - [ ] Build the WordPress plugin and pass Plugin Check.
 - [ ] Build the XenForo add-on.
+- [ ] Python step 2: build the sealed CPython/uv training worker in
+      `training/` with the 12 GB cap, no network, XGBoost, Optuna, and
+      Hypothesis property tests (1,000+ cases); add the Python training
+      review and model-promotion review skills.
 - [ ] Ship each slice only when all gates pass.
 
 Done when: install, start, stop, update, uninstall, and the full
@@ -237,8 +336,10 @@ safe to delete.
 ## Current status
 
 - Done: Baby Steps 1, 2, 3, and 4a.
-- Now: Baby Step 4b (gate), then 4c (inventories), then specs 01 to
-  10.
+- Now: Baby Step 4b (gate), then 4c (inventories), then 4d (import and
+  tier the old gates), then specs 01 to 10.
+- Old repos: read-only. Every old spec, ADR, test, and skill is mapped
+  in Baby Step 4c; the 11 new specs replace that set, not copy it.
 - License: Apache-2.0.
 - Platforms: Windows 11 x64 and Ubuntu 24.04/Debian 12 x64.
 - Product shape: local web app with installer, tray, start, stop.

@@ -147,26 +147,29 @@ An update keeps the vault and cache and rolls back on failure.
 
 ## How changes are checked
 
-Every change to the project is checked by 12 independent AI reviewers
-before it is saved. Each one looks at one thing: for example code
-quality, security, speed, or whether the change matches its spec. All
-12 start at the same time, so a review takes about as long as the
-slowest reviewer. Reviewers only read; they never run tests. A change
-is saved only when all 42 skills say PASS: the 12 reviewers, 6 style
-and safety skills, 2 process skills, and 22 skills for special areas
-(such as the database, privacy, tests, and the user screens). Every
-save, every upload, and every release needs all 42, whatever the
-change touches. The save and the upload are each refused until every
-one says PASS, and the refusal names the missing skill. The release
-check will refuse in the same way (it is planned; until it exists, no
-release can be made).
+Every change to the project is checked by 36 independent AI reviewers
+before it is saved. Six canary reviewers start first: spec compliance,
+code quality, tests, lessons, documentation, and one that tries to
+break the change. If any canary fails, the change is fixed and the
+canary restarts; the other 30 wait. If all six pass, the other 30 start
+at once on the same frozen tree. Each one looks at one thing: for
+example code quality, security, speed, or whether the change matches
+its spec. Reviewers only read; they never run tests. A change is saved
+only when all 42 skills say PASS: the 36 reviewers (the 12 baseline
+reviewers, 2 process skills, and 22 skills for special areas such as
+the database, privacy, tests, and the user screens) and 6 builder
+skills for style and safety. Every save, every upload, and every
+release needs all 42, whatever the change touches. The save and the
+upload are each refused until every one says PASS, and the refusal
+names the missing skill. The release check will refuse in the same way
+(it is planned; until it exists, no release can be made).
 
 - Example: a one-word typo fix in this manual needs all 42, the same
   as a change to the checking machinery.
 - A change to the graphics-card (CUDA) code also needs the MISRA
   safety reviewer, in its own session. So does a changed shortcut
-  link, which may point at that code, and a file name the gate
-  cannot trust, for example a Windows short name like `ENGINE~1`.
+  link or submodule, which may point at that code, and a file name the
+  gate cannot trust, for example a Windows short name like `ENGINE~1`.
 - When the owner approves a new version of a skill, the old version
   is kept in a history list, with the newest commit at that moment.
   That commit and older ones still pass with the version they were
@@ -177,15 +180,37 @@ release can be made).
   rewrote after the approval, because rewriting gives it a new
   commit ID.
 
-The project checks every change fully before the next one starts:
+The project checks every change at its tier before the next one starts:
 
-- Every save and upload runs the quick checks: file rules, unit
-  tests, and coverage. Today they take seconds on your PC.
-- After every upload, and every night, GitHub runs everything heavy
-  (about 30 minutes today): mutation tests, fuzzing,
-  race tests, benchmarks, and, once the engine exists, Kani (which
-  proves the key parts of the Rust engine cannot crash on bad input) and Lean 4 proofs
-  (which prove the maths behind the scores is right).
+- Every save runs the quick checks: file rules, encoding, size,
+  secrets, pins, and the signed review receipt. It does not run unit
+  tests.
+- Every upload runs the unit tests and coverage on your PC. Today they
+  take a few minutes, under the 15-minute limit (spec 00 3.1).
+- Every night, GitHub runs everything heavy (a few hours, inside the
+  4-hour limit, spec 00 3.1):
+  mutation tests, fuzzing, race tests, benchmarks, integration, E2E
+  once the screens exist, and, once the engine exists, Kani (which
+  proves the key parts of the
+  Rust engine cannot crash on bad input) and Lean 4 proofs (which prove
+  the maths behind the scores is right).
+- After every upload, GitHub runs the heavy tests too, but only on the
+  parts of the code changed since the last heavy run that passed, plus
+  every part that uses them. A docs-only upload outside the gate spec
+  skips them; the unit tests still run on Linux and Windows. An upload
+  that changes the gate, the workflows, the scripts, the hooks, the
+  skills, the rulebooks, the gate spec, `go.mod`, `go.sum`, `go.work`,
+  `lefthook.yml`, `.githooks/`, or `cmd/lm-gate/` tests everything. E2E
+  is the exception: once the screens exist, it runs on every upload. A
+  package folder the workflow cannot pass safely, or a Go file whose
+  imports cannot be read, fails the scope instead of running less. For
+  example, fixing a typo in a spec other than the gate spec takes
+  minutes, not half an hour.
+- An official release needs a full nightly run, or one you start by
+  hand, on that exact version. A push run does not count.
+- If a heavy job fails, it opens one issue for that job, naming the
+  version, run, scope, and changed files when known. If the scope job
+  itself failed, the issue says to read its log.
 - Heavy tests never run on your PC. The one exception is the graphics
   card (GPU) work: GPU tests, GPU memory checks, and GPU speed tests
   need your RTX 3050, so an agent tells you before one starts (what,
@@ -196,16 +221,18 @@ The project checks every change fully before the next one starts:
 - An official release is blocked until every single check and
   reviewer has passed on that exact version.
 
-Example: a restaurant tastes every dish before the next one is
-cooked, deep-cleans every night, and opens a new branch only after a
-full inspection.
+Example: a restaurant tastes every changed dish before the next one is
+cooked, tastes every dish at the nightly inspection, and opens a new
+branch only after a full inspection.
 
 ## When the project is "red"
 
-If a heavy test fails on GitHub, an issue labelled `ci-failure`
-opens by itself. Work stops: the agents save nothing except the fix,
-and wait until GitHub's heavy run on the fix has passed. Then work
-carries on. No official release is made while an issue is open, so a
+If a heavy test fails on GitHub, each failed job opens its own issue
+labelled `ci-failure`. Work stops: the agents save nothing except the
+fix, and wait until GitHub's heavy run on the fix has passed. Fix and
+close every open issue; `main` stays red while any is open, apart from
+an issue held for you after a green run, which blocks only releases.
+Then work carries on. No official release is made while an issue is open, so a
 broken version never reaches your install. The README shows the
 number of open failures.
 
@@ -228,8 +255,9 @@ Example: if the oven breaks during an inspection, the chef re-runs
 the test on another oven, but the manager signs off the report.
 
 Every heavy run, the nightly one included, counts as "not passed"
-until it finishes, so work also pauses for about 30 minutes each
-night while the nightly run checks the newest version.
+until it finishes, so work also pauses for a few hours each night
+while the nightly run checks the newest version, inside the 4-hour
+limit (spec 00 3.1).
 
 Three more cases come to you while work is stopped:
 

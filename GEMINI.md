@@ -63,7 +63,12 @@ owner before doing anything this file does not allow.
     runs never run on the developer PC: mutation, fuzzing, race tests,
     benchmarks, integration, E2E, Kani, and Miri. They run on GitHub on
     every push to `main`, nightly, and on demand, and a red `main`
-    freezes work (section 14). The one exception is CUDA: GPU tests,
+    freezes work (section 14). A push runs the changed packages and
+    their importers; a scoped push that changes no Go package and no
+    full-run file skips mutation, fuzzing, race, benchmarks, and
+    integration.
+    Nightly, on-demand, and release runs test everything (spec 00
+    §3.9.3). The one exception is CUDA: GPU tests,
     compute-sanitizer runs, and kernel benchmarks, which need the
     local RTX 3050.
     **Before each CUDA run, an agent alerts the owner** with what it
@@ -590,10 +595,10 @@ from the old repos.
 
 ## 11. Quality gates
 
-### 11.1 The 18-skill gate
+### 11.1 The 42-skill gate
 
-Every commit runs the 18-skill gate: 6 builder skills and 12
-independent reviewer skills.
+Every commit, push, and release runs the 42-skill gate: 6 builder
+skills and 36 reviewer skills.
 
 Builder skills:
 
@@ -619,23 +624,28 @@ Reviewer skills:
 11. `race-conditions-review`
 12. `regression-review`
 
-The other skills in `.opencode/skills/` are domain reviews. They run
-when their path is touched. No skill is silently skipped when its area
-changes. **Every skill hard-blocks**: the gate will refuse a receipt
-that lacks a PASS from every domain skill whose area the change
-touches (planned, Baby Step 4b; until then the author lists them and
-every one runs).
+The other 22 skills in `.opencode/skills/` are domain reviews. They
+all run on every change (owner, 2026-12-11). No skill is skipped when
+its area changes. **Every skill hard-blocks**: the gate refuses a
+receipt that lacks a PASS from any of the 42, and names the missing
+skill (spec 00 §3.2, REQ-00-112).
 
-Two process skills run on top of the 18:
+Two process skills are part of the 36 reviewers:
 
-- `separation-of-concerns` on every code change.
+- `separation-of-concerns` on every change.
 - `documentation` on every change.
 
-All 12 reviewer skills start at the same time, each in its own
-read-only subagent. Reviewers only read: they run no tests and no
-builds. Before they start, the author runs the commit checks and
-`scripts/tier2.sh` on the frozen staged tree and gives every reviewer
-the results and the tree hash; a reviewer without them reports FAIL.
+The 6 canary reviewers start first, all at once, each in its own
+read-only subagent: `spec-compliance-review`, `code-review`,
+`jit-tests-review`, `lessons-review`, `documentation-review`, and
+`adversarial-review`. If any canary fails, fix every blocking finding
+in one batch and restart the canary; the other 30 do not run. If all
+six pass, the other 30 start at once on the same tree, and the six
+PASS records are reused. Any edit restarts the canary. Reviewers only
+read: they run no tests and no builds. Before they start, the author
+runs the commit checks and `scripts/tier2.sh` on the frozen staged tree
+and gives every reviewer the results and the tree hash; a reviewer
+without them reports FAIL.
 These results are machine evidence, not the author's reasoning, so
 `adversarial-review` gets them too.
 The working tree must equal the index for that run (no unstaged or
@@ -650,19 +660,31 @@ SHA-256 pin rules.
 Heavy evidence (race, fuzz, mutation, benchmarks, Miri, Kani,
 compute-sanitizer) does not exist at commit time: a reviewer judges
 the code by reading and records that evidence as "checked at
-release". The tree is frozen during the review. Any edit invalidates
+release". Every reviewer returns `BLOCK` or `NOTE` findings with file
+and line, the rule, the evidence, and the fix; a `PASS` names the
+checks done and the Tier 1 and Tier 2 evidence. A bare `PASS` is
+refused. More than 20 blocking findings means split the change. One
+findings table deduplicates by root cause; the Status cell says exactly
+`fixed` when the fix is in, and its details go in a notes column; a
+fixed finding is not re-reported without new evidence. After 3 failed
+canary rounds on the same area, stop and re-specify or split the
+change. Reviewers read the review pack (`scripts/review-pack.sh`),
+never the live repository, and never see another reviewer's verdict
+or prose. The tree is frozen during the review. Any edit invalidates
 the receipt.
 
 ### 11.2 The receipt
 
 The gate writes a receipt signed with the local vault key: HMAC-SHA256
-over the tree, verdict, author, gate version, platform, review run IDs, 18
-skill records, and GitHub issue numbers. The key lives in the vault,
-never in Git. The receipt is checked before commit and before push.
-Planned (Baby Step 4b): the receipt also carries records for the two
-process skills, every touched domain skill, and
-`misra-safety-rules/review` when `engine_cuda/` is touched, so the
-release gate reads every verdict from one signed place.
+over the tree, verdict, author, gate version, platform, review run IDs,
+42 skill records, and GitHub issue numbers. The key lives in the vault,
+never in Git. The receipt is checked before commit and before push. It
+carries a record for each of the 42 skills, plus
+`misra-safety-rules/review` when CUDA code, a changed link or submodule,
+a doubtful path, or an unknown change needs it. A full review needs 36
+distinct reviewer sessions, or 37 with the MISRA review; the 6 builder
+records are pin-attested. The release gate reads every verdict from this
+one signed place.
 
 ### 11.3 The mechanical gate
 
@@ -683,8 +705,8 @@ At commit, the gate passes:
 - No secrets, real domains, or private names.
 - Apache-2.0 headers where required.
 - No suppressions, skipped tests, or `--no-verify` tokens.
-- The 18 required skills at PASS. Every touched domain skill at PASS
-  is planned (Baby Step 4b, section 11.1); until then by hand.
+- The 42 required skills at PASS, with 36 distinct reviewer sessions,
+  or 37 with the MISRA review (section 11.1).
 - When their folders exist (planned): Rust fmt, clippy, deny, and
   audit, reading a local advisory database that the check itself
   refreshes daily when online; the MISRA-mapped `clang-tidy` profile
@@ -697,12 +719,16 @@ seconds, and its budget is the spec 00 §3.1 Tier 2 row):
 - Coverage at least 95% statement coverage.
 
 At the heavy job (on GitHub on every push to `main`, nightly, and on
-demand; CUDA locally), the gate also passes:
+demand; CUDA locally), the gate also passes. A push runs the scope in
+spec 00 §3.9.3 over the changed packages and their importers; a scoped
+push that changes no Go package and no full-run file skips mutation,
+race, fuzzing, benchmarks, and integration, and says so. Nightly, on-demand, and
+release runs test everything.
 
 - Mutation score at least 95%.
 - Race detector and fuzzing.
 - E2E when the UI exists; integration when the build tag exists (planned).
-- Benchmarks on hot paths.
+- Benchmarks on hot paths; the 10% guard runs in a full run.
 - Rust: fmt, clippy, deny, and audit over the whole workspace, plus
   test, fuzz, mutants, Miri, and Kani (planned until the engine
   exists). The full Lean `lake build` (planned until `proofs/`
@@ -711,15 +737,17 @@ demand; CUDA locally), the gate also passes:
 - Rust, C++ CUDA, and TypeScript function length (planned).
 - CUDA evidence runs locally on the RTX 3050, never on GitHub.
 
-A failed heavy job opens a `ci-failure` issue and freezes work: no
-commit except its fix until `main` is green again (section 14).
+A failed heavy job opens or reopens one `ci-failure` issue for that
+job and freezes work: no commit except its fix until `main` is green
+again (section 14).
 
 At an official release, everything hard-blocks (ADR-0018): every
 skill, every tier, every heavy job, every CI and Security workflow
 job, Miri, Kani, every Lean proof, MISRA, and the local CUDA evidence
 must pass on the exact commit being released, no `ci-failure` issue
-may be open, and the latest heavy run on the newest commit of `main`
-must have passed. A
+may be open, a full nightly or hand-started heavy run must have passed
+on that exact commit (a push run does not count), and the latest heavy
+run on the newest commit of `main` must have passed. A
 skipped, cancelled, or missing check job is a failure (the
 failure-report job, which runs only on failure, is not a check job).
 If GitHub cannot be read, the release is blocked and the gate exits;
@@ -789,7 +817,7 @@ a written, time-limited waiver, and it must live in `docs/waivers/`.
 - Until Baby Step 4b builds the untrusted-input procedure (spec 00
   §3.2), a fork pull request is closed with a note and not taken.
 - Once that procedure exists, a maintainer fetches the PR head,
-  reviews it as untrusted data, re-runs the 18-skill gate locally with
+  reviews it as untrusted data, re-runs the 42-skill gate locally with
   the vault key, and commits the gated content to `main`; the PR is
   then closed with a note recording the resulting `main` commit.
 - Upstream stays at one branch, and every commit on `main` is
@@ -815,10 +843,10 @@ a written, time-limited waiver, and it must live in `docs/waivers/`.
   unpushed commit; if it cannot read the state, or an unpushed commit
   cannot be pushed, it does not commit and tells the owner. Fix open
   `ci-failure` issues before any other work; unfinished edits are
-  kept and never committed with the fix. Today a failed run opens or
-  reopens one combined `ci-failure` issue; one issue per failed job
-  is planned for Baby Step 4b. Pushing the fix closes the issue, and
-  the issue reopens if the heavy run on the fix fails the same job.
+  kept and never committed with the fix. A failed run opens or
+  reopens one `ci-failure` issue per failed job, named after the job.
+  Pushing the fix closes that issue, and the issue reopens if the
+  heavy run on the fix fails the same job.
   The freeze check is planned for the gate in Baby Step 4b; until
   then agents apply it by hand. A red `main` blocks every official
   release. Spec 00 §3.9.1 owns the exact rules. See ADR-0019, which
@@ -840,20 +868,21 @@ a written, time-limited waiver, and it must live in `docs/waivers/`.
 - If an issue needs an owner decision, stop and ask in plain English.
 - Split work into small vertical slices.
 - One writer per file at a time.
-- All 12 reviewer skills start at the same time, each in its own
-  read-only subagent: code, architecture, performance, security,
-  maintainability, clean-room, spec-compliance, resilience,
-  defect-hunting, race-conditions, regression, and adversarial.
+- The 6 canary reviewers start first; if all pass, the other 30 start
+  at once on the same tree. Any edit restarts the canary (spec 00
+  §3.2).
 - Reviewers only read. They run no tests and no builds.
 - Before and after any CUDA run, alert the owner (hard law 11).
 - The 6 builder skills are attested from the locked skill hashes, not
   subagents, except that `misra-safety-rules` also runs as a reviewer
   subagent (record `misra-safety-rules/review`) when a change touches
-  `engine_cuda/`.
+  CUDA code, a link or submodule, a doubtful path, or an unknown change
+  (spec 00 §3.2).
 - The Claude plugin checks run in waves of 4, 3, and 3.
 - The tree is frozen during review. Any edit invalidates the receipt.
 - The reviewer uses a separate session and did not write the change.
-- A reviewer reports PASS or FAIL with reasons. No silent passes.
+- A reviewer returns BLOCK or NOTE findings and a final
+  `VERDICT: PASS` or `VERDICT: FAIL`. No silent passes.
 - Agents never edit `.githooks/`, `lefthook.yml`, `scripts/hooks/`,
   `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `.opencode/skills/`,
   `scripts/gate.sh`, `internal/gate/`, the plugin hooks, or
@@ -885,8 +914,7 @@ A task is done only when all of these are true:
 
 1. The owning spec is updated and approved.
 2. The code respects every size, license, and privacy law.
-3. The 18-skill gate, the two process skills, and the mechanical gate
-   pass.
+3. The 42-skill gate and the mechanical gate pass.
 4. The docs and the user manual are updated.
 5. The change is committed on `main` and pushed to GitHub.
 6. The owner gets a short plain-English receipt with what was done, the

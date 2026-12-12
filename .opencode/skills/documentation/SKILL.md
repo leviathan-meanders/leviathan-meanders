@@ -54,8 +54,15 @@ A change blocks when it adds or changes behaviour with no matching spec
 update, no user-manual update, no contract note, no tooltip, or a broken
 link. A code change with a stale README also blocks.
 
-## Receipt
+## Output
 
-Record the docs you changed and the docs you checked in the review. The
-gate receipt lists the 18 gate skills, not the two process skills. The
-reviewer reports PASS or FAIL with the file names.
+Use the shared format in `docs/review-protocol.md`:
+
+- `BLOCK | file:line | rule | evidence | fix`
+- `NOTE | file:line | rule | evidence | fix`
+- a final line: `VERDICT: PASS` or `VERDICT: FAIL`
+
+A `VERDICT: PASS` must name the checks done and the Tier 1 and Tier 2
+evidence in the report. Never run tests or builds.
+
+Also list the docs you changed or checked.

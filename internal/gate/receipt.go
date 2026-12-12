@@ -13,12 +13,11 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"slices"
 	"sort"
 	"strings"
 )
 
-const gateVersion = "A1A3"
+const gateVersion = "A1A4"
 
 // errStale is the refusal for a receipt from another gate version.
 var errStale = errors.New("the review receipt is stale")
@@ -42,6 +41,8 @@ type SkillRecord struct {
 	Hash    string `json:"hash"`
 	Verdict string `json:"verdict"`
 	Session string `json:"session"`
+	Tree    string `json:"tree,omitempty"`
+	Wave    string `json:"wave,omitempty"`
 }
 
 // Receipt is the signed review record for one tree.
@@ -153,9 +154,6 @@ func Sign(root string, idx *Index, reviewsPath string) error {
 	if err := validateReviews(root, idx, &rev); err != nil {
 		return err
 	}
-	if len(rev.Waves) == 0 {
-		return fmt.Errorf("the review run IDs are required")
-	}
 	report := &Report{}
 	CheckOneSpec(idx, report)
 	if !report.OK() {
@@ -240,9 +238,33 @@ func isReviewer(name string) bool {
 	return knownSkill(name) && !builderNames[name]
 }
 
+// canaryNames are the six reviewers that run before the other 30.
+var canaryNames = map[string]bool{
+	"spec-compliance-review": true, "code-review": true,
+	"jit-tests-review": true, "lessons-review": true,
+	"documentation-review": true, "adversarial-review": true,
+}
+
+// expectedWave is the wave a new record must name. Old receipts may
+// omit both Tree and Wave; checkSkills accepts those.
+func expectedWave(name string) string {
+	if builderNames[name] {
+		return "pin"
+	}
+	if canaryNames[name] {
+		return "canary"
+	}
+	return "all"
+}
+
+// validateReviews checks the review results before they are signed.
+// The shape check is shared with the receipt check, so an author, a
+// run ID, a file, a verdict, a session, or a tree/wave field cannot be
+// right in one place and wrong in the other.
 func validateReviews(root string, idx *Index, rev *Reviews) error {
-	if strings.TrimSpace(rev.Author) == "" {
-		return fmt.Errorf("the author session is required")
+	if err := checkShape(rev.Author, rev.Waves, rev.Skills,
+		gateVersion); err != nil {
+		return err
 	}
 	pins, err := loadSkillPins(root)
 	if err != nil {
@@ -250,24 +272,11 @@ func validateReviews(root string, idx *Index, rev *Reviews) error {
 	}
 	seen := map[string]bool{}
 	sessions := map[string]bool{}
+	author := strings.TrimSpace(rev.Author)
 	for i := range rev.Skills {
 		s := &rev.Skills[i]
-		if !knownSkill(s.Name) {
-			return fmt.Errorf("unknown skill %q", s.Name)
-		}
-		if seen[s.Name] {
-			return fmt.Errorf("duplicate skill %q", s.Name)
-		}
+		sess := strings.TrimSpace(s.Session)
 		seen[s.Name] = true
-		if s.File != skillFile(s.Name) {
-			return fmt.Errorf("skill %q has the wrong file", s.Name)
-		}
-		if s.Verdict != "PASS" {
-			return fmt.Errorf("skill %q did not pass", s.Name)
-		}
-		if strings.TrimSpace(s.Session) == "" {
-			return fmt.Errorf("skill %q has no session", s.Name)
-		}
 		want, ok := pins[s.File]
 		if !ok {
 			return fmt.Errorf("skill %q is not pinned", s.Name)
@@ -275,117 +284,25 @@ func validateReviews(root string, idx *Index, rev *Reviews) error {
 		if s.Hash != want {
 			return fmt.Errorf("skill %q is not owner-approved", s.Name)
 		}
-		if s.Name == "adversarial-review" &&
-			s.Session == rev.Author {
+		if s.Tree != TreeHash(idx) {
+			return fmt.Errorf("skill %q was reviewed on another tree",
+				s.Name)
+		}
+		if s.Wave != expectedWave(s.Name) {
+			return fmt.Errorf("skill %q is in the wrong review wave",
+				s.Name)
+		}
+		if s.Name == "adversarial-review" && sess == author {
 			return fmt.Errorf(
 				"the adversarial session must differ from the author")
 		}
 		if isReviewer(s.Name) {
-			if s.Session == rev.Author || sessions[s.Session] {
+			if sess == author || sessions[sess] {
 				return fmt.Errorf(
 					"reviewer sessions must be distinct")
 			}
-			sessions[s.Session] = true
+			sessions[sess] = true
 		}
 	}
 	return missingSkill(requiredFor(idx), seen)
-}
-
-func loadSkillPins(root string) (map[string]string, error) {
-	p := filepath.Join(vaultPath(root), "policy", "skill-pins.txt")
-	data, err := os.ReadFile(p)
-	if err != nil {
-		return nil, fmt.Errorf("the skill pins are missing")
-	}
-	pins := map[string]string{}
-	for _, line := range strings.Split(string(data), "\n") {
-		f := strings.Fields(line)
-		if len(f) == 2 {
-			pins[f[1]] = f[0]
-		}
-	}
-	if len(pins) == 0 {
-		return nil, fmt.Errorf("the skill pins are empty")
-	}
-	return pins, nil
-}
-
-// Verify checks the receipt for the given tree.
-func Verify(root string, idx *Index) error {
-	return verifyGate(root, idx, gateVersion, requiredFor(idx))
-}
-
-// verifyGate checks the receipt for the tree against one gate version
-// and the skills that version needs.
-func verifyGate(root string, idx *Index, gate string,
-	need map[string]string) error {
-	key, err := readKey(root)
-	if err != nil {
-		return err
-	}
-	tree := TreeHash(idx)
-	data, err := os.ReadFile(receiptPath(root, tree))
-	if err != nil {
-		return fmt.Errorf("no review receipt for this tree")
-	}
-	var rec Receipt
-	if err := json.Unmarshal(data, &rec); err != nil {
-		return fmt.Errorf("the review receipt is unreadable")
-	}
-	want := macHex(key, rec.canonical())
-	if rec.Tree != tree || rec.Verdict != "PASS" ||
-		!hmac.Equal([]byte(want), []byte(rec.MAC)) {
-		return fmt.Errorf("the review receipt is invalid")
-	}
-	if rec.Gate != gate {
-		return errStale
-	}
-	return checkSkills(root, idx, &rec, need)
-}
-
-// checkSkills checks every skill record of a valid receipt against
-// the pinned skill files, then checks that no needed skill is missing.
-func checkSkills(root string, idx *Index, rec *Receipt,
-	need map[string]string) error {
-	pins, err := loadSkillPins(root)
-	if err != nil {
-		return err
-	}
-	seen := map[string]bool{}
-	paths := make([]string, 0, len(rec.Skills))
-	for _, s := range rec.Skills {
-		if knownSkill(s.Name) && !slices.Contains(paths,
-			skillFile(s.Name)) {
-			paths = append(paths, skillFile(s.Name))
-		}
-	}
-	bodies, err := readBlobs(root, idx, paths)
-	if err != nil {
-		return fmt.Errorf("the review receipt is incomplete")
-	}
-	for _, s := range rec.Skills {
-		if !knownSkill(s.Name) || s.Verdict != "PASS" ||
-			s.Session == "" || s.File != skillFile(s.Name) {
-			return fmt.Errorf("the review receipt is invalid")
-		}
-		if s.Name == "adversarial-review" &&
-			s.Session == rec.Author {
-			return fmt.Errorf("the review receipt is invalid")
-		}
-		body, ok := bodies[s.File]
-		if !ok {
-			return fmt.Errorf("the review receipt is incomplete")
-		}
-		sum := sha256.Sum256(body)
-		h := hex.EncodeToString(sum[:])
-		if s.Hash != h || !pinApproved(pins, idx, s.File, h) {
-			return fmt.Errorf("skill %q is not owner-approved for "+
-				"this commit", s.Name)
-		}
-		seen[s.Name] = true
-	}
-	if err := missingSkill(need, seen); err != nil {
-		return fmt.Errorf("the review receipt is incomplete: %v", err)
-	}
-	return nil
 }

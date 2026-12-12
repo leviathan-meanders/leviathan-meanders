@@ -6,7 +6,9 @@ which runs the heavy tests on every push again and restores the
 red-`main` freeze; item 4's `Fixes #N` close, reopen on repeat, and
 the no-repository-cause re-run and owner close (E-97) stay, as does
 every other item; item 9 is amended (2026-12-11): every commit, push,
-and release needs all 42 skills (spec 00 §3.2, REQ-00-112)
+and release needs all 42 skills (spec 00 §3.2, REQ-00-112); item 8 now
+names 36 reviewers; item 5 now needs a full nightly or hand-started
+run on the exact commit, and a push run does not count
 Date: 2026-12-10
 Decided by: Owner
 Numbering: ADR numbers 0012 to 0017 are reserved for planned
@@ -81,8 +83,10 @@ health inspection. It does not deep-clean between every plate.
 5. **An official release is a hard block on everything.** Every skill,
    every tier, every Tier 3 job, and every CI and Security workflow
    job pass on the exact commit, the signed local CUDA evidence
-   included, no `ci-failure` issue is open, and the latest Tier 3 run
-   on `main` passed. A skipped, cancelled, or missing check job is a
+   included, no `ci-failure` issue is open, and a full nightly or
+   hand-started Tier 3 run on the exact commit has passed; and the
+   latest heavy run on the newest commit of `main` has passed. A push
+   run does not count. A skipped, cancelled, or missing check job is a
    failure (the failure-report job, which runs only on failure, is not
    one).
    Unreadable GitHub state blocks the release, and the gate exits
@@ -95,8 +99,9 @@ health inspection. It does not deep-clean between every plate.
    after each CUDA run and does not wait for a yes.
 7. **No second test machine.** No Dell, no rented VM, no self-hosted
    runner.
-8. **Reviewers only read.** They run no tests or builds, so 12 of them
-   at once never load the PC. The author gives them the fast-check
+8. **Reviewers only read.** They run no tests or builds. The 6
+   canaries start first; the other 30 start only after all six pass.
+   The author gives them the fast-check
    results for the frozen tree; heavy evidence is checked at release.
    Untrusted code (a fork pull request, or a new or updated
    third-party dependency in a dependency file: `go.mod`/`go.sum`,

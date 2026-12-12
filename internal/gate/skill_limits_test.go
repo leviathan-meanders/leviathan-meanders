@@ -124,7 +124,8 @@ func TestRetiredPinsMissingUptoAndGitError(t *testing.T) {
 }
 
 // E-105: a staged submodule change is listed at commit time too, even
-// when the local Git settings hide submodule changes.
+// when the local Git settings hide submodule changes. Any error other
+// than a moved index is a real failure, not a reason to skip.
 func TestLoadIndexSubmoduleHidden(t *testing.T) {
 	dir := t.TempDir()
 	runGit(t, dir, "init", "-q")
@@ -135,10 +136,13 @@ func TestLoadIndexSubmoduleHidden(t *testing.T) {
 		"160000,"+sha+",sub")
 	runGit(t, dir, "config", "diff.ignoreSubmodules", "all")
 	idx, err := LoadIndex(dir)
-	if errors.Is(err, errIndexMoved) {
-		t.Fatal("the two staged reads must agree")
+	if err != nil {
+		if errors.Is(err, errIndexMoved) {
+			t.Fatal("the two staged reads must agree")
+		}
+		t.Fatalf("loading the index must not fail: %v", err)
 	}
-	if err == nil && !slices.Contains(idx.Changed, "sub") {
+	if !slices.Contains(idx.Changed, "sub") {
 		t.Fatalf("the submodule change must be listed: %v", idx.Changed)
 	}
 }

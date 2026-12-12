@@ -2,9 +2,11 @@
 package main
 
 import (
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"leviathan-meanders/internal/gate"
@@ -53,62 +55,267 @@ func TestScanRefusesHugeInput(t *testing.T) {
 	}
 }
 
-// TC-18, REQ-00-084: lm-gate gotest refuses a skipped test from the
-// official run's -json file, passes a clean run, and fails closed on
-// a bad call, a missing file, and an unreadable stream.
-func TestGoTestCommand(t *testing.T) {
+// goTestRepo builds a module with package a, package a/b, and the
+// -json files the command cases use.
+func goTestRepo(t *testing.T) (string, map[string]string) {
+	t.Helper()
 	dir := t.TempDir()
 	write := func(name, body string) string {
 		p := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+			t.Fatal(err)
+		}
 		if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
 			t.Fatal(err)
 		}
 		return p
 	}
-	skip := write("skip.json",
+	f := map[string]string{}
+	f["skip"] = write("skip.json",
 		`{"Action":"skip","Package":"a","Test":"TestX"}`+"\n")
-	clean := write("clean.json",
+	f["clean"] = write("clean.json",
+		`{"Action":"run","Package":"a","Test":"TestX"}`+"\n"+
+			`{"Action":"pass","Package":"a","Test":"TestX"}`+"\n"+
+			`{"Action":"pass","Package":"a"}`+"\n"+
+			`{"Action":"run","Package":"a/b","Test":"TestB"}`+"\n"+
+			`{"Action":"pass","Package":"a/b","Test":"TestB"}`+"\n"+
+			`{"Action":"pass","Package":"a/b"}`+"\n")
+	f["one"] = write("one.json",
 		`{"Action":"run","Package":"a","Test":"TestX"}`+"\n"+
 			`{"Action":"pass","Package":"a","Test":"TestX"}`+"\n"+
 			`{"Action":"pass","Package":"a"}`+"\n")
-	nofiles := write("nofiles.json",
+	f["nofiles"] = write("nofiles.json",
 		`{"Action":"skip","Package":"b"}`+"\n")
-	empty := write("empty.json", "")
-	bad := write("bad.json", "not json\n")
-	missing := write("missing.json",
+	f["empty"] = write("empty.json", "")
+	f["bad"] = write("bad.json", "not json\n")
+	f["missing"] = write("missing.json",
 		`{"Action":"run","Package":"a","Test":"TestY"}`+"\n"+
 			`{"Action":"pass","Package":"a"}`+"\n")
 	write("go.mod", "module a\n\ngo 1.27\n")
 	write("a_test.go", "package a\n\nimport \"testing\"\n\n"+
 		"func TestX(t *testing.T) {}\n")
+	write("b/b_test.go", "package b\n\nimport \"testing\"\n\n"+
+		"func TestB(t *testing.T) {}\n")
 	for _, g := range [][]string{{"init", "-q"},
-		{"add", "go.mod", "a_test.go"}} {
+		{"add", "go.mod", "a_test.go", "b/b_test.go"}} {
 		cmd := exec.Command("git", append([]string{"-C", dir}, g...)...)
 		if out, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("git %v: %v: %s", g, err, out)
 		}
 	}
+	return dir, f
+}
+
+// TC-18, REQ-00-084: lm-gate gotest refuses a skipped test from the
+// official run's -json file, passes a clean run, and fails closed on
+// a bad call, a missing file, and an unreadable stream.
+func TestGoTestCommand(t *testing.T) {
+	dir, f := goTestRepo(t)
 	cases := []struct {
 		args []string
 		want int
 	}{
-		{[]string{skip}, 1},
-		{[]string{clean}, 0},
-		{[]string{"--tags", "integration", clean}, 0},
-		{[]string{missing}, 1},
-		{[]string{bad}, 1},
-		{[]string{nofiles}, 1},
-		{[]string{empty}, 1},
+		{[]string{f["skip"]}, 1},
+		{[]string{f["clean"]}, 0},
+		{[]string{"--tags", "integration", f["clean"]}, 0},
+		{[]string{f["missing"]}, 1},
+		{[]string{f["bad"]}, 1},
+		{[]string{f["nofiles"]}, 1},
+		{[]string{f["empty"]}, 1},
 		{[]string{filepath.Join(dir, "none.json")}, 1},
 		{nil, 64},
-		{[]string{clean, skip}, 64},
+		{[]string{f["clean"], f["skip"]}, 64},
+		{[]string{"--only", "", f["clean"]}, 64},
+		{[]string{"--only", "./none", f["missing"]}, 64},
+		{[]string{"--only", "./b/", f["clean"]}, 0},
+		{[]string{"--only", ".", f["missing"]}, 1},
+		{[]string{"--only", ". ./b", f["one"]}, 1},
+		{[]string{"--only", ". ./b", f["clean"]}, 0},
+		{[]string{"--tags", "integration", "--only", ".", f["one"]},
+			0},
+		{[]string{"--only", ".", f["clean"], f["skip"]}, 64},
 	}
 	for _, c := range cases {
 		if got := goTest(dir, c.args); got != c.want {
 			t.Errorf("goTest(%v) = %d, want %d", c.args, got, c.want)
 		}
 	}
-	if got := run([]string{"--root", dir, "gotest", clean}); got != 0 {
+	if got := run([]string{"--root", dir, "gotest", f["clean"]}); got != 0 {
 		t.Errorf("run gotest = %d, want 0", got)
+	}
+}
+
+// writeScope writes one file, making its folders.
+func writeScope(t *testing.T, dir, rel, body string) {
+	t.Helper()
+	p := filepath.Join(dir, rel)
+	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// gitScope runs one git command in dir and fails the test on error.
+func gitScope(t *testing.T, dir string, args ...string) {
+	t.Helper()
+	cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("git %v: %v: %s", args, err, out)
+	}
+}
+
+// scopeHead is the current commit ID.
+func scopeHead(t *testing.T, dir string) string {
+	t.Helper()
+	out, err := exec.Command("git", "-C", dir, "rev-parse", "HEAD").
+		Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strings.TrimSpace(string(out))
+}
+
+// newScopeRepo builds a module with one package, a doc, and one base
+// commit, and returns the folder and the base commit ID.
+func newScopeRepo(t *testing.T) (string, string) {
+	t.Helper()
+	dir := t.TempDir()
+	for rel, body := range map[string]string{
+		"go.mod":    "module a\n\ngo 1.27\n",
+		"a/a.go":    "package a\n",
+		"docs/x.md": "x\n",
+	} {
+		writeScope(t, dir, rel, body)
+	}
+	for _, g := range [][]string{{"init", "-q"}, {"add", "-A"},
+		{"-c", "core.hooksPath=/dev/null", "-c",
+			"commit.gpgSign=false", "-c", "user.name=t", "-c",
+			"user.email=t@example.test", "commit", "-q", "-m",
+			"base"}} {
+		gitScope(t, dir, g...)
+	}
+	return dir, scopeHead(t, dir)
+}
+
+// commitScope writes one change and commits it.
+func commitScope(t *testing.T, dir, rel, body, msg string) {
+	t.Helper()
+	writeScope(t, dir, rel, body)
+	gitScope(t, dir, "add", "-A")
+	gitScope(t, dir, "-c", "core.hooksPath=/dev/null", "-c",
+		"commit.gpgSign=false", "-c", "user.name=t", "-c",
+		"user.email=t@example.test", "commit", "-q", "-m", msg)
+}
+
+// captureStdout runs f with standard output on a pipe and returns
+// what it printed and its code.
+func captureStdout(t *testing.T, f func() int) (string, int) {
+	t.Helper()
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := os.Stdout
+	os.Stdout = w
+	code := f()
+	os.Stdout = old
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	out, err := io.ReadAll(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return string(out), code
+}
+
+// checkScope runs heavy-scope and compares its output and code.
+func checkScope(t *testing.T, dir, name string, args []string,
+	want string, code int) {
+	t.Helper()
+	out, got := captureStdout(t, func() int {
+		return heavyScope(dir, args)
+	})
+	if got != code || out != want {
+		t.Errorf("%s: exit %d, want %d\n%s\nwant %s", name, got, code,
+			out, want)
+	}
+}
+
+// The tree command prints the receipt tree hash the reviews file needs.
+// It binds the file modes too, so it differs from the Git tree hash.
+func TestTreeCommand(t *testing.T) {
+	dir := t.TempDir()
+	writeScope(t, dir, "go.mod", "module a\n\ngo 1.27\n")
+	gitScope(t, dir, "init", "-q")
+	gitScope(t, dir, "add", "-A")
+	idx, err := gate.LoadIndex(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := gate.TreeHash(idx)
+	raw, err := exec.Command("git", "-C", dir, "write-tree").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gitTree := strings.TrimSpace(string(raw)); want == gitTree {
+		t.Fatal("the receipt tree must differ from the Git tree")
+	}
+	out, code := captureStdout(t, func() int { return treeHash(dir) })
+	if code != 0 || strings.TrimSpace(out) != want {
+		t.Fatalf("tree = %q, code %d, want %q", out, code, want)
+	}
+	out, code = captureStdout(t, func() int {
+		return run([]string{"--root", dir, "tree"})
+	})
+	if code != 0 || strings.TrimSpace(out) != want {
+		t.Fatalf("run tree = %q, code %d, want %q", out, code, want)
+	}
+}
+
+// TC-173: lm-gate heavy-scope prints every step-output line and fails
+// closed on a bad call or a head it cannot read.
+func TestHeavyScopeCommand(t *testing.T) {
+	dir, base := newScopeRepo(t)
+	commitScope(t, dir, "docs/x.md", "x\n\nmore\n", "docs")
+	doc := scopeHead(t, dir)
+	checkScope(t, dir, "docs push", []string{"push", base, doc},
+		"mode=scoped\nreason=the push changed no Go package\n"+
+			"packages=\nmutate=\nfiles=\"docs/x.md\"\n", 0)
+	commitScope(t, dir, "a/a.go", "package a\n\n// x\n", "code")
+	code := scopeHead(t, dir)
+	cases := []struct {
+		name string
+		args []string
+		want string
+		code int
+	}{
+		{"code push", []string{"push", doc, code},
+			"mode=scoped\nreason=the push changed only these packages\n" +
+				"packages=./a\nmutate=./a\nfiles=\"a/a.go\"\n", 0},
+		{"two files", []string{"push", base, code},
+			"mode=scoped\nreason=the push changed only these packages\n" +
+				"packages=./a\nmutate=./a\n" +
+				"files=\"a/a.go\", \"docs/x.md\"\n", 0},
+		{"schedule", []string{"schedule", "none", code},
+			"mode=full\nreason=a schedule run tests everything\n" +
+				"packages=./a\nmutate=./a\nfiles=\n", 0},
+		{"bad head", []string{"push", base, "nothere"}, "", 1},
+		{"bad call", []string{"push", base}, "", 64},
+	}
+	for _, c := range cases {
+		checkScope(t, dir, c.name, c.args, c.want, c.code)
+	}
+	out, got := captureStdout(t, func() int {
+		return run([]string{"--root", dir, "heavy-scope", "schedule",
+			"none", "HEAD"})
+	})
+	if got != 0 || !strings.HasPrefix(out, "mode=full\n") {
+		t.Errorf("run heavy-scope = %d\n%s", got, out)
 	}
 }

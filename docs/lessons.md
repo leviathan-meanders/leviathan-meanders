@@ -45,6 +45,17 @@ private names, domains, tokens, or user data.
   names that workflow or script and is checked against it before it
   is written in the present tense; otherwise it says planned, with its
   Baby Step and the by-hand rule until then.
+- Repeated a fifth time: 2026-12-11, heavy-scope delta review: spec 00
+  §3.9.1 said the benchmark guard compares with the last green heavy
+  run as if built, while the workflow compared with the parent and
+  §3.11 said the last-green comparison was planned; REQ-00-115 and
+  E-78 kept the same claim. Fixed: §3.9.1 says the parent comparison is
+  built; REQ-00-115 marks both the last-green and last-release
+  comparisons planned, and E-78 marks the last-green one (4b;
+  TC-146). Escalated: when a feature's
+  status is corrected, the author greps every REQ, E, TC, and rulebook
+  line that names it, not only the changed line and not only the words
+  "planned" or "when built".
 
 ## L-002: A test command ran on the PC through a hook
 
@@ -54,11 +65,13 @@ private names, domains, tokens, or user data.
 - Cause: the pre-push hook called the Tier 2 script directly, and no
   check looked at where a hook runs.
 - Fix: the owner rule was revised (ADR-0018): fast tests may run on
-  the PC; heavy runs never do. A planned check makes heavy scripts
-  refuse on a developer PC outside GitHub Actions.
+  the PC; heavy runs never do. The four heavy scripts refuse on a
+  developer PC outside GitHub Actions; the general check for future
+  scripts is planned (4b).
 - Lesson: when a rule says where something runs, check every caller
   (hooks, scripts, workflows), not only the command typed by hand.
-- Test: spec 00 TC-134 (planned, Baby Step 4b).
+- Test: spec 00 TC-134 (the four scripts refuse now; future scripts
+  4b).
 
 ## L-003: A tool was assumed to check a standard it does not check
 
@@ -183,6 +196,47 @@ private names, domains, tokens, or user data.
   searches every tracked file for the old number next to the word it
   counts (for example "18 skills", "18 gate", "18 review") and lists
   the owner-only hits for the owner before the review.
+- Repeated: 2026-12-11, heavy-scope pre-flight round 3 and full
+  review: spec 00 §3.12 still listed per-job issues as planned after
+  they were built, the manual still said every upload runs everything
+  heavy (and its full-run list missed `.githooks/`, `go.sum`,
+  `go.work`, `lefthook.yml`, and the E-108 refusal), and §3.9.3
+  claimed a leading `-` in a folder name is refused when the code
+  already makes it `./-x`. Fixed: the planned list, the manual bullet,
+  and §3.9.3 and E-108 now match the code. Escalated: when a step
+  builds something the spec called planned, the author greps every
+  tracked Markdown file, including the rulebooks and the ADRs, for
+  "planned" and "when built" next to that feature before the review.
+- Repeated: 2026-12-11, heavy-scope delta review: `AGENTS.md`,
+  `CLAUDE.md`, and `GEMINI.md` still said a per-job issue was planned
+  (old lines 819-820) and the rulebook release rule still accepted a
+  push run (old lines 717-722, key line 721). All three files are
+  owner-only; the owner authorized the edit in this step. All three now
+  say one issue per failed job is built and the release needs a full
+  nightly or hand-started run on the exact commit. The owner's written
+  yes also covered the `documentation` skill text then at
+  `.opencode/skills/documentation/SKILL.md:60`, which said the receipt
+  lists all 42 skills; that copy has since given way to the shared
+  output section, and the owning spec for the 42-skill rule is spec
+  00 §3.2.
+  Escalated: the owner-only hits are listed for the owner by file and
+  line before every review; an owner yes is recorded in the lesson,
+  and all three copies change together.
+- Repeated: 2026-12-11, full review: current rules still said "12
+  reviewers" in spec 00 (four receipt lines), `README.md:157`,
+  `ROADMAP.md:100`, and ADR-0018 item 8, and ADR-0018 item 5 still
+  accepted a push run for a release. Fixed: 42-skill and 36-reviewer
+  wording everywhere, ADR-0018 item 8 says 36, item 5 names the full
+  nightly or hand-started run, and ROADMAP keeps "12 then; 36 now".
+  Escalated: search both old numbers (18 and 12) and every word they
+  count ("skills", "reviewers", "gate", "receipt") before each review.
+- Repeated: 2026-12-11, canary round 1: the 12-to-36 sweep fixed the
+  count but left "all 36 start at once" in TC-50, TC-52, E-27, BDD-13,
+  REQ-00-061/062, §3.12, the watchdog, ROADMAP, and ADR-0018, and it
+  left "12-reviewer" in `scripts/pin-gate.sh`. Fixed to the two-wave
+  rule and 42-skill wording. Escalated: a count change also searches
+  the words around it ("start at once", "at the same time", "all ...
+  end"), not only the number.
 
 ## L-005: A rule relied on a step that cannot reach its target
 
@@ -245,6 +299,12 @@ private names, domains, tokens, or user data.
   00 §3.9.1 plans it in the commit check, repeated at push (TC-102,
   TC-163). Escalated: a rule that must stop an act names the check
   that runs before that act, not after it.
+- Repeated: 2026-12-11, heavy-scope pre-flight round 1: the scope
+  compared each push with the commit before it, so a run GitHub
+  dropped, cancelled, or that failed left its commit never tested.
+  Fixed: the base is the newest passed heavy run on `main` (spec 00
+  §3.9.3, E-107). Escalated: a rule that reads "the last run" names
+  which run counts and what happens when it did not pass.
 
 
 ## L-006: Evidence was not tied to the exact tree being signed
@@ -502,6 +562,12 @@ private names, domains, tokens, or user data.
   task, starting a heavy run, without saying how. Fixed: the manual's
   "red" section gives the Actions steps and the command. Escalated:
   every new owner task in the manual says how to do it, step by step.
+- Repeated: 2026-12-11, heavy-scope pre-flight round 1: the new scoped
+  push run would have let the release gate (§3.9.2) accept a run that
+  did not test everything. Fixed: a release needs a nightly or
+  hand-started run on the exact commit (E-109, TC-176). Escalated:
+  when a step narrows what a run tests, the author reads every rule
+  that reads that run, the release gate first.
 
 
 
@@ -629,6 +695,14 @@ private names, domains, tokens, or user data.
 - Test: `TestRequiredSkillsExactLimits`, `TestPathDoubtByteEdges`,
   `TestShowPathEdge`, `TestPinHistoryCaps`, `TestIsCudaPathTable`;
   `jit-tests-review` on each change.
+- Repeated: 2026-12-11, heavy-scope full review: the new 20,000-path
+  limit in the heavy scope had no test at all, and the importer search
+  was tested only one level deep, so a loop that stopped after one
+  pass would have passed. Fixed: `TestScopeEntriesPathCap` checks
+  20,000 and 20,001 paths, and the test module has a chain a, b, f, g.
+  Escalated: a limit a step reuses from another rule gets its own edge
+  test in the new code, and a loop that must repeat until nothing
+  changes is tested with a chain at least three deep.
 
 ## L-015: The manual missed cases the code already refused
 
@@ -644,3 +718,377 @@ private names, domains, tokens, or user data.
   line for that rule against every test case.
 - Test: `documentation-review` on each change; spec 00 E-69.
 
+## L-016: An edit script read "$`" in new text as a pattern
+
+- Date: 2026-12-11.
+- Symptom: while writing spec 00 §3.9.3, a Node edit script doubled
+  `specs/00-gates.md` from about 2,030 to 3,850 lines. The new E-108
+  row named the characters `$` and `;` in Markdown code marks, so the
+  new text held a dollar sign right before a backtick.
+- Cause: JavaScript's `String.replace` reads `$` followed by a
+  backtick in the replacement as "the text before the match", and the
+  script passed the new text as a plain string.
+- Fix: the file was restored from the last commit, which this step had
+  not changed, and the edit was redone with a replacement function,
+  which inserts the text as written. The line count was checked against
+  the last commit.
+- Lesson: an edit script always passes new text through a function
+  (`s.replace(a, () => b)`), and the author compares the file's line
+  count before and after each scripted edit.
+- Test: the line-count comparison is a manual guard. No automated
+  regression test is possible for an edit script that is not in the
+  repo. `scripts/gate.sh` checks encoding and the 50 MB cap, not
+  Markdown line count, because docs have no line limit. The owner is
+  asked to accept this manual guard or fund a baseline check.
+- Open owner decision, 2026-12-11: the owner must accept the manual
+  line-count guard or fund a baseline check. Until the owner decides,
+  this stays open and no agent closes it.
+
+## L-017: A Bash function called from `||` ignored `set -e`
+
+- Date: 2026-12-11.
+- Symptom: pre-flight round 2 of the heavy-scope step found that
+  `scripts/heavy-report.sh` treated a failed `gh issue create` or
+  `gh issue reopen` as success, so a failed heavy job could get no
+  issue and the fallback step would not run.
+- Cause: the script called `report_job "$job" || status=1`. Bash turns
+  `set -e` off for every command inside a function called from an
+  `||` or `&&` list, so each failed `gh` call fell through to the
+  next line and the function returned 0.
+- Fix: every `gh` call in `report_job` ends in `|| return 1`.
+- Lesson: never rely on `set -e` inside a function that is called from
+  `||`, `&&`, `if`, or `!`; check each command that matters by hand.
+- Test: `TestHeavyReportIssues` runs the script with a stand-in `gh`
+  that fails on list, create, view, reopen, and comment, and expects
+  exit 1 each time (spec 00 TC-175).
+
+## L-018: A stand-in program could not fail
+
+- Date: 2026-12-11.
+- Symptom: the heavy-scope full review found that the stand-in `go`
+  used by `TestHeavyGoScope` always exited 0 for `go test` and
+  `go run`, so no test could see `scripts/heavy-go.sh` turn a failing
+  race or integration run into a failed job.
+- Cause: the stand-in only failed on its second word, and every `go`
+  call has an option or a path there.
+- Fix: the stand-in also fails on demand on its first word, and the
+  test checks that a failing `go test` fails the pass and still runs
+  the `gotest` check, and that a failing `gotest` check fails it too.
+- Lesson: a stand-in program can fail on every call the script under
+  test makes, and each failure path has a test.
+- Test: `TestHeavyGoScope`, `TestHeavyReportIssues` (spec 00 TC-175);
+  `tdd-review` on each change.
+
+## L-019: One function read Git and also decided the scope
+
+- Date: 2026-12-11.
+- Symptom: the heavy-scope full review found that `ScopeHeavy` read
+  the packages, the commits, and the diff, and also decided the scope
+  in the same 54 lines, so its rules (such as the 20,000-path limit)
+  could only be tested through a temporary Git repository.
+- Cause: the decision and the I/O were written in one function.
+- Fix: `ScopeHeavy` gathers the inputs and decides the Git-only cases
+  (a non-push event, a bad base); the pure `scopeEntries` decides the
+  paths, and `TestScopeEntriesPathCap` tests it with no I/O.
+- Lesson: a function that reads files, Git, or the network hands its
+  inputs to a separate pure function that makes the decision.
+- Test: `TestScopeEntriesPathCap`; `separation-of-concerns` on each
+  code change.
+
+## L-020: A scope list missed a file the tests read
+
+- Date: 2026-12-11.
+- Symptom: the heavy-scope full review found that a push changing only
+  `specs/00-gates.md` got a smaller heavy scope than it needed: the
+  gate's tests read that file (`TestCitedSpecIDsExist`,
+  `TestBDDMessagesMatchTheGate`), but a Markdown file outside every
+  package changed no package.
+- Cause: the scope rule assumed only non-Markdown files can be read by
+  a test, and nobody listed the files the tests really read.
+- Fix: `specs/00-gates.md` is a full-run file (spec 00 §3.9.3).
+- Lesson: when a step writes a scope or skip list, the author greps
+  the tests for every file they open and checks that each one is
+  covered by the list.
+- Test: the `Specs/00-gates.md` case in `TestScopeHeavyFull` (spec 00
+  TC-174).
+
+## L-021: A scope seam had no test that could fail
+
+- Date: 2026-12-11.
+- Symptom: the heavy-scope delta review found six untested seams: the
+  scope's package error path, the step-output contract, the
+  multi-folder `--only` hand-off, the issue labels, a missing report
+  variable, and a `commit-tree` fixture that needed the runner's Git
+  identity.
+- Cause: the tests checked exit codes and substrings, but not the
+  exact output, the argument boundary, the label list, or the failure
+  path; the fixture borrowed an identity from the machine.
+- Fix: `scopeHeavy` takes its diff reader as a parameter; tests assert
+  every step-output line, both `--only` folders, the labels, the
+  missing variable, and the unknown mutation summary; `scopeRepo` sets
+  a local Git identity; the stand-in program logs each argument on its
+  own line.
+- Lesson: every seam and every contract line gets a test that fails
+  when the line or the seam is removed; a fixture never borrows state
+  from the machine it runs on.
+- Test: `TestScopeHeavyDiffFallbacks`, `TestHeavyScopeCommand`,
+  `TestGoTestCommand`, `TestHeavyReportIssues`, and the `commit-tree`
+  case in `TestScopeHeavyBaseChecks`.
+
+## L-022: A test fixture invented a format the tool never writes
+
+- Date: 2026-12-11.
+- Symptom: `scripts/heavy-report.sh` parsed `"test_efficacy": 97.5` with
+  a space, but Gremlins v0.8.0 writes compact JSON. Every real report
+  printed "unknown"; the test passed because its fixture had a
+  hand-written space.
+- Cause: the fixture was written from the spec's prose, not from the
+  tool's real output.
+- Fix: the parser accepts optional whitespace, and the fixture is the
+  compact line the tool writes.
+- Lesson: every fixture is copied from the real tool's output or built
+  by the tool itself; a hand-written format is a guess.
+- Test: the gremlins fixture in `TestHeavyReportIssues`.
+
+## L-023: A shared rule was fixed in name, not in every copy
+
+- Date: 2026-12-11.
+- Symptom: canary round 2 (tree 998ce553, repaired as df69ebcf) found
+  10 root causes after round 1 had "fixed" the two-wave and count
+  rules. 35 of the 36 reviewer skills still ended with the old
+  `PASS`/`FAIL` line instead of the shared `BLOCK`/`NOTE`/`VERDICT`
+  format. The receipt still accepted stale or unlabelled records. The
+  review pack ignored untracked files and named the tree `<tree>`.
+  BDD-13's title still said "all at once". REQ-00-107 still accepted a
+  push run for a release. The manual and the README disagreed on E2E.
+  The submodule `160000` case had no test. Workflow pins missed
+  `always()`, the full mode, and `id: scope`. Deleting a `testdata`
+  file ran everything. The protocol said `<tree>` and 43 records
+  ambiguously.
+- Cause: round 1 changed the rule text and the files its brief named,
+  but the same rule also lives in 36 skill files and in each sibling
+  line (a regression row, a REQ, a BDD title, a workflow). Each
+  reviewer saw one slice, so no single review compared the copies.
+- Fix: one shared output format in all 36 reviewer skills, checked by
+  `TestReviewerSkillsPointToProtocol`; gate A1A4 needs `tree` and
+  `wave` (`TestVerifyBadRecords`); the pack uses `tree8` and
+  `review-tree.txt` and refuses an untracked file outside `.gitignore`
+  (`TestReviewPack`); BDD-13's title is fixed; REQ-00-107 needs a full
+  nightly or hand-started run (TC-176, E-109); the manual and README
+  say E2E runs once the screens exist; the submodule change has cases
+  (`TestScopeHeavyFull`, `TestReceiptMisraReviewRecord`); the workflow
+  pins are asserted (`TestHeavyWorkflowJobs`).
+- Lesson: when a rule changes, change every copy in the same commit,
+  and add one test that reads the copies themselves. A brief that names
+  "the" file is not a list of every copy.
+- Test: the tests above, plus `TestCitedSpecIDsExist` and
+  `documentation-review` on each change.
+- Owner yes, 2026-12-11: the owner approved editing all 36 reviewer
+  skills under `.opencode/skills/` for the shared `BLOCK`/`NOTE`/
+  `VERDICT` output and the review-pack inputs. Without that yes, agents
+  may not edit that folder.
+- Owner yes, 2026-12-12: the owner approved the `internal/gate/`
+  edits for this final canary round and the shared output edit to
+  `.opencode/skills/misra-safety-rules/SKILL.md`.
+  The 2026-12-11 yes for the 36 reviewer skills still stands.
+
+## L-024: A gate change fixed the code but not every copy
+
+- Date: 2026-12-12.
+- Symptom: canary round 3 found faults in the gate change itself. The
+  review pack, the receipt verifier, the protocol,
+  and the tests each kept a wrong or weaker copy of a rule that
+  another file had already fixed, and several tests could not fail.
+- Cause: 27 root causes.
+  - R11: the protocol said `<tree>` where the pack writes `<tree8>`.
+  - R12: the A1A3 baseline said 18 skills while the code needed all
+    42 plus the MISRA need.
+  - R13: the pack test never proved `review-tree.txt` or the
+    `review-pack-<tree8>` folder.
+  - R14: the MISRA skill lacked the shared `BLOCK`/`NOTE`/`VERDICT`
+    output.
+  - R15: "or submodule" was missing from the MISRA triggers.
+  - R16: the pack had no second `git write-tree` check.
+  - R17: the Status cell held prose, not one of the three words.
+  - R18: an old receipt with exactly one of Tree or Wave was
+    accepted.
+  - R19: Verify was weaker than Sign.
+  - R20: two reviewer skills read the live index, not the pack.
+  - R21: tests were tautological or missing.
+  - R22: BDD-26 accepted a push run and BDD-30 lacked integration.
+  - R23: no lesson entry covered the round-2 causes.
+  - R24: ROADMAP called ADR-0012 accepted in Git.
+  - R25: the GOFLAGS wording let a step set the variable.
+  - R26: the pack had no isolated Go environment.
+  - R27: `internal/gate/skill_commit_test.go` reached 522 lines.
+  - R28: `GOTOOLCHAIN=local` broke the pack on go.mod 1.27.
+  - R29: the A1A3 need for the MISRA record was dropped.
+  - R30: a real A1A3 error was read as a stale receipt.
+  - R31: the A1A3 one-field branch had no test.
+  - R32: a test claim was false (BDD-13).
+  - R33: A1A2 accepted both Tree and Wave.
+  - R34: there was no owner-yes record for the gate edits.
+  - R35: the waiver claimed a machine check that does not exist.
+  - R36: `review-tree.txt` was written into the pack with no
+    condition.
+  - R37: a test function ran to 93 lines.
+- Fix: the A1A3 verifier has its own 42-skill need set plus the MISRA
+  record (`previousNeed`, `internal/gate/receipt_legacy.go`); one
+  `checkShape` and `checkTreeWave` serve Sign and Verify and refuse a
+  receipt with exactly one field (`internal/gate/receipt_verify.go`,
+  `receipt_shape_test.go`); the pack writes `<tree8>`, a real
+  `review-tree.txt`, and fails when a second `git write-tree`
+  differs, with an isolated Go environment
+  (`scripts/review-pack.sh`); all 36 reviewer skills and the MISRA
+  skill share the `BLOCK`/`NOTE`/`VERDICT` output
+  (`TestReviewerSkillsPointToProtocol`); findings Status is exactly
+  `open`, `fixed` or `verified`, with details in Notes
+  (`docs/review-protocol.md`); BDD-26 needs a full nightly or
+  hand-started run and BDD-30 names integration
+  (`specs/00-gates.md`); ROADMAP calls ADR-0012 owner-approved in the
+  vault (`ROADMAP.md`); the GOFLAGS rule says a step may clear it and
+  never set it (`.github/workflows/ci.yml`); `skill_commit_test.go`
+  was split into `receipt_legacy_test.go` so both files sit under 400
+  lines and every test function under 60; the owner-yes record for
+  the gate edits sits in L-023.
+- Lesson: change a rule in every copy in the same commit, then make a
+  test read the copies and fail when the rule is removed. A test that
+  passes on the broken tree proves nothing, and a claim in a lesson
+  is checked against the test before it is written.
+- Test: `TestVerifyRefPreviousReceipt`,
+  `TestVerifyRefPreviousSubmodule`,
+  `TestReceiptNeedsMisraForSubmodule`, `TestVerifyBadRecords`,
+  `TestValidateReviews`, `TestLoadIndexSubmoduleToFile`,
+  `TestLoadIndexSubmoduleHidden`, `TestScopeHeavyFull`,
+  `TestReviewerSkillsPointToProtocol`, `TestReviewPack`,
+  `TestTreeCommand`, `TestBDDMessagesMatchTheGate`,
+  `TestSpecRowCounts`, `TestVerifyRefPreviousNeed`,
+  `TestVerifyRefPreviousCuda`, `TestVerifyRefPreviousSymlink`,
+  `TestVerifyRefPreviousNamesSkill`, `TestVerifyBadRecordsOlder`.
+- Repeated: R11, R12 and R36 repeat L-004 and L-023 (a rule fixed in
+  one copy, not in every copy); R21 and R32 repeat L-014 (a test that
+  cannot fail is no test).
+- Escalated: canary round 3, 2026-12-12. Change a rule in every copy,
+  and prove each test fails on the broken tree before it is trusted.
+
+## L-025: The final canaries found the next round of copies
+
+- Date: 2026-12-12.
+- Symptom: the final canary round found 12 more faults in the same
+  change, after L-024 had recorded the round-3 fixes. They sat in the
+  docs, the waiver, the workflow and one `AGENTS.md` line. None was a
+  design defect, and each was a stale copy or a claim that another
+  file had not updated.
+- Cause: 12 root causes.
+  - R38: `docs/skills-merge.md` claimed every reviewer skill has a
+    `Checklist` section; three do not.
+  - R39: the spec 00 release text, TC-171 and E-102 said an A1A3
+    receipt has no tree or wave, against §3.3.
+  - R40: the lessons log had no round-3 entry.
+  - R41: ADR-0018 item 5 dropped the newest-commit heavy-run release
+    condition.
+  - R42: the `heavy.yml` fallback `gh issue list` had no
+    `--limit 1000`.
+  - R43: the protocol said there is no fourth round without naming
+    the waiver exception.
+  - R44: the protocol did not explain that `review-tree.txt` normally
+    differs from `tree.txt`, or that `index.txt` binds `files/`.
+  - R45: the README and ROADMAP MISRA trigger lists were incomplete.
+  - R46: the ROADMAP named a real vault path.
+  - R47: the user manual gave wrong Tier 2 and nightly timings.
+  - R48: the lessons log said the 42-skill rule lives only in spec 00
+    §3.2.
+  - R49: one `AGENTS.md` line ran to 95 characters.
+- Fix: `docs/skills-merge.md` now says what is true (the shared
+  `BLOCK`/`NOTE`/`VERDICT` output, and a `Checklist` heading only
+  where a skill lists checks); the spec 00 release text, TC-171 and
+  E-102 say an A1A3 receipt may omit tree and wave or carry both,
+  never one (`specs/00-gates.md`); ADR-0018 item 5 holds the
+  newest-commit condition again
+  (`docs/adr/0018-move-fast-release-hard.md`); the `heavy.yml`
+  fallback passes `--limit 1000`, pinned by
+  `TestHeavyWorkflowFallbacks`; the protocol names the waiver
+  exception and explains `review-tree.txt` and `index.txt`
+  (`docs/review-protocol.md`); the README, ROADMAP and user manual
+  carry the complete MISRA triggers, `{VAULT}` in place of a real
+  path, and the spec 00 timings; L-004 names spec 00 §3.2 as the
+  owner of the 42-skill rule; `AGENTS.md`, `CLAUDE.md` and `GEMINI.md`
+  stay byte-identical at 80 columns.
+- Lesson: a round that fixes docs must search every copy before it
+  ends, and a lesson is not complete until the round that found it is
+  in the log. Prose gets no test, so name the reviewer that checks it,
+  or the fix is only a claim.
+- Test: `TestHeavyWorkflowFallbacks` for R42. R49 is caught by the
+  Tier 1 geometry check. R38 to R41 and R43 to R48 are prose: no Go
+  test can read a sentence, so each names its reviewer in the findings
+  table, and lessons-review checks this entry.
+- Repeated: R38, R40 and R48 repeat L-004, L-023 and L-024: a rule or
+  a claim was fixed in one copy and left wrong in another, and a
+  lesson was written without the test that proves it.
+- Escalated: canary rounds 3 and 4, 2026-12-12. After a round, search
+  every copy of the rule and write the new lesson in the same batch.
+
+## L-026: Agents waited at the re-pin seal
+
+- Date: 2026-12-12.
+- Symptom: the 4b commit changed `internal/gate/` hardening and the
+  Tier 1 pin check refused it until the owner re-pinned. Agents
+  stopped and waited. The owner asked for fully agentic runs.
+- Cause: the re-pin rule named the owner, or Claude on a standing
+  instruction. Other agents had no path, so every gate-source fix
+  waited for the owner.
+- Fix: any agent may run `scripts/pin-gate.sh` on the owner's
+  standing instruction, with `PIN_ACTOR=agent`. The owner granted it
+  in this session on 2026-12-12 for re-pins. Scope: re-pin only, one
+  staged tree at a time, after Tier 2 passes. Every run is
+  journalled. The commit still needs the 42-skill receipt. Revoke
+  with STOP. Changed files: `scripts/pin-gate.sh`,
+  `specs/00-gates.md` (§3.13, REQ-00-106).
+- Lesson: a wait that repeats gets a standing rule with scope,
+  expiry, and revoke. Speed trades are written plainly (L-011).
+- Risk, stated plainly: a bad pin can reach `main` if the 42
+  reviewers also miss it. The journal and the receipt are the
+  backstop, not a second owner check.
+- Test: Tier 1 pin check passes only after a journalled re-pin;
+  `pin-journal.txt` holds the actor line.
+
+## L-027: Two parsers shared one missing guard
+
+- Date: 2026-12-12.
+- Symptom: the final canary found `fileImports` parsed with no size
+  cap and no fuzz target (R55). The next round found its sibling
+  `goFileTests` parsed with no size cap and no fuzz target (R56).
+  The round after found a third reader, `goModulePath`, reading
+  `go.mod` with no size cap (R58), plus a raw import path print
+  and an unproven guard order. Each fix was the same shape as the
+  first.
+- Cause: three readers shared one missing guard. R55 fixed
+  `internal/gate/heavy_packages.go` only, so `goFileTests` and
+  `goModulePath` in `internal/gate/gotest_expect.go` kept the gap.
+  All three read repository files and none checked `sizeLimit`
+  first.
+- Fix: `goFileTests` refuses over-limit files before `ParseFile`
+  with the same `Stat` plus `sizeLimit` guard, the size check runs
+  before `MatchFile`, and errors use `showPath`. `goModulePath`
+  refuses a `go.mod` over the limit before reading it. New
+  `FuzzGoFileTests` is auto-discovered by `heavy-fuzz.sh`.
+  At-limit and over-limit tests cover all three readers
+  (`TestFileImportsSizeLimit`, `TestFileImportsSizeExact`,
+  `TestGoFileTestsSizeLimit`, `TestGoFileTestsSizeExact`,
+  `TestGoModulePathSizeLimits`,
+  `TestGoFileTestsSizeRefusedWhenSkipped`).
+- Lesson: when a guard is added to one reader, every sibling reader
+  gets the same guard in the same batch (L-005). Every limit gets
+  two tests, at the limit and past it (L-014).
+- Test: the six size tests fail when the guard is removed and pass
+  with it; `FuzzGoFileTests` proves no panic on hostile input.
+- Repeated: R55, R56, and R58 repeat L-005 (a fix in one copy left
+  the siblings wrong) and L-014 (a limit tested only past its
+  edge).
+- Escalated: restarts 4, 5, and 6, 2026-12-12. After a guard fix,
+  the author greps every parser for the same missing guard and
+  every limit test for its at-limit twin before the review.
+- Reviewers: `defect-hunting-review` found R56,
+  `fuzz-parser-review` set the fuzz terms,
+  `adversarial-review` found R58. Test-only follow-ups that name
+  their reviewer need no new lesson entry.

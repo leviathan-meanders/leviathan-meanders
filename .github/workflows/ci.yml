@@ -9,8 +9,9 @@ on:
 permissions:
   contents: read
 # Clear inherited Go settings before any go command, as tier2.sh does.
-# The Go flags variable is not named here: the line rule refuses its
-# name in YAML, and a fresh runner does not set it.
+# A step may clear the Go flags variable, never set it to a value. The
+# line rule refuses a line that only names it, so this comment does not
+# name it, and a fresh runner does not set it.
 env:
   GOENV: 'off'
   GOWORK: 'off'
@@ -85,6 +86,7 @@ jobs:
       - name: Test
         shell: bash
         run: |
+          export GOFLAGS=
           mkdir -p .cache
           status=0
           go test -json -race ./... > .cache/test.json || status=$?

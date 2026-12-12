@@ -1,0 +1,170 @@
+// SPDX-License-Identifier: Apache-2.0
+package gate
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// workflowText reads the heavy workflow once for the text tests.
+func workflowText(t *testing.T) string {
+	t.Helper()
+	p := filepath.Join("..", "..", ".github", "workflows", "heavy.yml")
+	body, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(body)
+}
+
+// jobBlock returns the lines of one top-level job.
+func jobBlock(text, name string) string {
+	lines := strings.Split(text, "\n")
+	var out []string
+	in := false
+	for _, ln := range lines {
+		if strings.HasPrefix(ln, "  ") && !strings.HasPrefix(ln, "    ") &&
+			strings.HasSuffix(ln, ":") {
+			key := strings.TrimSuffix(strings.TrimPrefix(ln, "  "), ":")
+			in = key == name
+		}
+		if in {
+			out = append(out, ln)
+		}
+	}
+	return strings.Join(out, "\n")
+}
+
+// TC-175: the scope names a base of none when the last passed run
+// cannot be read, and the plain issue runs only when the report failed.
+func TestHeavyWorkflowFallbacks(t *testing.T) {
+	text := workflowText(t)
+	for _, want := range []string{
+		"gh run list --repo \"$GITHUB_REPOSITORY\"",
+		"--workflow heavy.yml --branch main --status success",
+		"--limit 1 --json headSha --jq",
+		"') ||\n              base=none",
+		"        id: report\n",
+		"Open a plain issue if the report failed\n        if: failure() " +
+			"&& steps.report.outcome != 'success'",
+		`gh issue create --repo "$r" --label ci-failure --title "$t"`,
+		"gh issue reopen \"$n\" --repo \"$r\" || true",
+		"gh issue list --repo \"$r\" --state all --limit 1000 \\\n" +
+			"            --label ci-failure",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("the heavy workflow lacks %q", want)
+		}
+	}
+	if !strings.Contains(jobBlock(text, "scope"), "set -euo pipefail") {
+		t.Error("the scope step does not fail closed")
+	}
+}
+
+// TC-175: each scope output feeds the job that reads it, and the
+// producer writes every line.
+func TestHeavyWorkflowWiring(t *testing.T) {
+	text := workflowText(t)
+	counts := map[string]int{
+		"steps.scope.outputs.mode":     1,
+		"steps.scope.outputs.packages": 1,
+		"steps.scope.outputs.mutate":   1,
+		"steps.scope.outputs.files":    1,
+		"steps.scope.outputs.reason":   1,
+		"needs.scope.outputs.mode":     6,
+		"needs.scope.outputs.packages": 4,
+		"needs.scope.outputs.mutate":   1,
+		"needs.scope.outputs.reason":   1,
+		"needs.scope.outputs.files":    1,
+	}
+	for want, n := range counts {
+		if got := strings.Count(text, want); got != n {
+			t.Errorf("%s appears %d times, want %d", want, got, n)
+		}
+	}
+	scope := jobBlock(text, "scope")
+	for _, want := range []string{
+		"go run ./cmd/lm-gate heavy-scope \"$EVENT\" \"${base:-none}\"",
+		"| tee -a \"$GITHUB_OUTPUT\"",
+		"id: scope",
+	} {
+		if !strings.Contains(scope, want) {
+			t.Errorf("the scope job lacks %q", want)
+		}
+	}
+}
+
+// TC-175: every job reads the scope values it needs, and mutation runs
+// with its fixed thresholds and report names.
+func TestHeavyWorkflowJobs(t *testing.T) {
+	text := workflowText(t)
+	heavy := jobBlock(text, "heavy")
+	for _, want := range []string{
+		"MODE: ${{ needs.scope.outputs.mode }}",
+		"PKGS: ${{ needs.scope.outputs.packages }}",
+		"MUT: ${{ needs.scope.outputs.mutate }}",
+		"scripts/heavy-bench.sh",
+		"scripts/heavy-go.sh race",
+		"--threshold-efficacy 95 --threshold-mcover 95",
+		"gremlins-$i-$n.json",
+		"--fail-on=timed-out,errored",
+		"scripts/cpu-plan.sh",
+		"for p in \"${pk[@]}\"",
+		"No Go package to mutate",
+	} {
+		if !strings.Contains(heavy, want) {
+			t.Errorf("the heavy job lacks %q", want)
+		}
+	}
+	if !strings.Contains(heavy, "needs: scope") ||
+		!strings.Contains(heavy, "if: needs.scope.outputs.mode == 'full'") {
+		t.Error("the heavy job lacks the scope dependency or guard")
+	}
+	for _, job := range []string{"fuzz", "windows", "integration"} {
+		block := jobBlock(text, job)
+		if !strings.Contains(block,
+			"PKGS: ${{ needs.scope.outputs.packages }}") {
+			t.Errorf("the %s job lacks the scoped packages", job)
+		}
+		if !strings.Contains(block,
+			"MODE: ${{ needs.scope.outputs.mode }}") {
+			t.Errorf("the %s job lacks the scope mode", job)
+		}
+		if !strings.Contains(block, "needs: scope") {
+			t.Errorf("the %s job lacks the scope dependency", job)
+		}
+	}
+	if !strings.Contains(jobBlock(text, "fuzz"),
+		"scripts/heavy-fuzz.sh") {
+		t.Error("the fuzz job does not call the fuzz script")
+	}
+}
+
+// TC-175: the report job carries every job result, runs on a failure
+// or a cancel, and lists every job it needs.
+func TestHeavyWorkflowReport(t *testing.T) {
+	text := workflowText(t)
+	report := jobBlock(text, "report")
+	for _, job := range []string{"scope", "heavy", "fuzz",
+		"integration", "e2e", "windows"} {
+		if !strings.Contains(report,
+			job+"=${{ needs."+job+".result }}") {
+			t.Errorf("RESULTS does not carry %s", job)
+		}
+		if !strings.Contains(report, "\n      - "+job+"\n") {
+			t.Errorf("the report job does not need %s", job)
+		}
+	}
+	for _, want := range []string{
+		"RESULTS: >-",
+		"always() &&",
+		"contains(needs.*.result, 'failure')",
+		"contains(needs.*.result, 'cancelled')",
+	} {
+		if !strings.Contains(report, want) {
+			t.Errorf("the report job lacks %q", want)
+		}
+	}
+}

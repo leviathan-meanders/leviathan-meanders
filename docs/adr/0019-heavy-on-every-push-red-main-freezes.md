@@ -1,6 +1,8 @@
 # ADR-0019: Heavy tests on every push; a red `main` freezes work
 
-Status: Accepted
+Status: Accepted. Amended 2026-12-11 (owner): each failed job opens its
+own issue, a push tests the changed packages and their importers, and a
+release needs a full nightly or hand-started run on the exact commit.
 Date: 2026-12-11
 Decided by: Owner
 Replaces: ADR-0018 item 3 (heavy tests nightly only) and the
@@ -71,8 +73,9 @@ Spec 00 owns the exact rules (§3.1, §3.9.1).
 
 ## Cost
 
-- Every push waits about 30 minutes for its heavy run before the next
-  commit. Work is slower; `main` is never built on an unchecked base.
+- A full heavy run takes about 30 minutes; a scoped or docs push is
+  faster. Work still waits for its own run before the next commit, so
+  `main` is never built on an unchecked base.
 - A failure with no repository cause (a lost runner) also stops work
   until a re-run on the newest commit passes.
 - GitHub-hosted minutes are free for this public repository; the cost
@@ -89,9 +92,12 @@ Spec 00 owns the exact rules (§3.1, §3.9.1).
 
 ## Consequences
 
-- The combined failure issue is now titled "[CI] Heavy tests failed",
-  because a push run can fail as well as a nightly one. A closed issue
+- Before 2026-12-11, the combined failure issue was titled
+  "[CI] Heavy tests failed". A closed issue
   with the old title is not reopened; a new failure opens a new issue.
+  Amended 2026-12-11 (owner): each failed job now opens its own issue,
+  titled "[CI] Heavy job failed: JOB", and a push tests the changed
+  packages and their importers (spec 00 §3.9.3).
 - ADR-0009's status line and ADR-0018's status line name this ADR.
 - `docs/hard-block-matrix.md`: "Heavy-run failure blocks all" is a
   hard block again (planned in the gate, by hand until 4b).

@@ -54,11 +54,17 @@ func run(args []string) int {
 		return scan(root)
 	case "gotest":
 		return goTest(root, args)
+	case "heavy-scope":
+		return heavyScope(root, args)
+	case "tree":
+		return treeHash(root)
 	default:
 		fmt.Fprintln(os.Stderr,
 			"usage: lm-gate [--root DIR] "+
 				"check|sign|verify-head|verify-push|"+
-				"verify-commit SHA|scan|gotest [--tags a,b] FILE")
+				"verify-commit SHA|scan|tree|"+
+				"gotest [--tags a,b] [--only DIRS] FILE|"+
+				"heavy-scope EVENT BASE HEAD")
 		return 64
 	}
 }
@@ -198,16 +204,37 @@ func scan(root string) int {
 // The official run, not a text pattern, decides.
 func goTest(root string, args []string) int {
 	var tags []string
-	if len(args) == 3 && args[0] == "--tags" {
+	if len(args) >= 3 && args[0] == "--tags" {
 		tags = strings.Split(args[1], ",")
+		args = args[2:]
+	}
+	only, all := []string(nil), true
+	if len(args) >= 3 && args[0] == "--only" {
+		if strings.TrimSpace(args[1]) == "" {
+			fmt.Fprintln(os.Stderr,
+				"usage: lm-gate gotest [--tags a,b] [--only DIRS] FILE")
+			return 64
+		}
+		only, all = strings.Fields(args[1]), false
 		args = args[2:]
 	}
 	if len(args) != 1 {
 		fmt.Fprintln(os.Stderr,
-			"usage: lm-gate gotest [--tags a,b] FILE")
+			"usage: lm-gate gotest [--tags a,b] [--only DIRS] FILE")
 		return 64
 	}
+	if !all {
+		if err := gate.CheckPackageDirs(root, only); err != nil {
+			fmt.Fprintf(os.Stderr, "GATE FAIL: %v\n", err)
+			fmt.Fprintln(os.Stderr,
+				"  fix: pass only folders that hold a tracked Go package.")
+			return 64
+		}
+	}
 	want, err := gate.ExpectedGoTests(root, tags)
+	if err == nil && !all {
+		want, err = gate.GoTestsIn(root, want, only)
+	}
 	if err != nil {
 		return fail(err)
 	}
@@ -233,6 +260,16 @@ func goTest(root string, args []string) int {
 	return 0
 }
 
+// treeHash prints the receipt tree hash for the staged tree.
+func treeHash(root string) int {
+	idx, err := gate.LoadIndex(root)
+	if err != nil {
+		return fail(err)
+	}
+	fmt.Println(gate.TreeHash(idx))
+	return 0
+}
+
 func resultCode(r *gate.Report, verified bool) int {
 	if !r.OK() {
 		return 1
@@ -248,4 +285,20 @@ func fail(err error) int {
 	fmt.Fprintln(os.Stderr,
 		"  fix: read the error above and retry.")
 	return 1
+}
+
+// heavyScope prints what one heavy run tests, as GitHub step output
+// lines (spec 00 §3.9.3).
+func heavyScope(root string, args []string) int {
+	if len(args) != 3 {
+		fmt.Fprintln(os.Stderr,
+			"usage: lm-gate heavy-scope EVENT BASE HEAD")
+		return 64
+	}
+	s, err := gate.ScopeHeavy(root, args[0], args[1], args[2])
+	if err != nil {
+		return fail(err)
+	}
+	fmt.Print(s.Output())
+	return 0
 }

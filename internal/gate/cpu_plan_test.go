@@ -132,8 +132,16 @@ func TestCPUPlanRefusesBadCoreCount(t *testing.T) {
 // count cannot slip in unseen.
 const mutationStep = `      - name: Mutation tests
         timeout-minutes: 75
+        env:
+          MUT: ${{ needs.scope.outputs.mutate }}
         run: |
           set -euo pipefail
+          export GOFLAGS=
+          read -ra pk <<< "$MUT"
+          if [ "${#pk[@]}" -eq 0 ]; then
+            echo "No Go package to mutate in this scope."
+            exit 0
+          fi
           GOBIN="$RUNNER_TEMP/bin" go install \
             github.com/go-gremlins/gremlins/cmd/gremlins@v0.8.0
           # Never more test threads than cores (spec 00 E-68): jobs x
@@ -142,22 +150,28 @@ const mutationStep = `      - name: Mutation tests
           per=2
           jobs=$("$BASH" scripts/cpu-plan.sh "$per")
           export GOMAXPROCS="$per"
-          "$RUNNER_TEMP/bin/gremlins" unleash ./internal/gate \
-            --threshold-efficacy 95 --threshold-mcover 95 \
-            --workers "$jobs" --test-cpu "$per" \
-            --map-workers "$jobs" --test-selection \
-            --timeout-min 30s --timeout-max 2m \
-            --output .cache/gremlins.json \
-            --fail-on=timed-out,errored
+          i=0
+          for p in "${pk[@]}"; do
+            # Each report is named after its place and package folder.
+            i=$((i + 1))
+            n="${p#./}"
+            n="${n//\//_}"
+            if [ "$n" = . ]; then n=root; fi
+            "$RUNNER_TEMP/bin/gremlins" unleash "$p" \
+              --threshold-efficacy 95 --threshold-mcover 95 \
+              --workers "$jobs" --test-cpu "$per" \
+              --map-workers "$jobs" --test-selection \
+              --timeout-min 30s --timeout-max 2m \
+              --output ".cache/gremlins-$i-$n.json" \
+              --fail-on=timed-out,errored
+          done
       - name: `
 
 // gremlinsReportLines are the only other workflow lines that may name
-// Gremlins: they upload and read its report.
+// Gremlins: the upload of its reports. scripts/heavy-report.sh reads
+// them without naming the tool.
 var gremlinsReportLines = []string{
-	".cache/gremlins.json",
-	"if [ -f reports/gremlins.json ]; then",
-	"reports/gremlins.json | head -1 |",
-	"reports/gremlins.json | head -1 |",
+	".cache/gremlins-*.json",
 }
 
 // gremlinsProblem names what is wrong with the lines of one workflow
@@ -251,13 +265,14 @@ func TestGremlinsProblemCases(t *testing.T) {
 		{true, swap(`--workers "$jobs"`, "--workers 4"), step},
 		{true, swap(`--test-cpu "$per" `, ""), step},
 		{true, swap("per=2", "per=2\n          jobs=64"), step},
+		{true, swap(`unleash "$p"`, "unleash ./..."), step},
 		{true, swap("errored\n", "errored \\\n            --workers=64\n"),
 			step},
 		{true, swap("errored\n", "errored\n          echo more\n"), step},
 		{true, good + mutationStep + "Again\n", step},
 		{true, good + "# GREMLINS unleash --workers=64\n",
 			"unpinned Gremlins lines: "},
-		{true, swap(".cache/gremlins.json\n", ""),
+		{true, swap(".cache/gremlins-*.json\n", ""),
 			"unpinned Gremlins lines: "},
 		{false, "run: gremlins  run ./x --workers=64\n",
 			"unpinned Gremlins lines: "},

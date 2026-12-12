@@ -47,8 +47,8 @@ type Index struct {
 	// oldPins holds the retired skill pins that still count for this
 	// commit, set only by VerifyRef (skill_history.go).
 	oldPins map[string]map[string]bool
-	// oldLinks holds changed paths that were symbolic links before the
-	// change, so a link turned into a file still counts as a link.
+	// oldLinks holds changed paths that were links or submodules
+	// before the change, so one turned into a file still counts.
 	oldLinks map[string]bool
 }
 
@@ -58,7 +58,7 @@ func setChanged(idx *Index, entries []Entry) {
 	idx.oldLinks = map[string]bool{}
 	for _, e := range entries {
 		idx.Changed = append(idx.Changed, e.Path)
-		if e.OldMode == "120000" {
+		if e.OldMode == "120000" || e.OldMode == "160000" {
 			idx.oldLinks[e.Path] = true
 		}
 	}

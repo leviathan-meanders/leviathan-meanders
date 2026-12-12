@@ -5,7 +5,9 @@ Meanders and Leviathan. A rule that blocks in only one repo is marked
 with its source and is not part of the intersection.
 
 Status: `gate` means the local gate enforces it today. `push` means
-Tier 2 at push. `nightly` means the heavy GitHub job (every push to `main`, nightly, and on demand). `ci` means a
+Tier 2 at push. `nightly` means the heavy GitHub job: scoped to the
+changed packages and their importers on a push, and full nightly, on
+demand, and at release. `ci` means a
 GitHub Actions workflow. `later` means the rule is specified and the
 code does not exist yet. `policy` means an owner or remote branch
 protection rule, not a local machine check. `hook` means a local Git
@@ -16,7 +18,7 @@ hook. `n/a` means the rule does not apply to this repository.
 | 100% tests pass | yes | yes | yes | push |
 | No skipped or disabled tests | yes | yes | yes | gate |
 | Coverage at least 95% | yes | yes | yes | push |
-| Mutation at least 95% | 90% | 95% | 95% | nightly |
+| Mutation at least 95% | 90% | 95% | 95% | nightly (scoped on push) |
 | Zero warnings | yes | yes | `go vet` | push |
 | Zero suppressions | yes | yes | yes | gate |
 | No secrets or private domains | yes | yes | yes | gate |
@@ -25,14 +27,14 @@ hook. `n/a` means the rule does not apply to this repository.
 | SBOM | yes | yes | planned | later |
 | Known-vulnerability scan | yes | yes | `govulncheck` | ci |
 | Code security scan | yes | yes | CodeQL | ci |
-| Benchmarks on hot paths | yes | yes | matcher only | nightly |
+| Benchmarks on hot paths | yes | yes | matcher only | nightly (the 10% guard runs in full runs only; a scoped push runs each package once) |
 | One branch, no force-push | yes | yes | yes | policy |
 | No hook bypass | yes | yes | yes | policy |
 | Deterministic builds | yes | yes | planned | later |
 | Rust safety evidence (clippy, deny, audit, fuzz, mutants, Miri, Kani) | no | no | planned: fast checks at commit, heavy on every push to `main` and nightly, all at release (ADR-0018, ADR-0019) | later |
-| MISRA C++:2023 (rule-mapped clang-tidy profile plus the misra-safety-rules review) | no | yes | planned: every commit that changes CUDA (ADR-0018) | later |
+| MISRA C++:2023 (rule-mapped clang-tidy profile plus the misra-safety-rules review) | no | yes | planned: every commit that changes CUDA code, a changed link or submodule, a doubtful path, or an unknown change (ADR-0018) | later |
 | Lean 4 proofs build with no gaps | no | no | planned: commit and release (ADR-0018) | later |
-| Official release needs every test, skill, and proof green | no | no | planned: `lm-gate release` before GoReleaser (4b), packaging after spec 10 (ADR-0018) | later |
+| Official release needs every test, skill, and proof green | no | no | planned: `lm-gate release` before GoReleaser (4b), after a full nightly or hand-started run on the exact commit; packaging after spec 10 (ADR-0018) | later |
 | CUDA compute-sanitizer and MC/DC | no | yes | planned, local GPU | later |
 | WSL banned; children run with `"$BASH"` | not covered | not covered | gate.sh, tier2.sh, ci-check.sh refuse WSL (ADR-0010) | gate (token scan: later) |
 | One cache root, 4 GB, 7-day prune | no cap found | 2 GB | 4,000,000,000 bytes | gate (one-root check: later) |

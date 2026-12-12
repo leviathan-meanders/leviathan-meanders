@@ -195,6 +195,9 @@ func TestBDDMessagesMatchTheGate(t *testing.T) {
 		"BDD-07": {"the adversarial session must differ from the author",
 			"the adversarial session must differ from the author"},
 		"BDD-08": {"missing section 6", "missing section %d"},
+		// BDD-13 has no quoted gate message. Its spec text is the
+		// case title, and the gate names the six canaries.
+		"BDD-13": {"Reviewers start in two waves.", "canaryNames"},
 		"BDD-15": {"cache is 4100000000 bytes; limit is 4000000000",
 			"cache is %d bytes; limit is %d"},
 	}
@@ -204,11 +207,15 @@ func TestBDDMessagesMatchTheGate(t *testing.T) {
 		if at < 0 || end < 0 {
 			t.Fatalf("%s not found", id)
 		}
-		if !strings.Contains(flat[at:at+2+end], `"`+c[0]) {
-			t.Errorf("%s must quote %q", id, c[0])
+		section := flat[at : at+2+end]
+		// A case with a quoted message must carry it in the spec. A
+		// case with no message (BDD-13) must carry its title.
+		if !strings.Contains(section, `"`+c[0]) &&
+			!strings.Contains(section, "**"+id+": "+c[0]+"**") {
+			t.Errorf("%s must quote or be titled %q", id, c[0])
 		}
 		if !strings.Contains(src, c[1]) {
-			t.Errorf("%s: the gate never prints %q", id, c[1])
+			t.Errorf("%s: the gate never has %q", id, c[1])
 		}
 	}
 }

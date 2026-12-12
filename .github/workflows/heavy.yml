@@ -19,9 +19,69 @@ concurrency:
   group: heavy-${{ github.ref }}
   cancel-in-progress: false
 jobs:
+  # A push tests the changed Go packages and every package that imports
+  # them; nightly, on demand, and a change to the gate, workflows,
+  # scripts, skills, rulebooks, or go.mod test everything (owner,
+  # 2026-12-11; spec 00 §3.9.3).
+  scope:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      mode: ${{ steps.scope.outputs.mode }}
+      reason: ${{ steps.scope.outputs.reason }}
+      packages: ${{ steps.scope.outputs.packages }}
+      mutate: ${{ steps.scope.outputs.mutate }}
+      files: ${{ steps.scope.outputs.files }}
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      # actions/checkout cannot fetch a SHA-256 repository, so plain git
+      # fetches the exact commit under test (spec 00 E-66), then its
+      # whole history, so the scope can check the base is an earlier
+      # commit (E-107). A shallow history makes the scope test all.
+      - name: Check out the SHA-256 repository
+        shell: bash
+        env:
+          REPO_URL: ${{ github.server_url }}/${{ github.repository }}
+        run: |
+          git init -q --object-format=sha256 .
+          git remote add origin "$REPO_URL"
+          git fetch -q --no-tags --depth=1 origin "$GITHUB_SHA"
+          git checkout -q --detach FETCH_HEAD
+          git fetch -q --no-tags --unshallow origin "$GITHUB_SHA" ||
+            echo "Cannot fetch the history; the scope tests everything."
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
+        with:
+          go-version: '1.27.5'
+          cache: true
+      # The base is the commit of the newest heavy run on main that
+      # passed, not the commit before the push: a run GitHub dropped,
+      # cancelled, or that failed never counts as tested (E-107).
+      - name: Decide the heavy scope
+        id: scope
+        env:
+          EVENT: ${{ github.event_name }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          export GOFLAGS=
+          base=none
+          if [ "$EVENT" = push ]; then
+            base=$(gh run list --repo "$GITHUB_REPOSITORY" \
+              --workflow heavy.yml --branch main --status success \
+              --limit 1 --json headSha --jq '.[0].headSha // ""') ||
+              base=none
+          fi
+          go run ./cmd/lm-gate heavy-scope "$EVENT" "${base:-none}" \
+            HEAD | tee -a "$GITHUB_OUTPUT"
   heavy:
+    needs: scope
     runs-on: ubuntu-24.04
     timeout-minutes: 90
+    env:
+      MODE: ${{ needs.scope.outputs.mode }}
+      PKGS: ${{ needs.scope.outputs.packages }}
     steps:
       # actions/checkout cannot fetch a SHA-256 repository, so plain git
       # fetches the exact commit under test (spec 00 E-66).
@@ -38,19 +98,22 @@ jobs:
         with:
           go-version: '1.27.5'
           cache: true
-      - name: Race and coverage
+      - name: Tier 2
         run: |
           "$BASH" scripts/tier2.sh
-          status=0
-          go test -json -race -count=1 ./... > .cache/race.json ||
-            status=$?
-          go run ./cmd/lm-gate gotest .cache/race.json
-          exit "$status"
+      - name: Race
+        run: '"$BASH" scripts/heavy-go.sh race'
+      - name: Benchmarks once
+        env:
+          GOMAXPROCS: '1'
+        run: '"$BASH" scripts/heavy-bench.sh'
       - name: Benchmark guard
+        if: needs.scope.outputs.mode == 'full'
         env:
           GOMAXPROCS: '1'
         run: |
           set -euo pipefail
+          export GOFLAGS=
           parent="$(git rev-parse HEAD~1 2>/dev/null || true)"
           if [ -z "$parent" ]; then
             echo "No parent commit; benchmark guard skipped."
@@ -85,8 +148,16 @@ jobs:
             .cache/bench-base.txt .cache/bench-new.txt 10
       - name: Mutation tests
         timeout-minutes: 75
+        env:
+          MUT: ${{ needs.scope.outputs.mutate }}
         run: |
           set -euo pipefail
+          export GOFLAGS=
+          read -ra pk <<< "$MUT"
+          if [ "${#pk[@]}" -eq 0 ]; then
+            echo "No Go package to mutate in this scope."
+            exit 0
+          fi
           GOBIN="$RUNNER_TEMP/bin" go install \
             github.com/go-gremlins/gremlins/cmd/gremlins@v0.8.0
           # Never more test threads than cores (spec 00 E-68): jobs x
@@ -95,22 +166,31 @@ jobs:
           per=2
           jobs=$("$BASH" scripts/cpu-plan.sh "$per")
           export GOMAXPROCS="$per"
-          "$RUNNER_TEMP/bin/gremlins" unleash ./internal/gate \
-            --threshold-efficacy 95 --threshold-mcover 95 \
-            --workers "$jobs" --test-cpu "$per" \
-            --map-workers "$jobs" --test-selection \
-            --timeout-min 30s --timeout-max 2m \
-            --output .cache/gremlins.json \
-            --fail-on=timed-out,errored
+          i=0
+          for p in "${pk[@]}"; do
+            # Each report is named after its place and package folder.
+            i=$((i + 1))
+            n="${p#./}"
+            n="${n//\//_}"
+            if [ "$n" = . ]; then n=root; fi
+            "$RUNNER_TEMP/bin/gremlins" unleash "$p" \
+              --threshold-efficacy 95 --threshold-mcover 95 \
+              --workers "$jobs" --test-cpu "$per" \
+              --map-workers "$jobs" --test-selection \
+              --timeout-min 30s --timeout-max 2m \
+              --output ".cache/gremlins-$i-$n.json" \
+              --fail-on=timed-out,errored
+          done
       - name: Upload reports
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: heavy-reports
           path: |
-            .cache/gremlins.json
+            .cache/gremlins-*.json
           if-no-files-found: ignore
   fuzz:
+    needs: scope
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -130,24 +210,17 @@ jobs:
           go-version: '1.27.5'
           cache: true
       - name: Fuzz parsers
-        run: |
-          set -euo pipefail
-          if ! list=$(go test ./internal/gate -list '^Fuzz'); then
-            echo "Cannot list fuzz targets."
-            exit 1
-          fi
-          targets=$(printf '%s\n' "$list" | grep '^Fuzz' || true)
-          if [ -z "$targets" ]; then
-            echo "No fuzz targets yet."
-            exit 0
-          fi
-          for t in $targets; do
-            go test ./internal/gate -run=^$ \
-              -fuzz="^${t}$" -fuzztime=60s
-          done
+        env:
+          MODE: ${{ needs.scope.outputs.mode }}
+          PKGS: ${{ needs.scope.outputs.packages }}
+        run: '"$BASH" scripts/heavy-fuzz.sh'
   windows:
+    needs: scope
     runs-on: windows-latest
     timeout-minutes: 30
+    env:
+      MODE: ${{ needs.scope.outputs.mode }}
+      PKGS: ${{ needs.scope.outputs.packages }}
     steps:
       # actions/checkout cannot fetch a SHA-256 repository, so plain git
       # fetches the exact commit under test (spec 00 E-66).
@@ -170,16 +243,14 @@ jobs:
           "$BASH" scripts/tier2.sh
       - name: Race
         shell: bash
-        run: |
-          mkdir -p .cache
-          status=0
-          go test -json -race -count=1 ./... > .cache/race.json ||
-            status=$?
-          go run ./cmd/lm-gate gotest .cache/race.json
-          exit "$status"
+        run: '"$BASH" scripts/heavy-go.sh race'
   integration:
+    needs: scope
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    env:
+      MODE: ${{ needs.scope.outputs.mode }}
+      PKGS: ${{ needs.scope.outputs.packages }}
     steps:
       # actions/checkout cannot fetch a SHA-256 repository, so plain git
       # fetches the exact commit under test (spec 00 E-66).
@@ -204,13 +275,7 @@ jobs:
             echo "No integration tests yet."
             exit 0
           fi
-          mkdir -p .cache
-          status=0
-          go test -json -tags=integration -count=1 ./... \
-            > .cache/integration.json || status=$?
-          go run ./cmd/lm-gate gotest --tags integration \
-            .cache/integration.json
-          exit "$status"
+          "$BASH" scripts/heavy-go.sh integration
   e2e:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -247,6 +312,7 @@ jobs:
         run: echo "UI not built yet."
   report:
     needs:
+      - scope
       - heavy
       - fuzz
       - integration
@@ -262,64 +328,58 @@ jobs:
       issues: write
       actions: read
     steps:
+      # actions/checkout cannot fetch a SHA-256 repository, so plain git
+      # fetches the exact commit under test (spec 00 E-66).
+      - name: Check out the SHA-256 repository
+        shell: bash
+        env:
+          REPO_URL: ${{ github.server_url }}/${{ github.repository }}
+        run: |
+          git init -q --object-format=sha256 .
+          git remote add origin "$REPO_URL"
+          git fetch -q --no-tags --depth=1 origin "$GITHUB_SHA"
+          git checkout -q --detach FETCH_HEAD
       - name: Download reports
         continue-on-error: true
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
           name: heavy-reports
           path: reports
-      - name: Open or update the CI issue
+      # One issue per failed job, naming the commit, the scope, and the
+      # changed files (spec 00 §3.9.1, §3.9.3).
+      - name: Open or update one issue per failed job
+        id: report
         env:
           GH_TOKEN: ${{ github.token }}
-          SERVER: ${{ github.server_url }}
-          REPO: ${{ github.repository }}
-          RUN_ID: ${{ github.run_id }}
-          SHA: ${{ github.sha }}
-          NEEDS: ${{ toJSON(needs) }}
+          RESULTS: >-
+            scope=${{ needs.scope.result }}
+            heavy=${{ needs.heavy.result }}
+            fuzz=${{ needs.fuzz.result }}
+            integration=${{ needs.integration.result }}
+            e2e=${{ needs.e2e.result }}
+            windows=${{ needs.windows.result }}
+          MODE: ${{ needs.scope.outputs.mode }}
+          REASON: ${{ needs.scope.outputs.reason }}
+          FILES: ${{ needs.scope.outputs.files }}
+        run: '"$BASH" scripts/heavy-report.sh'
+      # If the checkout or the script fails, one plain issue still opens,
+      # so a failed run is never left without an issue.
+      - name: Open a plain issue if the report failed
+        if: failure() && steps.report.outcome != 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          set -euo pipefail
-          RUN_URL="$SERVER/$REPO/actions/runs/$RUN_ID"
-          EFF="unknown"
-          MCOV="unknown"
-          if [ -f reports/gremlins.json ]; then
-            EFF=$(grep -o '"test_efficacy": [0-9.]*' \
-              reports/gremlins.json | head -1 |
-              awk '{ print $2 }') || EFF="unknown"
-            MCOV=$(grep -o '"mutations_coverage": [0-9.]*' \
-              reports/gremlins.json | head -1 |
-              awk '{ print $2 }') || MCOV="unknown"
-          fi
-          FAILED=$(printf '%s' "$NEEDS" | jq -r 'to_entries |
-            map(select(.value.result != "success")) |
-            map(.key) | join(", ")')
-          repo="$GITHUB_REPOSITORY"
-          for label in ci-failure heavy severity:high; do
-            gh label create "$label" --repo "$repo" --force \
-              >/dev/null 2>&1 || true
-          done
-          title="[CI] Heavy tests failed"
-          body=$(printf '%s\n' \
-            "Heavy tests failed." "" \
-            "- Commit: \`$SHA\`" "- Run: $RUN_URL" \
-            "- Failed or timed-out jobs: $FAILED" \
-            "- Mutation efficacy: ${EFF}%" \
-            "- Mutant coverage: ${MCOV}%")
-          nums=$(gh issue list --repo "$repo" --state all \
-            --limit 1000 --label ci-failure --json number,title \
-            --jq ".[] | select(.title == \"$title\") | .number")
-          if [ "$(printf '%s\n' "$nums" | grep -c .)" -gt 1 ]; then
-            echo "More than one issue is titled $title." >&2
-            exit 1
-          fi
-          num="$nums"
-          if [ -n "$num" ]; then
-            st=$(gh issue view "$num" --repo "$repo" \
-              --json state --template "{{.state}}")
-            if [ "$st" != "OPEN" ]; then
-              gh issue reopen "$num" --repo "$repo"
-            fi
-            gh issue comment "$num" --repo "$repo" --body "$body"
+          r="$GITHUB_REPOSITORY" t="[CI] Heavy job failed: report"
+          b="Commit $GITHUB_SHA failed and the report could not name the"
+          b="$b jobs: $GITHUB_SERVER_URL/$r/actions/runs/$GITHUB_RUN_ID"
+          gh label create ci-failure --repo "$r" --force || true
+          n=$(gh issue list --repo "$r" --state all --limit 1000 \
+            --label ci-failure --json number,title --jq ".[] |
+            select(.title == \"$t\") | .number" | head -1)
+          if [ -n "$n" ]; then
+            gh issue reopen "$n" --repo "$r" || true
+            gh issue comment "$n" --repo "$r" --body "$b"
           else
-            gh issue create --repo "$repo" --title "$title" \
-              --body "$body" --label ci-failure,heavy,severity:high
+            gh issue create --repo "$r" --label ci-failure --title "$t" \
+              --body "$b"
           fi

@@ -56,3 +56,14 @@ engine returns evidence, and the UI renders. Each has one job.
 A change blocks when it crosses a schema, mixes two layers in one unit,
 adds a cycle, or hides side effects inside a pure function. Fix the
 boundary; do not add a comment that explains the mess.
+
+## Output
+
+Use the shared format in `docs/review-protocol.md`:
+
+- `BLOCK | file:line | rule | evidence | fix`
+- `NOTE | file:line | rule | evidence | fix`
+- a final line: `VERDICT: PASS` or `VERDICT: FAIL`
+
+A `VERDICT: PASS` must name the checks done and the Tier 1 and Tier 2
+evidence in the report. Never run tests or builds.

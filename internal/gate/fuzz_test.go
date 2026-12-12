@@ -2,6 +2,9 @@
 package gate
 
 import (
+	"go/build"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -66,5 +69,41 @@ func FuzzReadGoTestJSON(f *testing.F) {
 		if err == nil {
 			GoTestVerdict(run, &Report{})
 		}
+	})
+}
+
+func FuzzFileImports(f *testing.F) {
+	f.Add("package a\n")
+	f.Add("package a\nimport \"fmt\"\nvar _ = fmt.Sprint\n")
+	f.Add("package a\nimport (\n\"x\" \"example.com/mod/a\"\n)\n")
+	f.Add("package a\nimport \"unclosed\n")
+	f.Fuzz(func(t *testing.T, src string) {
+		if len(src) > 100000 {
+			return
+		}
+		dir := t.TempDir()
+		p := filepath.Join(dir, "a.go")
+		if err := os.WriteFile(p, []byte(src), 0600); err != nil {
+			t.Fatal(err)
+		}
+		_, _ = fileImports(dir, "a.go", "example.com/mod")
+	})
+}
+
+func FuzzGoFileTests(f *testing.F) {
+	f.Add("package a\nfunc TestX(t *testing.T) {}\n")
+	f.Add("package a\nfunc FuzzY(f *testing.F) {}\n")
+	f.Add("package a\nfunc TestX(t *testing.T) { _ = \"unclosed\n")
+	f.Fuzz(func(t *testing.T, src string) {
+		if len(src) > 100000 {
+			return
+		}
+		dir := t.TempDir()
+		p := filepath.Join(dir, "a_test.go")
+		if err := os.WriteFile(p, []byte(src), 0600); err != nil {
+			t.Fatal(err)
+		}
+		ctx := build.Default
+		_, _ = goFileTests(&ctx, dir, "a_test.go")
 	})
 }

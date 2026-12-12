@@ -1,6 +1,6 @@
 # ADR-0009: Heavy tests run on GitHub; a red `main` freezes work
 
-Status: Accepted; amended by ADR-0018 (2026-12-10): the heavy run is nightly, not on every push, and a red `main` blocks releases, not commits or pushes; and decision 4's green-run close condition is withdrawn: a pushed `Fixes #N` commit with a regression test closes the issue, and a later failing run whose commit contains the fix reopens it; and decision 4's only-with-a-commit close gains one exception: an issue whose failures since it last opened all have no repository cause, as spec 00 §3.9.1 defines it, is closed only by the owner (E-97); and ADR-0019 (2026-12-11) restores decision 1 (the heavy run on every push) and decision 5 (the freeze), makes every push wait for its own heavy run, and replaces decision 6 (an unreadable GitHub state means no commit, because every commit auto-pushes)
+Status: Accepted; amended by ADR-0018 (2026-12-10): the heavy run is nightly, not on every push, and a red `main` blocks releases, not commits or pushes; and decision 4's green-run close condition is withdrawn: a pushed `Fixes #N` commit with a regression test closes the issue, and a later failing run whose commit contains the fix reopens it; and decision 4's only-with-a-commit close gains one exception: an issue whose failures since it last opened all have no repository cause, as spec 00 §3.9.1 defines it, is closed only by the owner (E-97); and ADR-0019 (2026-12-11) restores decision 1 (the heavy run on every push) and decision 5 (the freeze), makes every push wait for its own heavy run, and replaces decision 6 (an unreadable GitHub state means no commit, because every commit auto-pushes); ADR-0019's 2026-12-11 amendment makes a push scoped to the changed packages and their importers, and titles each job issue `[CI] Heavy job failed: JOB`
 Date: 2026-12-10
 Decided by: Owner
 Replaces: the nightly-only heavy job with one combined failure issue
@@ -32,8 +32,11 @@ cooking and someone fixes the fire. Nobody starts a new dish.
 ## Decision
 
 1. **Every heavy test runs on GitHub.** The heavy workflow runs on
-   every push to `main`, nightly, and on manual dispatch. It covers
-   every heavy check that GitHub-hosted runners can run: race tests,
+   every push to `main`, nightly, and on manual dispatch. A push runs
+   the scope in spec 00 §3.9.3 over the changed packages and their
+   importers; nightly and on-demand runs cover everything, and a
+   release uses a full nightly or hand-started run.
+   It covers every heavy check that GitHub-hosted runners can run: race tests,
    coverage, mutation (Gremlins for Go, cargo-mutants for Rust),
    fuzzing (Go fuzz and cargo-fuzz), integration, E2E, benchmarks with
    the regression guard, Rust fmt, clippy, deny, and audit, the Buck2
@@ -45,9 +48,10 @@ cooking and someone fixes the fire. Nobody starts a new dish.
    same labels (planned, with the `engine_cuda/` evidence runner). If GitHub later offers a hosted GPU runner, CUDA moves to
    GitHub too.
 3. **Every failed heavy job becomes its own issue.** The issue title
-   names the job, for example `[CI] heavy: fuzz failed`. Labels:
+   names the job: `[CI] Heavy job failed: fuzz`. Labels:
    `ci-failure`, `heavy`, and `severity:high`. The body names the
-   commit, the run link, the job, and the failing tests. A repeat
+   commit, the run link, the scope, the changed files when known, and
+   each mutation report. A repeat
    failure comments on the open issue. If the issue was closed, it is
    reopened. A passing run never closes an issue by itself.
 4. **Agents fix them first.** Before any other work, an agent reads

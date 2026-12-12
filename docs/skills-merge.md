@@ -136,5 +136,7 @@ These pairs did the same job, so they became one skill:
 - Every folder has one `SKILL.md`.
 - Every frontmatter `name` matches its folder name.
 - No two skills share a name.
-- Every skill has a `Checklist` section and a `PASS` or `FAIL` output.
+- Every reviewer skill ends with the shared `BLOCK`/`NOTE`/`VERDICT`
+  output in `docs/review-protocol.md`, and a skill that lists its
+  checks keeps a `Checklist` heading.
 - The size limits now apply to code only, so skills may be detailed.

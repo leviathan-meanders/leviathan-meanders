@@ -90,6 +90,9 @@ func LoadCommit(root, ref string) (*Index, error) {
 	if err != nil {
 		return idx, nil
 	}
+	// Keep the raw entries so a caller can read an old mode, which the
+	// commit tree alone no longer holds (receipt_legacy.go).
+	idx.Entries = entries
 	setChanged(idx, entries)
 	return idx, nil
 }

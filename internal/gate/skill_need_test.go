@@ -207,11 +207,50 @@ func TestRequiredSkillsCudaFolderName(t *testing.T) {
 	}
 }
 
-// A changed link may point at CUDA code, so it needs the MISRA review.
+// A changed link or submodule may point at CUDA code, so both need the
+// MISRA review, and a removed one still counts.
 func TestRequiredForLinkNeedsMisra(t *testing.T) {
-	idx := &Index{Changed: []string{"docs/a.md", "docs/l"},
-		Modes: map[string]string{"docs/l": "120000"}}
-	if !strings.Contains(requiredFor(idx)[misraReview], "is a link") {
-		t.Fatal("a changed link must need the MISRA review")
+	for _, m := range []string{"120000", "160000"} {
+		idx := &Index{Changed: []string{"docs/l"},
+			Modes: map[string]string{"docs/l": m}}
+		if !strings.Contains(requiredFor(idx)[misraReview], "link") {
+			t.Errorf("mode %s must need the MISRA review", m)
+		}
+		old := &Index{Changed: []string{"docs/l"},
+			oldLinks: map[string]bool{"docs/l": true}}
+		if !strings.Contains(requiredFor(old)[misraReview], "link") {
+			t.Errorf("an old mode %s link must need it", m)
+		}
+	}
+}
+
+// E-105: a submodule turned into a plain file is still a link for the
+// MISRA need, because the old mode may have pointed at CUDA code.
+func TestLoadIndexSubmoduleToFile(t *testing.T) {
+	dir := t.TempDir()
+	runGit(t, dir, "init", "-q")
+	writeAt(t, dir, "docs/a.md", "a\n")
+	commitAll(t, dir, "one")
+	sha := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD"))
+	runGit(t, dir, "update-index", "--add", "--cacheinfo",
+		"160000,"+sha+",sub")
+	runGit(t, dir, "-c", "core.hooksPath=/dev/null", "-c",
+		"commit.gpgSign=false", "-c", "user.email=t@example.com", "-c",
+		"user.name=t", "commit", "-q", "-m", "sub")
+	blob := strings.TrimSpace(gitOut(t, dir, "rev-parse",
+		"HEAD:docs/a.md"))
+	runGit(t, dir, "update-index", "--add", "--cacheinfo",
+		"100644,"+blob+",sub")
+	idx, err := LoadIndex(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !idx.oldLinks["sub"] {
+		t.Fatalf("160000 -> 100644 must count as an old link: %v",
+			idx.Changed)
+	}
+	why := requiredFor(idx)[misraReview]
+	if !strings.Contains(why, "link or a submodule") {
+		t.Fatalf("the MISRA review must be needed: %q", why)
 	}
 }

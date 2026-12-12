@@ -21,9 +21,10 @@ Purpose: no review or worker subagent hangs.
   `misra-safety-rules/review` when spec 00 §3.2 asks for it. Only
   Claude-check sessions and stalled or replacement sessions go in the
   review notes.
-- All 12 reviewers start at the same time. Reviewers only read: they
-  run no tests and no builds, so a quiet reviewer is reading, never
-  waiting for a test machine.
+- The 6 canary reviewers start first. After all six PASS, the other 30
+  start at once on the same tree. Reviewers only read: they run no
+  tests and no builds, so a quiet reviewer is reading, never waiting
+  for a test machine.
 
 ## Why 5 minutes
 

@@ -6,8 +6,10 @@ description: Use before every commit. A fresh reviewer that did not write the ch
 # Adversarial review
 
 The reviewer must be a fresh subagent. It did not write or edit the
-change and has not seen the author's reasoning. Give it only the staged
-diff, the spec paths, and the ADR paths.
+change and has not seen the author's reasoning. It reads the review
+pack (`diff.patch`, `review-tree.txt`, `findings.md`), the spec paths,
+the ADR paths, and the Tier 1 and Tier 2 results with the tree hash.
+It never reads the live Git index.
 
 ## Mindset
 
@@ -43,5 +45,11 @@ claim, or a contradiction with the spec or an ADR.
 
 ## Output
 
-Report each finding as: file, line, attack, result, fix. End with one
-line: `PASS` or `FAIL`.
+Use the shared format in `docs/review-protocol.md`:
+
+- `BLOCK | file:line | rule | evidence | fix`
+- `NOTE | file:line | rule | evidence | fix`
+- a final line: `VERDICT: PASS` or `VERDICT: FAIL`
+
+A `VERDICT: PASS` must name the checks done and the Tier 1 and Tier 2
+evidence in the report. Never run tests or builds.

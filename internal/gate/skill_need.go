@@ -63,9 +63,10 @@ func misraWhy(idx *Index) string {
 		if isCudaPath(p) {
 			return showPath(p) + " is CUDA code"
 		}
-		if idx.Modes[p] == "120000" || idx.oldLinks[p] {
-			return showPath(p) + " is a link, which may point at " +
-				"CUDA code"
+		if idx.Modes[p] == "120000" || idx.Modes[p] == "160000" ||
+			idx.oldLinks[p] {
+			return showPath(p) + " is a link or a submodule, which " +
+				"may point at CUDA code"
 		}
 	}
 	return ""
