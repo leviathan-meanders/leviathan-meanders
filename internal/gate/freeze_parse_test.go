@@ -257,3 +257,64 @@ func TestCappedWriterSnapshot(t *testing.T) {
 		t.Fatalf("overflow state: err=%v over=%v", err, w.isOver())
 	}
 }
+
+func TestParseNulPaths(t *testing.T) {
+	empty, err := parseNulPaths("", 2)
+	if err != nil || len(empty) != 0 {
+		t.Fatalf("empty NUL paths: got=%v err=%v", empty, err)
+	}
+	atCap, err := parseNulPaths("a\x00\x00b\x00", 2)
+	if err != nil || len(atCap) != 2 || atCap[0] != "a" ||
+		atCap[1] != "b" {
+		t.Fatalf("atCap NUL paths: got=%v err=%v", atCap, err)
+	}
+	_, err = parseNulPaths("a\x00b\x00c\x00", 2)
+	if err == nil || !strings.Contains(err.Error(), "too many paths") {
+		t.Fatalf("over-limit NUL paths: err=%v", err)
+	}
+}
+
+func TestEvalExistingPrefix(t *testing.T) {
+	base := t.TempDir()
+	realDir := filepath.Join(base, "real")
+	linkDir := filepath.Join(base, "link")
+	if err := os.MkdirAll(realDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	makeDirLink(t, linkDir, realDir)
+	wantLink, err := filepath.EvalSymlinks(linkDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := evalExistingPrefix(linkDir, filepath.EvalSymlinks); got !=
+		wantLink {
+		t.Fatalf("existing link: got=%q want=%q", got, wantLink)
+	}
+	missing := filepath.Join(linkDir, "sub", "git")
+	wantMissing := filepath.Join(wantLink, "sub", "git")
+	if got := evalExistingPrefix(missing, filepath.EvalSymlinks); got !=
+		wantMissing {
+		t.Fatalf("missing leaf: got=%q want=%q", got, wantMissing)
+	}
+	noExist := filepath.Join(realDir, "sub", "git")
+	failEval := func(string) (string, error) {
+		return "", os.ErrNotExist
+	}
+	if got := evalExistingPrefix(noExist, failEval); got != noExist {
+		t.Fatalf("root fallback: got=%q want=%q", got, noExist)
+	}
+	shortDir := filepath.Join(base, "SHORT~1")
+	longDir := filepath.Join(base, "longname")
+	fake83 := func(p string) (string, error) {
+		if p == shortDir {
+			return longDir, nil
+		}
+		return "", os.ErrNotExist
+	}
+	got83 := evalExistingPrefix(filepath.Join(shortDir, "sub", "git"),
+		fake83)
+	want83 := filepath.Join(longDir, "sub", "git")
+	if got83 != want83 {
+		t.Fatalf("8.3 prefix: got=%q want=%q", got83, want83)
+	}
+}

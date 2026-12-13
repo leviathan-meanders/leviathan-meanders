@@ -189,9 +189,7 @@ func pushedDiff(root, filter string) ([]string, error) {
 // parseNulPaths splits NUL-delimited paths, stopping once over limit.
 func parseNulPaths(out string, limit int) ([]string, error) {
 	paths := []string{}
-	for len(out) > 0 {
-		p, rest, _ := strings.Cut(out, "\x00")
-		out = rest
+	for p := range strings.SplitSeq(out, "\x00") {
 		if p != "" {
 			paths = append(paths, p)
 			if len(paths) > limit {

@@ -1502,3 +1502,50 @@ private names, domains, tokens, or user data.
 - Escalated: canary round 29, 2026-12-13. Every new byte cap or HTTP error
   branch ships with paired at-limit and past-limit tests and full
   error-path tests before the first canary run.
+
+## L-036: Avoid loop-header length comparisons that mutate into infinite loops
+
+- Date: 2026-12-13.
+- Symptom: `gremlins` timed out on two mutants (`CONDITIONALS_BOUNDARY`
+  `len(out) >= 0` and `CONDITIONALS_NEGATION` `len(out) <= 0`) at
+  `for len(out) > 0` in `internal/gate/freeze_git.go` (`parseNulPaths`),
+  failing the `heavy` GitHub job (Issue #17).
+- Cause: a slice-draining `for len(out) > 0` header gives `gremlins` a
+  comparison operator whose negated or boundary form stays true on empty
+  input and loops forever until the mutant timeout.
+- Fix: replaced the manual `for len(out) > 0` + `strings.Cut` loop in
+  `parseNulPaths` with `for p := range strings.SplitSeq(out, "\x00")`
+  (Go 1.27 streaming iterator), leaving no loop-header comparison
+  operator to mutate.
+- Lesson: scan delimited strings with `strings.SplitSeq` instead of a
+  `for len(s) > 0` shrink loop so mutation testing cannot turn empty-input
+  termination into an infinite loop.
+- Test: `TestParseNulPaths` (`internal/gate/freeze_parse_test.go`).
+- Repeated: first time.
+- Escalated: none.
+
+## L-037: Expand Windows 8.3 short names on the longest existing ancestor
+
+- Date: 2026-12-13.
+- Symptom: `TestInsideToolHopLimit` and `TestAnchorPathAndWinRoots`
+  failed on `windows-latest` in Heavy run `49096368242` (Issue #18)
+  because `t.TempDir()` uses an 8.3 short path (`RUNNER~1`) that
+  remained unexpanded on missing leaf paths, causing `insideTool` to
+  miss containment.
+- Cause: `walkLinks` in `internal/gate/freeze_tools.go` called
+  `filepath.EvalSymlinks(cur)` on the full path, which succeeds for an
+  existing directory root (`RUNNER~1` -> `runneradmin`) but returns
+  `ErrNotExist` when the trailing leaf does not exist yet.
+- Fix: added `evalExistingPrefix` in `internal/gate/freeze_tools.go`
+  to walk up to the longest existing ancestor, run `filepath.EvalSymlinks`
+  there, and rejoin the missing tail components. Authorized for
+  `internal/gate/` under the owner's standing red-`main` fix instruction
+  (`Fixes #17`, `Fixes #18`).
+- Lesson: on Windows, `filepath.EvalSymlinks` only expands 8.3 short
+  names when the probed path exists; containment checks on possibly
+  non-existent paths must evaluate the deepest existing ancestor.
+- Test: `TestEvalExistingPrefix` (`internal/gate/freeze_parse_test.go`),
+  `TestInsideToolHopLimit`, and `TestAnchorPathAndWinRoots`
+  (`internal/gate/freeze_main_test.go`).
+- Repeated: first time.
+- Escalated: none.

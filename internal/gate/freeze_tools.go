@@ -245,8 +245,28 @@ func walkLinks(p, cur string, queue []string, sep string,
 		cur = nextCur
 		queue = append(splitPathParts(tRest, win), queue...)
 	}
-	if real, err := filepath.EvalSymlinks(cur); err == nil {
-		cur = real
-	}
+	cur = evalExistingPrefix(cur, filepath.EvalSymlinks)
 	return stripDevicePrefix(cur)
+}
+
+// evalExistingPrefix expands Windows 8.3 short names on the longest
+// existing ancestor of cur so missing leaf paths match resolved roots.
+func evalExistingPrefix(cur string,
+	eval func(string) (string, error)) string {
+	probe := cur
+	var tail []string
+	for {
+		if real, err := eval(probe); err == nil {
+			for i := len(tail) - 1; i >= 0; i-- {
+				real = filepath.Join(real, tail[i])
+			}
+			return real
+		}
+		parent := filepath.Dir(probe)
+		if parent == probe {
+			return cur
+		}
+		tail = append(tail, filepath.Base(probe))
+		probe = parent
+	}
 }
