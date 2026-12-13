@@ -151,7 +151,7 @@ func TestTagNoMain(t *testing.T) {
 	writeAt(t, dir, "a.txt", "1\n")
 	runGit(t, dir, "add", "-A")
 	runGit(t, dir, "commit", "-q", "-m", "a")
-	tree, err := LoadTree(dir, "HEAD")
+	tree, err := LoadCommit(dir, "HEAD")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -176,7 +176,7 @@ func TestTagChainNested(t *testing.T) {
 	writeAt(t, dir, "a.txt", "1\n")
 	runGit(t, dir, "add", "-A")
 	runGit(t, dir, "commit", "-q", "-m", "a")
-	tree, err := LoadTree(dir, "HEAD")
+	tree, err := LoadCommit(dir, "HEAD")
 	if err != nil {
 		t.Fatal(err)
 	}

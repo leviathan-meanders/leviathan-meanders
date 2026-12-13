@@ -37,53 +37,62 @@ func lessonPart(t *testing.T, body, head, next string) string {
 	return part
 }
 
-// The live count copies name 43 skills, 37 reviewers, and 31 follow-on
-// reviewers, and no live copy keeps a 42/36/30 count.
-func TestLiveSkillCounts(t *testing.T) {
-	root := filepath.Join("..", "..")
-	cases := []struct {
-		name string
-		want []string
-		bad  []string
-	}{
+// The live count copies name 44 skills, 38 reviewers, and 32 follow-on
+// reviewers, and no live copy keeps a 42/36/30 or 43/37/31 count.
+type liveCountCase struct {
+	name string
+	want []string
+	bad  []string
+}
+
+func liveSkillCountCases() []liveCountCase {
+	return []liveCountCase{
 		{"docs/adr/0018-move-fast-release-hard.md",
-			[]string{"all 43 skills", "37 reviewers", "other 31"},
-			[]string{"all 42 skills", "36 reviewers", "other 30"}},
+			[]string{"all 44 skills", "38 reviewers", "other 32"},
+			[]string{"all 43 skills", "37 reviewers", "other 31"}},
 		{"ROADMAP.md",
-			[]string{"37 reviewers in all", "all 43 skills"},
-			[]string{"12 then", "36 then"}},
+			[]string{"38 reviewers in all", "all 44 skills"},
+			[]string{"37 reviewers in all", "all 43 skills"}},
 		{"README.md",
-			[]string{"all 43 skills"},
-			[]string{"all 42 skills"}},
+			[]string{"all 44 skills", "38 reviewer skills"},
+			[]string{"all 43 skills", "37 required reviewers"}},
 		{"AGENTS.md",
-			[]string{"43-skill gate", "37 reviewer skills"},
-			[]string{"42-skill gate", "36 reviewer skills"}},
+			[]string{"44-skill gate", "38 reviewer skills"},
+			[]string{"43-skill gate", "37 reviewer skills"}},
 		{"CLAUDE.md",
-			[]string{"43-skill gate", "37 reviewer skills"},
-			[]string{"42-skill gate", "36 reviewer skills"}},
+			[]string{"44-skill gate", "38 reviewer skills"},
+			[]string{"43-skill gate", "37 reviewer skills"}},
 		{"GEMINI.md",
-			[]string{"43-skill gate", "37 reviewer skills"},
-			[]string{"42-skill gate", "36 reviewer skills"}},
+			[]string{"44-skill gate", "38 reviewer skills"},
+			[]string{"43-skill gate", "37 reviewer skills"}},
 		{"specs/00-gates.md",
-			[]string{"all 43 skills", "All 37 reviewers"},
-			[]string{"all 42 skills", "All 36 reviewers"}},
+			[]string{"all 44 skills", "38 reviewer skills", "other 32"},
+			[]string{"all 43 skills", "All 37 reviewers", "other 31"}},
 		{"docs/agent-watchdog.md",
-			[]string{"all 43 skills"},
-			[]string{"all 42 skills"}},
+			[]string{"all 44 skills", "other 32"},
+			[]string{"all 43 skills", "other 31"}},
 		{"docs/user-manual.md",
-			[]string{"all 43 skills"},
-			[]string{"all 42 skills"}},
+			[]string{"all 44 skills", "38 reviewer"},
+			[]string{"all 43 skills", "37 independent"}},
 		{"docs/review-protocol.md",
-			[]string{"other 31"},
-			[]string{"other 30"}},
+			[]string{"other 32", "all 44 skill"},
+			[]string{"other 31", "all 43 skill"}},
 		{"docs/spec-rewrite-plan.md",
-			[]string{"all 43 skills"},
-			[]string{"all 42 skills"}},
+			[]string{"all 44 skills"},
+			[]string{"all 43 skills"}},
+		{"docs/skills-merge.md",
+			[]string{"Final skills in `.opencode/skills/` | 44",
+				"wordpress-connector-review"},
+			[]string{"Final skills in `.opencode/skills/` | 43"}},
 		{"docs/waivers/2026-12-12-final-canary-round.md",
 			[]string{"37 reviewers and 31 follow-on reviewers"},
 			[]string{"36 reviewers"}},
 	}
-	for _, c := range cases {
+}
+
+func TestLiveSkillCounts(t *testing.T) {
+	root := filepath.Join("..", "..")
+	for _, c := range liveSkillCountCases() {
 		body := flat(readLive(t, root, c.name))
 		for _, w := range c.want {
 			if !strings.Contains(body, w) {
@@ -126,9 +135,9 @@ func TestLiveLessonCounts(t *testing.T) {
 func TestLivePinCount(t *testing.T) {
 	root := filepath.Join("..", "..")
 	body := flat(readLive(t, root, "scripts/pin-gate.sh"))
-	if !strings.Contains(body, "43-skill") ||
-		strings.Contains(body, "42-skill") {
-		t.Error("pin-gate.sh must name the 43-skill receipt")
+	if !strings.Contains(body, "44-skill") ||
+		strings.Contains(body, "43-skill") {
+		t.Error("pin-gate.sh must name the 44-skill receipt")
 	}
 }
 

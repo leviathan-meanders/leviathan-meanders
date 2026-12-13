@@ -50,6 +50,8 @@ printf '%s\n' "$tree" > "$out/tree.txt"
 if [ -d cmd/lm-gate ]; then
   go run ./cmd/lm-gate --root . tree > "$out/review-tree.txt" ||
     exit 1
+  go run ./cmd/lm-gate --root . needed > "$out/needed-skills.txt" ||
+    exit 1
 fi
 now=$(git write-tree) || exit 1
 if [ "$now" != "$tree" ]; then

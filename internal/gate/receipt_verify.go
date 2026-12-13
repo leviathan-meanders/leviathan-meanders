@@ -170,11 +170,12 @@ func checkShape(author string, waves []string, skills []SkillRecord,
 }
 
 // checkTreeWave enforces the reviewed tree and wave fields for one
-// gate version. A1A5 and A1A4 need both on every record. A1A3 may
-// carry both or neither, never only one. A1A2 and earlier carried
+// gate version. A1A6, A1A5, and A1A4 need both on every record. A1A3
+// may carry both or neither, never only one. A1A2 and earlier carried
 // neither, so either field on an A1A2 record is refused (spec 00 §3.3).
 func checkTreeWave(gate string, s SkillRecord) error {
-	if gate == gateVersion || gate == previousGate {
+	if gate == gateVersion || gate == gateA1A5 ||
+		gate == previousGate {
 		if s.Tree == "" || s.Wave == "" {
 			return fmt.Errorf("skill %q has no reviewed tree or "+
 				"wave", s.Name)

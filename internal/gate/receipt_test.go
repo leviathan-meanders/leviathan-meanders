@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"testing"
 )
@@ -99,7 +100,7 @@ func TestVerifyMissingReceipt(t *testing.T) {
 	}
 }
 
-// The six canaries, six builders, and 31 others have fixed waves.
+// The six canaries, six builders, and 32 others have fixed waves.
 func TestExpectedWave(t *testing.T) {
 	canaries := []string{"spec-compliance-review", "code-review",
 		"jit-tests-review", "lessons-review", "documentation-review",
@@ -176,9 +177,29 @@ func addSkills(t *testing.T, root string) {
 
 func skillRecords(t *testing.T, root string, idx *Index) []SkillRecord {
 	t.Helper()
-	out := make([]SkillRecord, 0, len(allSkills()))
+	need := requiredFor(idx)
+	var names []string
+	for n := range need {
+		if n != misraReview {
+			names = append(names, n)
+		}
+	}
+	sort.Strings(names)
+	return buildRecordsFor(t, root, idx, names)
+}
+
+func allSkillRecords(t *testing.T, root string,
+	idx *Index) []SkillRecord {
+	t.Helper()
+	return buildRecordsFor(t, root, idx, allSkills())
+}
+
+func buildRecordsFor(t *testing.T, root string, idx *Index,
+	names []string) []SkillRecord {
+	t.Helper()
+	out := make([]SkillRecord, 0, len(names))
 	tree := TreeHash(idx)
-	for _, n := range allSkills() {
+	for _, n := range names {
 		file := skillFile(n)
 		h, err := blobHash(root, idx, file)
 		if err != nil {

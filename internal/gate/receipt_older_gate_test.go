@@ -83,12 +83,13 @@ func TestVerifyBadRecordsLegacy(t *testing.T) {
 	})
 }
 
-// dropNewSkill removes the record the previous gates never wrote, so
+// dropNewSkill removes the records the previous gates never wrote, so
 // the receipt under test is faithful to its gate version.
 func dropNewSkill(r *Receipt) {
 	var keep []SkillRecord
 	for _, s := range r.Skills {
-		if s.Name != "scalability-review" {
+		if s.Name != "scalability-review" &&
+			s.Name != "wordpress-connector-review" {
 			keep = append(keep, s)
 		}
 	}

@@ -8,6 +8,23 @@ import (
 	"testing"
 )
 
+// writeA1A5Receipt writes the receipt gate A1A5 wrote: all 43
+// skills (without wordpress-connector-review), with tree and wave.
+func writeA1A5Receipt(t *testing.T, dir string, idx *Index,
+	recs []SkillRecord) {
+	t.Helper()
+	rec := Receipt{Tree: TreeHash(idx), Verdict: "PASS",
+		Author: "author", Gate: gateA1A5, Platform: "x",
+		Waves: []string{"r"}}
+	for _, s := range recs {
+		if s.Name == "wordpress-connector-review" {
+			continue
+		}
+		rec.Skills = append(rec.Skills, s)
+	}
+	writeRawReceipt(t, dir, rec)
+}
+
 // writePreviousReceipt writes the receipt the previous gate wrote:
 // A1A4, all 42 skills, with tree and wave on every record.
 func writePreviousReceipt(t *testing.T, dir string, idx *Index,
@@ -17,7 +34,8 @@ func writePreviousReceipt(t *testing.T, dir string, idx *Index,
 		Author: "author", Gate: previousGate, Platform: "x",
 		Waves: []string{"r"}}
 	for _, s := range recs {
-		if s.Name == "scalability-review" {
+		if s.Name == "scalability-review" ||
+			s.Name == "wordpress-connector-review" {
 			continue
 		}
 		rec.Skills = append(rec.Skills, s)
@@ -34,7 +52,8 @@ func writePrevPrevReceipt(t *testing.T, dir string, idx *Index,
 		Author: "author", Gate: prevPrevGate, Platform: "x",
 		Waves: []string{"r"}}
 	for _, s := range recs {
-		if s.Name == "scalability-review" {
+		if s.Name == "scalability-review" ||
+			s.Name == "wordpress-connector-review" {
 			continue
 		}
 		s.Tree, s.Wave = "", ""
@@ -52,7 +71,7 @@ func TestVerifyRefPreviousReceipt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	writePrevPrevReceipt(t, dir, idx, skillRecords(t, dir, idx))
+	writePrevPrevReceipt(t, dir, idx, allSkillRecords(t, dir, idx))
 	head := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD"))
 	writeAt(t, vaultOverride, "policy/receipt-format-baseline.txt",
 		head+"\n")
@@ -65,7 +84,7 @@ func TestVerifyRefPreviousReceipt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	writePrevPrevReceipt(t, dir, next, skillRecords(t, dir, next))
+	writePrevPrevReceipt(t, dir, next, allSkillRecords(t, dir, next))
 	if err := VerifyRef(dir, "HEAD"); !errors.Is(err, errStale) {
 		t.Fatalf("an A1A3 receipt after the baseline is stale: %v", err)
 	}
@@ -90,7 +109,7 @@ func TestVerifyRefPreviousSubmodule(t *testing.T) {
 	if requiredFor(idx)[misraReview] == "" {
 		t.Fatal("this commit must need the MISRA review today")
 	}
-	writePrevPrevReceipt(t, dir, idx, skillRecords(t, dir, idx))
+	writePrevPrevReceipt(t, dir, idx, allSkillRecords(t, dir, idx))
 	head := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD"))
 	writeAt(t, vaultOverride, "policy/receipt-format-baseline.txt",
 		head+"\n")
@@ -155,9 +174,9 @@ func TestMisraWhyNilIndex(t *testing.T) {
 	if previousMisraWhy(nil) != needAll {
 		t.Fatal("a nil index must fail closed for the older gate")
 	}
-	if got := requiredFor(nil); len(got) != 44 ||
+	if got := requiredFor(nil); len(got) != 45 ||
 		got[misraReview] != needAll {
-		t.Fatalf("a nil index needs 43 skills and the MISRA review, "+
+		t.Fatalf("a nil index needs 44 skills and the MISRA review, "+
 			"got %d", len(got))
 	}
 }
@@ -215,7 +234,7 @@ func TestVerifyRefPreviousNamesSkill(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	recs := drop(skillRecords(t, dir, idx), "tdd-review")
+	recs := drop(allSkillRecords(t, dir, idx), "tdd-review")
 	writePrevPrevReceipt(t, dir, idx, recs)
 	head := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD"))
 	writeAt(t, vaultOverride, "policy/receipt-format-baseline.txt",
@@ -242,7 +261,7 @@ func TestVerifyRefPreviousCuda(t *testing.T) {
 	if requiredFor(idx)[misraReview] == "" {
 		t.Fatal("this commit must need the MISRA review today")
 	}
-	recs := skillRecords(t, dir, idx)
+	recs := allSkillRecords(t, dir, idx)
 	writePrevPrevReceipt(t, dir, idx, recs)
 	head := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD"))
 	writeAt(t, vaultOverride, "policy/receipt-format-baseline.txt",
@@ -294,7 +313,7 @@ func checkPreviousLink(t *testing.T, dir string, idx *Index, what string) {
 	head := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD"))
 	writeAt(t, vaultOverride, "policy/receipt-format-baseline.txt",
 		head+"\n")
-	recs := skillRecords(t, dir, idx)
+	recs := allSkillRecords(t, dir, idx)
 	writePrevPrevReceipt(t, dir, idx, recs)
 	err := VerifyRef(dir, "HEAD")
 	if err == nil || !strings.Contains(err.Error(), misraReview) {
@@ -336,7 +355,7 @@ func hashBlob(t *testing.T, dir, body string) string {
 // misraRecord is the MISRA review record for the staged tree.
 func misraRecord(t *testing.T, dir string, idx *Index) SkillRecord {
 	t.Helper()
-	for _, s := range skillRecords(t, dir, idx) {
+	for _, s := range allSkillRecords(t, dir, idx) {
 		if s.Name == "misra-safety-rules" {
 			s.Name, s.Session = misraReview, "s-misra-review"
 			s.Wave = expectedWave(misraReview)

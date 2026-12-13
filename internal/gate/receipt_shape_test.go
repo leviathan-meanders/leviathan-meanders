@@ -36,6 +36,8 @@ func writeRawReceipt(t *testing.T, dir string, rec Receipt) {
 // needForGate is the skill set one gate version needs.
 func needForGate(gate string, idx *Index) map[string]string {
 	switch gate {
+	case gateA1A5:
+		return gateA1A5Need(idx)
 	case previousGate:
 		return previousNeed(idx)
 	case prevPrevGate:
@@ -69,9 +71,13 @@ func runBadRecords(t *testing.T, cases []badRecord) {
 		if gate == "" {
 			gate = gateVersion
 		}
+		recs := skillRecords(t, dir, idx)
+		if c.gate != "" {
+			recs = allSkillRecords(t, dir, idx)
+		}
 		rec := Receipt{Tree: TreeHash(idx), Verdict: "PASS",
 			Author: "author", Gate: gate, Platform: "x",
-			Waves: []string{"w"}, Skills: skillRecords(t, dir, idx)}
+			Waves: []string{"w"}, Skills: recs}
 		c.bad(&rec)
 		writeRawReceipt(t, dir, rec)
 		err = verifyGate(dir, idx, gate, needForGate(gate, idx))
@@ -98,7 +104,7 @@ func TestVerifyBadRecords(t *testing.T) {
 			record(r, "code-review").Wave = "all"
 		}, `skill "code-review" is in the wrong review wave`},
 		{"same session", "", func(r *Receipt) {
-			record(r, "tdd-review").Session =
+			record(r, "spec-compliance-review").Session =
 				record(r, "code-review").Session
 		}, "the review receipt is invalid"},
 		{"empty tree", "", func(r *Receipt) {
@@ -124,9 +130,9 @@ func TestVerifyBadRecords(t *testing.T) {
 		// Padding must not make one session look like two, and must
 		// not make a reviewer look different from the author.
 		{"padded duplicate session", "", func(r *Receipt) {
-			record(r, "tdd-review").Session =
+			record(r, "spec-compliance-review").Session =
 				" " + record(r, "code-review").Session
-		}, `skill "tdd-review" has a padded session`},
+		}, `skill "spec-compliance-review" has a padded session`},
 		{"padded adversarial session", "", func(r *Receipt) {
 			record(r, "adversarial-review").Session = " author"
 		}, `skill "adversarial-review" has a padded session`},
@@ -158,7 +164,7 @@ func TestVerifyGateRefusesExtraRecord(t *testing.T) {
 	writeRawReceipt(t, dir, rec)
 	err = verifyGate(dir, idx, gateVersion, requiredFor(idx))
 	if err == nil || !strings.Contains(err.Error(),
-		`"misra-safety-rules/review" was not needed by gate A1A5`) {
+		`"misra-safety-rules/review" was not needed by gate A1A6`) {
 		t.Fatalf("an unneeded record must be refused: %v", err)
 	}
 }
@@ -193,7 +199,7 @@ func TestVerifyBadRecordsOlder(t *testing.T) {
 	})
 }
 
-// reviewFixture is a real staged tree with its 43 PASS records.
+// reviewFixture is a real staged tree with its needed PASS records.
 func reviewFixture(t *testing.T) (string, *Index, []SkillRecord) {
 	t.Helper()
 	dir := buildFixture(t)
@@ -233,12 +239,32 @@ func findRecord(t *testing.T, base []SkillRecord,
 // pins and the tree are real, so only the fault under test is wrong.
 func TestValidateReviews(t *testing.T) {
 	dir, idx, base := reviewFixture(t)
+	last := base[len(base)-1].Name
+	for i, c := range validateReviewCases(t, base, last,
+		requiredFor(idx)[last]) {
+		rev := Reviews{Author: c.author, Waves: []string{"w"},
+			Skills: c.skills}
+		if c.noWave {
+			rev.Waves = nil
+		}
+		err := validateReviews(dir, idx, &rev)
+		if err == nil || err.Error() != c.want {
+			t.Errorf("case %d: got %v, want %q", i, err, c.want)
+		}
+	}
+}
+
+type badReviewCase struct {
+	author, want string
+	noWave       bool
+	skills       []SkillRecord
+}
+
+func validateReviewCases(t *testing.T, base []SkillRecord, last,
+	needReason string) []badReviewCase {
+	t.Helper()
 	noEnd := slices.Clone(base)[:len(base)-1]
-	cases := []struct {
-		author, want string
-		noWave       bool
-		skills       []SkillRecord
-	}{
+	return []badReviewCase{
 		{"", "the author session is required", false, base},
 		{"  ", "the author session is required", false, base},
 		{"a", "the review run IDs are required", true, base},
@@ -268,25 +294,15 @@ func TestValidateReviews(t *testing.T) {
 		{"a", `skill "code-review" is not owner-approved`, false,
 			setRecord(base, "code-review",
 				func(s *SkillRecord) { s.Hash = "x" })},
-		{"a", `skill "xenforo-connector-review" has no PASS record; ` +
-			`it is needed because ` + everyChange, false, noEnd},
+		{"a", "skill " + `"` + last + `"` +
+			" has no PASS record; it is needed because " +
+			needReason, false, noEnd},
 		{"a", "the adversarial session must differ from the author",
 			false, setRecord(base, "adversarial-review",
 				func(s *SkillRecord) { s.Session = "a" })},
 		{"a", "reviewer sessions must be distinct", false,
-			setRecord(base, "tdd-review",
+			setRecord(base, "spec-compliance-review",
 				func(s *SkillRecord) { s.Session = "s-code-review" })},
-	}
-	for i, c := range cases {
-		rev := Reviews{Author: c.author, Waves: []string{"w"},
-			Skills: c.skills}
-		if c.noWave {
-			rev.Waves = nil
-		}
-		err := validateReviews(dir, idx, &rev)
-		if err == nil || err.Error() != c.want {
-			t.Errorf("case %d: got %v, want %q", i, err, c.want)
-		}
 	}
 }
 
@@ -300,11 +316,12 @@ func TestValidateReviewsPadding(t *testing.T) {
 		waves        []string
 		skills       []SkillRecord
 	}{
-		{"a", `skill "tdd-review" has a padded session`, false, nil,
-			setRecord(base, "tdd-review", func(s *SkillRecord) {
-				s.Session = " " +
-					findRecord(t, base, "code-review").Session
-			})},
+		{"a", `skill "spec-compliance-review" has a padded session`,
+			false, nil, setRecord(base, "spec-compliance-review",
+				func(s *SkillRecord) {
+					s.Session = " " +
+						findRecord(t, base, "code-review").Session
+				})},
 		{"author", `skill "adversarial-review" has a padded session`,
 			false, nil, setRecord(base, "adversarial-review",
 				func(s *SkillRecord) { s.Session = " author" })},
@@ -346,7 +363,7 @@ func TestValidateReviewsRefusesExtra(t *testing.T) {
 			misraRecord(t, dir, idx))}
 	err := validateReviews(dir, idx, &rev)
 	if err == nil || !strings.Contains(err.Error(),
-		`"misra-safety-rules/review" was not needed by gate A1A5`) {
+		`"misra-safety-rules/review" was not needed by gate A1A6`) {
 		t.Fatalf("an unneeded record must be refused: %v", err)
 	}
 }

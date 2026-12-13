@@ -17,14 +17,15 @@ Purpose: no review or worker subagent hangs.
 - Record a stalled subagent as a GitHub issue labelled `stalled`, with
   the skill, session ID, start time, last output, and the action taken.
 - The parent records the final session ID and review run ID for
-  every skill the change needs in the receipt: all 43 skills, plus
+  every skill the change needs in the receipt: the path-scoped required
+  skills (up to all 44 skills on a release or fail-closed tree), plus
   `misra-safety-rules/review` when spec 00 §3.2 asks for it. Only
   Claude-check sessions and stalled or replacement sessions go in the
   review notes.
-- The 6 canary reviewers start first. After all six PASS, the other 31
-  start at once on the same tree. Reviewers only read: they run no
-  tests and no builds, so a quiet reviewer is reading, never waiting
-  for a test machine.
+- The 6 canary reviewers start first. After all six PASS, the needed
+  subset of the other 32 starts at once on the same tree. Reviewers only
+  read: they run no tests and no builds, so a quiet reviewer is reading,
+  never waiting for a test machine.
 
 ## Why 5 minutes
 

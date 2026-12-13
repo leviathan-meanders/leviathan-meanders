@@ -5,9 +5,11 @@ never-stops-work part of item 4 are replaced by ADR-0019 (2026-12-11),
 which runs the heavy tests on every push again and restores the
 red-`main` freeze; item 4's `Fixes #N` close, reopen on repeat, and
 the no-repository-cause re-run and owner close (E-97) stay, as does
-every other item; item 9 is amended (2026-12-11; 43 skills since
-2026-12-12, L-028): every commit, push, and release needs all 43
-skills (spec 00 §3.2, REQ-00-112); item 8 now names 37 reviewers;
+every other item; item 9 is amended (2026-12-13, L-039): commits and
+pushes use the Medium path-scoped profile across 44 skills (38 reviewers:
+6 canaries + needed subset of the other 32), while releases and
+fail-closed changes require all 44 skills (spec 00 §3.2, REQ-00-112);
+item 8 now names 38 reviewers;
 item 5 now needs a full nightly or hand-started
 run on the exact commit, and a push run does not count
 Date: 2026-12-10
@@ -102,7 +104,8 @@ health inspection. It does not deep-clean between every plate.
 7. **No second test machine.** No Dell, no rented VM, no self-hosted
    runner.
 8. **Reviewers only read.** They run no tests or builds. The 6
-   canaries start first; the other 31 start only after all six pass.
+   canaries start first; the needed subset of the other 32 starts only
+   after all six pass (`lm-gate needed`).
    The author gives them the fast-check
    results for the frozen tree; heavy evidence is checked at release.
    Untrusted code (a fork pull request, or a new or updated
@@ -112,9 +115,11 @@ health inspection. It does not deep-clean between every plate.
    Pinned tool binaries (spec 00 REQ-00-088) follow their own SHA-256
    pin rules.
 9. **Every skill hard-blocks,** including each domain skill whose area
-   a change touches. Amended 2026-12-11 by the owner: every one of the
-   43 skills (42 at the time) is mandatory on every commit, push, and
-   release, whatever the change touches (spec 00 §3.2, REQ-00-112).
+   a change touches. Amended 2026-12-13 by the owner (L-039): commits and
+   pushes use path-scoped Medium triggers across the 44 skills (6 fixed
+   canaries plus needed area reviewers, routing routine checks to fast
+   models); releases and fail-closed trees still require all 44 skills
+   (spec 00 §3.2, REQ-00-112).
 10. **Lean 4 joins the languages, for proofs only,** in `proofs/`.
     Lean proves an algorithm's math; Kani checks that the Rust code
     cannot panic, overflow, or read out of bounds, for the FFI entry

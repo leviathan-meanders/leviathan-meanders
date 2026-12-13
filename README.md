@@ -119,9 +119,10 @@ All build caches go to one folder, `./.cache/`, capped at
 Every commit runs the local gate: the raw Git index, UTF-8 and LF,
 file types, file and line sizes, paths, secrets, the private
 deny-list, spec headings, the red-`main` freeze check, and a signed
-review receipt with a PASS from all 43 skills, plus
-`misra-safety-rules/review` for CUDA code, a changed link or submodule,
-a doubtful path, or an unknown change
+review receipt with a PASS from every required skill (path-scoped on
+commits and pushes, and all 44 skills on releases or fail-closed paths),
+plus `misra-safety-rules/review` for CUDA code, a changed link or
+submodule, a doubtful path, or an unknown change
 ([spec 00 §3.2](specs/00-gates.md)). On GitHub:
 
 | Workflow | When | What |
@@ -159,8 +160,9 @@ claim text, or sentences from a paper, a patent, or another project.
 - Clean-room protects against copying, not against a patent. For an
   active patent, a written design-around names each claim step we do
   not do, and the owner decides before the method is built.
-- The `clean-room-ip-review` skill checks all of this on every
-  commit, as one of the 37 required reviewers.
+- The `clean-room-ip-review` skill checks all of this when engine,
+  proof, or dependency files change (and on every release), as one of
+  the 38 reviewer skills.
 
 Example: we may cook a dish we read about, using our own recipe. We
 may not photocopy the cookbook, and we may not use a patented oven

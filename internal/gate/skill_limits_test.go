@@ -15,16 +15,18 @@ func TestRequiredSkillsExactLimits(t *testing.T) {
 	for i := range many {
 		many[i] = "docs/a.md"
 	}
-	if got := requiredSkills(many); len(got) != 43 {
-		t.Fatalf("%d plain paths need only the 43 skills: %d",
+	if got := requiredSkills(many); len(got) != 13 {
+		t.Fatalf("%d plain docs paths need 13 skills: %d",
 			maxNeedPaths, len(got))
 	}
 	long := strings.Repeat("a", maxNeedPath)
 	if why := pathDoubt(long); why != "" {
 		t.Fatalf("a %d-byte path is trusted: %s", maxNeedPath, why)
 	}
-	if got := requiredSkills([]string{long}); len(got) != 43 {
-		t.Fatalf("a %d-byte path needs only the 43 skills", maxNeedPath)
+	if got := requiredSkills([]string{long}); len(got) != 21 ||
+		got[misraReview] != "" {
+		t.Fatalf("a %d-byte code path needs scoped 21 skills: %d",
+			maxNeedPath, len(got))
 	}
 }
 

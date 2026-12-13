@@ -17,19 +17,51 @@ const maxNeedPath = 1024
 // paths are not known, for example when a grafts file exists.
 const needAll = "the changed paths are not known"
 
-// everyChange is the reason every one of the 43 skills is needed.
-const everyChange = "every skill reviews every change (owner, 2026-12-11)"
+// failClosedEvery is the reason every skill is needed when path checks
+// cannot confirm a narrow scope.
+const failClosedEvery = "fail-closed full sweep"
 
-// requiredFor returns every skill the change in idx needs, each with
-// the reason it is needed: all 43 skills, always, plus the MISRA review
-// for CUDA code, a changed link, or a change that cannot be trusted.
-//
-// Example: ["docs/a.md"] needs the 43 skills. ["engine_cuda/k.cu"] and
-// ["ENGINE~1/k.cu"] need the 43 and misra-safety-rules/review.
+// coreCanaryReason is why every commit runs the 6 core canaries.
+const coreCanaryReason = "core canary (always required)"
+
+// pinBuilderReason is why hash-pinned builders stay attested.
+const pinBuilderReason = "pinned builder skill"
+
+// fullSweepReason is why release or --full checks require every skill.
+const fullSweepReason = "full sweep (all 44 skills)"
+
+// requiredFor returns the path-scoped skills needed by idx under A1A6:
+// always the 6 builders + 6 core canaries, plus Medium code/area triggers,
+// failing closed to all 44 skills + misraReview on CUDA code, unknown or
+// doubtful paths, links, or submodules.
 func requiredFor(idx *Index) map[string]string {
+	if why := misraWhy(idx); why != "" {
+		need := map[string]string{}
+		for _, s := range allSkills() {
+			need[s] = failClosedEvery + ": " + why
+		}
+		need[misraReview] = why
+		return need
+	}
+	need := map[string]string{}
+	for name := range builderNames {
+		need[name] = pinBuilderReason
+	}
+	for name := range canaryNames {
+		need[name] = coreCanaryReason
+	}
+	for _, p := range idx.Changed {
+		addPathSkills(need, p)
+	}
+	return need
+}
+
+// requiredAll returns all 44 skills plus MISRA when triggered, used for
+// releases and `lm-gate needed --full`.
+func requiredAll(idx *Index) map[string]string {
 	need := map[string]string{}
 	for _, s := range allSkills() {
-		need[s] = everyChange
+		need[s] = fullSweepReason
 	}
 	if why := misraWhy(idx); why != "" {
 		need[misraReview] = why
@@ -42,10 +74,8 @@ func requiredSkills(changed []string) map[string]string {
 	return requiredFor(&Index{Changed: changed})
 }
 
-// misraWhy returns why the change needs the MISRA review, or "". Every
-// changed path is checked, so no path can hide another. A changed link,
-// or a path that was a link before, needs it too: a link can point at
-// CUDA code.
+// misraWhy returns why an index needs the MISRA review, or "". Kept for
+// legacy A1A4/A1A5 receipt verification and requiredAll.
 func misraWhy(idx *Index) string {
 	if idx == nil || idx.Changed == nil {
 		return needAll

@@ -244,7 +244,8 @@ func TestValidateReviewsErrors(t *testing.T) {
 		{"author", "adversarial session must differ", set(
 			"adversarial-review",
 			func(s *SkillRecord) { s.Session = "author" })},
-		{"author", "reviewer sessions must be distinct", set("tdd-review",
+		{"author", "reviewer sessions must be distinct", set(
+			"spec-compliance-review",
 			func(s *SkillRecord) { s.Session = "s-code-review" })},
 	}
 	for i, c := range cases {

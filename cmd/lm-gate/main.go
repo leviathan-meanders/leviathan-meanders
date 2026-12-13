@@ -55,13 +55,16 @@ func run(args []string) int {
 		return heavyScope(root, args)
 	case "tree":
 		return treeHash(root)
+	case "needed":
+		return needed(root, args)
 	case "freeze":
 		return freeze(root, args)
 	default:
 		fmt.Fprintln(os.Stderr,
 			"usage: lm-gate [--root DIR] "+
 				"check|sign|verify-head|verify-push|"+
-				"verify-commit SHA|scan|tree|freeze|"+
+				"verify-commit SHA|scan|tree|"+
+				"needed [--full]|freeze|"+
 				"gotest [--tags a,b] [--only DIRS] FILE|"+
 				"heavy-scope EVENT BASE HEAD")
 		return 64
@@ -378,20 +381,4 @@ func parseFreezeArgs(args []string) (bool, string, string, bool) {
 		return false, "", "", false
 	}
 	return push, message, pushURL, true
-}
-
-// heavyScope prints what one heavy run tests, as GitHub step output
-// lines (spec 00 §3.9.3).
-func heavyScope(root string, args []string) int {
-	if len(args) != 3 {
-		fmt.Fprintln(os.Stderr,
-			"usage: lm-gate heavy-scope EVENT BASE HEAD")
-		return 64
-	}
-	s, err := gate.ScopeHeavy(root, args[0], args[1], args[2])
-	if err != nil {
-		return fail(err)
-	}
-	fmt.Print(s.Output())
-	return 0
 }

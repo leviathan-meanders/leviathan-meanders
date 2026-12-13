@@ -21,8 +21,8 @@ It is the plain-English audit trail for Baby Step 2.
 | Rewritten or replaced for our stack | 16 |
 | Skills from the merge | 40 |
 | Process skills added later (`documentation`, `separation-of-concerns`) | 2 |
-| Owner-added after the merge (`scalability-review`) | 1 |
-| Final skills in `.opencode/skills/` | 43 |
+| Owner-added after the merge (`scalability-review`, `wordpress-connector-review`) | 2 |
+| Final skills in `.opencode/skills/` | 44 |
 
 ## Leviathan skills
 

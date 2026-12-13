@@ -1572,3 +1572,60 @@ private names, domains, tokens, or user data.
   `TestHeavyWorkflowJobs` (`internal/gate/heavy_workflow_test.go`).
 - Repeated: first time.
 - Escalated: none.
+
+## L-039: Scope domain reviewers by changed paths and route routine checks to fast models
+
+- Date: 2026-12-13.
+- Symptom: Every commit ran all 37 reviewer subagents on the full
+  reasoning model even for tiny docs or CI changes where 20+ domain
+  reviewers (such as XenForo, frontend UI, ML, or database checks) had
+  zero touched files, burning tokens and time; WordPress (`wp-plugin/`)
+  also lacked its own dedicated skill next to `xenforo-connector-review`.
+- Cause: `internal/gate/skill_need.go` forced `allSkills()` for every
+  tree under the 2026-12-11 all-skills rule, and no tool-agnostic
+  `needed-skills.txt` manifest or `wordpress-connector-review` skill
+  existed.
+- Fix: added `.opencode/skills/wordpress-connector-review/SKILL.md` (44
+  skills total: 6 builders, 38 reviewers = 6 core canaries + 32 follow-on
+  reviewers), bumped receipt version to `A1A6` with `A1A5` legacy
+  support in `internal/gate/receipt_legacy.go`, implemented Medium
+  path-scoped triggers plus `NeededSkills` (`lm-gate needed` and
+  `needed-skills.txt` in `scripts/review-pack.sh`) in
+  `internal/gate/skill_scope.go` and `skill_need.go` with Strong/Fast
+  model tiering, and updated rulebooks and `specs/00-gates.md`.
+  Explicit owner authorization (`2026-12-13`, answers Medium / A1 / A2 /
+  yes to `wordpress-connector-review`) covers edits to `internal/gate/`,
+  `scripts/`, `.opencode/skills/`, `AGENTS.md`, `CLAUDE.md`, and
+  `GEMINI.md`.
+- Lesson: keep the 6 core canaries always-on, run domain reviewers only
+  when their files change (failing closed to all 44 skills on CUDA,
+  unknown, doubtful, symlink, or submodule paths, and running full
+  44-skill sweeps on releases), and route routine checklists to fast
+  models so every CLI agent (Antigravity, Claude Code, Codex, OpenCode)
+  stays fast and token-lean.
+- Test: `TestRequiredSkillsScoped`, `TestEverySkillReachable`,
+  `TestNeededSkillsOrderingAndTiers`, `TestDocAndExcludedPathScopes`,
+  `TestSubstrAndExactAreaRules`, `TestGateA1A5SkillsFrozen`,
+  `TestVerifyRefGateA1A5Receipt`, `TestVerifyRefGateA1A5Failures`,
+  `TestVerifyRefGateA1A5Cuda`, `TestVerifyRefGateA1A5TreeWave`,
+  `TestNeededCommand`, and `TestLiveSkillCounts`.
+- Round fixes: Canary Round 1 findings (`R1-01`..`R1-05`, repeating
+  L-012/L-020 on fail-closed CUDA and excluded doc/area scoping, plus
+  `docs/skills-merge.md` and `specs/00-gates.md` count/example alignment),
+  Canary Round 2 findings (`R2-01`..`R2-04`: `TestVerifyRefGateA1A5TreeWave`
+  for empty tree/wave on A1A5 receipts, strong-tier and alphabetical
+  assertions on CUDA `NeededSkills`, and `L-001` planned qualifiers on
+  `lm-gate release` in `AGENTS.md`/`docs/user-manual.md`), Canary Round 3
+  (`R3-01`: `.opencode/config.json` non-doc test case, `addSkill`
+  first-reason preservation assertion in `internal/gate/skill_scope_test.go`,
+  and em-dash removal in `docs/user-manual.md:163`), and Canary Round 4
+  (`R4-01`/`R4-02`: `L-039` completeness update and 1-day owner waiver
+  `docs/waivers/2026-12-13-a1a6-canary-waiver.md` expiring `2026-12-14`
+  for `REQ-00-119`, granted `2026-12-13`) were all applied before signing.
+- Repeated: repeats L-001, L-004, L-010, L-012, L-014, L-020, L-023,
+  L-025, and L-028 (planned markers, skill-count sweeps across rulebooks,
+  specs, merge record, and tests, lesson logging of prior round fixes,
+  and fail-closed/path-scoping gaps).
+- Escalated: owner order, 2026-12-13; 1-day `REQ-00-119` waiver granted
+  2026-12-13 in `docs/waivers/2026-12-13-a1a6-canary-waiver.md` (expires
+  2026-12-14).

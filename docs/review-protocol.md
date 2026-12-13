@@ -16,15 +16,20 @@ session, on one frozen tree:
 6. `adversarial-review`
 
 If any canary fails: fix every blocking finding in one batch, re-stage,
-re-pin, rerun Tier 1 and Tier 2, and restart the canary. The other 31
-reviewers do not run.
+re-pin, rerun Tier 1 and Tier 2, and restart the canary wave; the other
+32 reviewers do not run.
 
-If all six pass: start the other 31 reviewers at once on the same tree.
-No edit between the canary and the 31. Reuse the six PASS records in the
-receipt.
+If all six pass: check `needed-skills.txt` in the review pack (`lm-gate
+needed`) and start only the needed subset of the other 32 reviewers at
+once on the same tree (or all 32 for releases and fail-closed trees).
+Use the strong model for `spec-compliance-review`, `code-review`,
+`adversarial-review`, `security-review`, and `misra-safety-rules/review`;
+use the fast model (`flash` / Haiku / `deepseek-chat`) for routine
+checklist reviewers. No edit between the canary and the follow-on wave.
+Reuse the six PASS records in the receipt.
 
-Any edit after the canary or the 31 invalidates every PASS. Restart at
-the canary.
+Any edit after the canary or the follow-on wave invalidates every PASS.
+Restart at the canary.
 
 The canary list is fixed. Changing it needs an owner decision and a spec
 change.
@@ -101,6 +106,9 @@ of the Git tree hash, with:
   tree the receipt signs, written when `cmd/lm-gate` exists; it
   normally differs from `tree.txt`, because `lm-gate tree` hashes
   every mode, path, and blob itself (spec 00 3.3);
+- `needed-skills.txt`: the ordered list of skills required for this
+  staged tree (`skill | wave | tier | reason`), written by
+  `lm-gate needed` when `cmd/lm-gate` exists;
 - `files/`: a read-only export of the staged tree;
 - `diff.patch`: the staged diff;
 - `index.txt`: the staged paths, modes, and blob hashes that bind
@@ -132,9 +140,9 @@ staged tree, so an edit after the build cannot change what they see.
 4. Start the 6 canary reviewers.
 5. If any fails: fix in one batch, re-stage, re-pin, rerun Tier 1 and
    Tier 2, rebuild the pack, restart at step 4.
-6. If all pass: start the other 31 on the same tree.
-7. Sign the receipt with all 43 skill records: the 37 reviewer PASS
-   records and the 6 pin-attested builder records. With the MISRA
-   review it is 44 records and 38 distinct reviewer sessions. Stop on
-   any FAIL.
+6. If all pass: start the needed subset of the other 32 listed in
+   `needed-skills.txt` on the same tree (or all 32 on a release).
+7. Sign the receipt with every needed skill record (up to all 44 skills:
+   38 reviewer PASS records and 6 pin-attested builder records; 45 and 39
+   with `misra-safety-rules/review`). Stop on any FAIL.
 8. Any edit after step 6 invalidates every PASS. Start again at step 1.

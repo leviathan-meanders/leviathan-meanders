@@ -7,20 +7,20 @@ import (
 )
 
 // This file is the one skill list (spec 00 §3.2, REQ-00-112). Every
-// commit, every push, and every release needs a PASS from all 43
-// skills, whatever the change touches (owner decision, 2026-12-11;
-// scalability-review added by owner order, 2026-12-12).
+// commit runs the 6 pin builders, the 6 core canaries, and path-scoped
+// follow-on reviewers (Medium profile; owner decision, 2026-12-13),
+// keeping all 44 skills required for releases or fail-closed paths.
 // A change to CUDA code, a changed link, or a change whose paths cannot
 // be trusted or read also needs the misra-safety-rules/review record.
 //
-// Example: a typo fix in docs/user-manual.md needs all 43 skills, the
-// same as a change to internal/gate/text.go.
+// Example: a typo fix in docs/user-manual.md needs 14 skills (6
+// builders, 6 canaries, documentation, operator-ux-review).
 
-// processSkills run on every change, next to the 18 (spec 00 §3.2).
+// processSkills run alongside domain skills (spec 00 §3.2).
 var processSkills = []string{"separation-of-concerns", "documentation"}
 
-// domainSkills are the other 23 skill folders in .opencode/skills/.
-// TestSkillMapCoversEverySkill keeps the 43 equal to the folders.
+// domainSkills are the other 24 skill folders in .opencode/skills/.
+// TestSkillMapCoversEverySkill keeps the 44 equal to the folders.
 var domainSkills = []string{
 	"accessibility-i18n-review", "api-contract-review",
 	"caching-consistency-review", "candidate-evolution",
@@ -32,14 +32,15 @@ var domainSkills = []string{
 	"privacy-redaction-review", "qa-review", "scalability-review",
 	"storage-backup-review",
 	"supply-chain-license-review", "tdd-review",
-	"web-app-runtime-review", "xenforo-connector-review",
+	"web-app-runtime-review", "wordpress-connector-review",
+	"xenforo-connector-review",
 }
 
 // misraReview is the one allowed second record for a skill (§3.3).
 const misraReview = "misra-safety-rules/review"
 
 // allSkills lists every skill the gate knows: the 18, the 2 process
-// skills, and the 23 domain skills, 43 in all.
+// skills, and the 24 domain skills, 44 in all.
 func allSkills() []string {
 	out := append([]string{}, skillNames...)
 	return append(append(out, processSkills...), domainSkills...)

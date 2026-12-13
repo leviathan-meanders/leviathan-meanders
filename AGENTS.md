@@ -595,10 +595,10 @@ from the old repos.
 
 ## 11. Quality gates
 
-### 11.1 The 43-skill gate
+### 11.1 The 44-skill gate
 
-Every commit, push, and release runs the 43-skill gate: 6 builder
-skills and 37 reviewer skills.
+Every commit, push, and release runs the 44-skill gate: 6 builder
+skills and 38 reviewer skills.
 
 Builder skills:
 
@@ -624,25 +624,28 @@ Reviewer skills:
 11. `race-conditions-review`
 12. `regression-review`
 
-The other 23 skills in `.opencode/skills/` are domain reviews. They
-all run on every change (owner, 2026-12-11). No skill is skipped when
-its area changes. **Every skill hard-blocks**: the gate refuses a
-receipt that lacks a PASS from any of the 43, and names the missing
-skill (spec 00 §3.2, REQ-00-112).
-
-Two process skills are part of the 37 reviewers:
-
-- `separation-of-concerns` on every change.
-- `documentation` on every change.
+Two process skills are part of the 38 reviewers (`separation-of-concerns`
+and `documentation`), plus 24 domain reviews in `.opencode/skills/`.
+Since 2026-12-13 (owner decision, Medium profile; `wordpress-connector-review`
+added), commits and pushes use path-scoped domain triggers (`lm-gate needed`
+and `needed-skills.txt` in the review pack), while releases (`lm-gate
+release`, planned, Baby Step 4b; full sweep via `lm-gate needed --full`)
+and fail-closed changes (CUDA code, unknown/doubtful paths,
+links, submodules, or `> 20,000` paths) require **all 44 skills**. Routine
+checklist reviewers run on a fast model; `spec-compliance-review`,
+`code-review`, `adversarial-review`, `security-review`, and
+`misra-safety-rules/review` use the strong model. **Every required skill
+hard-blocks**: the gate refuses a receipt that lacks a PASS from any
+needed skill, and names the missing skill (spec 00 §3.2, REQ-00-112).
 
 The 6 canary reviewers start first, all at once, each in its own
 read-only subagent: `spec-compliance-review`, `code-review`,
 `jit-tests-review`, `lessons-review`, `documentation-review`, and
 `adversarial-review`. If any canary fails, fix every blocking finding
-in one batch and restart the canary; the other 31 do not run. If all
-six pass, the other 31 start at once on the same tree, and the six
-PASS records are reused. Any edit restarts the canary. Reviewers only
-read: they run no tests and no builds. Before they start, the author
+in one batch and restart the canary; the needed subset of the other 32
+does not run. If all six pass, the needed subset of the other 32 starts
+at once on the same tree, and the six PASS records are reused. Any edit
+restarts the canary. Reviewers only read: they run no tests and no builds. Before they start, the author
 runs the commit checks and `scripts/tier2.sh` on the frozen staged tree
 and gives every reviewer the results and the tree hash; a reviewer
 without them reports FAIL.
@@ -677,14 +680,14 @@ the receipt.
 
 The gate writes a receipt signed with the local vault key: HMAC-SHA256
 over the tree, verdict, author, gate version, platform, review run IDs,
-43 skill records, and GitHub issue numbers. The key lives in the vault,
-never in Git. The receipt is checked before commit and before push. It
-carries a record for each of the 43 skills, plus
+required skill records, and GitHub issue numbers. The key lives in the
+vault, never in Git. The receipt is checked before commit and before push.
+It carries a record for each required skill (up to all 44 skills), plus
 `misra-safety-rules/review` when CUDA code, a changed link or submodule,
-a doubtful path, or an unknown change needs it. A full review needs 37
-distinct reviewer sessions, or 38 with the MISRA review; the 6 builder
-records are pin-attested. The release gate reads every verdict from this
-one signed place.
+a doubtful path, or an unknown change needs it. A full release sweep needs
+38 distinct reviewer sessions, or 39 with the MISRA review; the 6
+builder records are pin-attested. The release gate reads every verdict
+from this one signed place.
 
 ### 11.3 The mechanical gate
 
@@ -706,8 +709,10 @@ At commit, the gate passes:
 - Apache-2.0 headers where required.
 - No suppressions, skipped tests, or `--no-verify` tokens.
 - The red-`main` freeze check (spec 00 §3.9.1).
-- The 43 required skills at PASS, with 37 distinct reviewer sessions,
-  or 38 with the MISRA review (section 11.1).
+- The required skills at PASS (6 builders, 6 canaries, path-scoped
+  follow-on reviewers, and all 44 skills for releases or fail-closed
+  changes), with distinct reviewer sessions, plus MISRA when required
+  (section 11.1).
 - When their folders exist (planned): Rust fmt, clippy, deny, and
   audit, reading a local advisory database that the check itself
   refreshes daily when online; the MISRA-mapped `clang-tidy` profile
@@ -824,8 +829,8 @@ a written, time-limited waiver, and it must live in `docs/waivers/`.
 - Until Baby Step 4b builds the untrusted-input procedure (spec 00
   §3.2), a fork pull request is closed with a note and not taken.
 - Once that procedure exists, a maintainer fetches the PR head,
-  reviews it as untrusted data, re-runs the 43-skill gate locally with
-  the vault key, and commits the gated content to `main`; the PR is
+  reviews it as untrusted data, re-runs the full 44-skill gate locally
+  with the vault key, and commits the gated content to `main`; the PR is
   then closed with a note recording the resulting `main` commit.
 - Upstream stays at one branch, and every commit on `main` is
   maintainer-attested.
@@ -886,9 +891,9 @@ a written, time-limited waiver, and it must live in `docs/waivers/`.
 - If an issue needs an owner decision, stop and ask in plain English.
 - Split work into small vertical slices.
 - One writer per file at a time.
-- The 6 canary reviewers start first; if all pass, the other 31 start
-  at once on the same tree. Any edit restarts the canary (spec 00
-  §3.2).
+- The 6 canary reviewers start first; if all pass, the needed subset of
+  the other 32 starts at once on the same tree. Any edit restarts the
+  canary (spec 00 §3.2).
 - Reviewers only read. They run no tests and no builds.
 - Before and after any CUDA run, alert the owner (hard law 11).
 - The 6 builder skills are attested from the locked skill hashes, not
@@ -911,7 +916,8 @@ a written, time-limited waiver, and it must live in `docs/waivers/`.
 - Reviewers are read-only. A subagent must never run `git commit`,
   `git push`, or any remote write.
 - Run `separation-of-concerns` on every code change.
-- Run `documentation` on every change, and update the user manual.
+- Run `documentation` when docs, specs, skills, or repo docs change,
+  and keep the user manual current.
 
 ### 14.1 Subagent watchdog
 
@@ -932,7 +938,7 @@ A task is done only when all of these are true:
 
 1. The owning spec is updated and approved.
 2. The code respects every size, license, and privacy law.
-3. The 43-skill gate and the mechanical gate pass.
+3. The 44-skill gate and the mechanical gate pass.
 4. The docs and the user manual are updated.
 5. The change is committed on `main` and pushed to GitHub.
 6. The owner gets a short plain-English receipt with what was done, the

@@ -97,9 +97,9 @@ Goal: a working gate that can check every later step.
 ### [ ] Baby Step 4b - Finish the gate under the new rules
 
 - [x] Fix the nightly mutation run that hung (issue #16).
-- [x] Reviewers start in two waves (6 canaries, then the other 31;
-      37 reviewers in all, and all 43 skills); reviewers only read
-      and run no tests.
+- [x] Reviewers start in two waves (6 canaries, then the needed subset of
+      the other 32; 38 reviewers in all across 44 skills, with strong
+      vs fast model routing); reviewers only read and run no tests.
 - [x] Record ADR-0018 (move fast, release hard) in the rulebooks,
       spec 00, and the docs; the checks it adds are the open items
       below.
@@ -135,13 +135,16 @@ Goal: a working gate that can check every later step.
       check green on the exact commit, no open `ci-failure` issue,
             a passing heavy run on the newest commit of `main`
       (spec 00 §3.9.2).
-- [x] Every commit, push, and release needs a PASS from all 43
-      skills, plus `misra-safety-rules/review` for CUDA code, a
-      changed link or submodule, a doubtful path, or an unknown change
-      (owner, 2026-12-11; spec 00 §3.2). The receipt carries a signed
-      record for each, and a receipt-format baseline keeps older
-      receipts valid (§3.3). The release check itself is still planned
-      with `lm-gate release`.
+- [x] Commits and pushes use the Medium path-scoped profile across 44
+      skills (`6` builders, `6` core canaries, plus area reviewers whose
+      files changed, and `wordpress-connector-review` added); releases
+      and fail-closed paths require a PASS from all 44 skills, plus
+      `misra-safety-rules/review` for CUDA code, a changed link or
+      submodule, a doubtful path, or an unknown change (owner,
+      2026-12-13; spec 00 §3.2). The receipt carries a signed record for
+      each, and a receipt-format baseline keeps older receipts valid
+      (§3.3). The release check itself is still planned with `lm-gate
+      release`.
 - [ ] The Tier 2 script prints the `git write-tree` hash, refuses a
       dirty working tree, and labels its results with the tree hash it
       tested (spec 00 §3.2, TC-140).
@@ -325,7 +328,7 @@ Goal: prove a fresh install works before deleting anything.
 
 - [ ] Fresh install on Windows and Linux.
 - [ ] Start, stop, update, and uninstall preserve the vault.
-- [ ] Full test suite and the skill gate (all 43 skills) pass.
+- [ ] Full test suite and the skill gate (all 44 skills) pass.
 - [ ] Cache audit proves one root under 4,000,000,000 bytes and the
       7-day prune works.
 - [ ] Memory and VRAM stay inside the 8 GB and 3.8 GB caps.

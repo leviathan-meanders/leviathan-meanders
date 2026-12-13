@@ -147,29 +147,30 @@ An update keeps the vault and cache and rolls back on failure.
 
 ## How changes are checked
 
-Every change to the project is checked by 37 independent AI reviewers
-before it is saved. Six canary reviewers start first: spec compliance,
-code quality, tests, lessons, documentation, and one that tries to
-break the change. If any canary fails, the change is fixed and the
-canary restarts; the other 31 wait. If all six pass, the other 31 start
-at once on the same frozen tree. Each one looks at one thing: for
-example code quality, security, speed, scaling, or whether the change matches
-its spec. Reviewers only read; they never run tests. A change is saved
-only when all 43 skills say PASS: the 37 reviewers (the 12 baseline
-reviewers, 2 process skills, and 23 skills for special areas such as
-the database, privacy, tests, scaling, and the user screens) and 6 builder
-skills for style and safety. Every save, every upload, and every
-release needs all 43, whatever the change touches. The save and the
-upload are each refused until every one says PASS, and the refusal
-names the missing skill. The release check will refuse in the same way
-(it is planned; until it exists, no release can be made).
+Every change to the project is checked by independent AI reviewers from
+a pool of 38 reviewer skills (44 skills in all, with 6 builder skills)
+before it is saved. Six core canary reviewers start first: spec
+compliance, code quality, tests, lessons, documentation, and one that
+tries to break the change. If any canary fails, the change is fixed and
+the canary restarts; the other 32 wait. If all six pass, only the domain
+reviewers for the files that changed start on the same frozen tree (for
+example WordPress, XenForo, database, or screen checks; routine
+checklists use a fast model, while code, adversarial, security, and spec
+checks use the strong model). Each one looks at one thing. Reviewers only
+read; they never run tests. Saves and uploads refuse until every needed
+skill says PASS, naming the missing skill; the release check
+(`lm-gate release`, planned, Baby Step 4b; until it exists, no release
+can be made) will enforce all 44 skills: all 38 reviewers (the 12 core
+reviewers, 2 process skills, and 24 skills for special areas) plus 6
+builder skills (`lm-gate needed --full` prints that full list now).
 
-- Example: a one-word typo fix in this manual needs all 43, the same
-  as a change to the checking machinery.
-- A change to the graphics-card (CUDA) code also needs the MISRA
-  safety reviewer, in its own session. So does a changed shortcut
-  link or submodule, which may point at that code, and a file name the
-  gate cannot trust, for example a Windows short name like `ENGINE~1`.
+- Example: a one-word typo fix in this manual checks 14 skills (6 builder
+  skills, 6 core reviewers, documentation, and user-screen clarity), while
+  a full release checks all 44 skills.
+- A change to graphics-card (CUDA) code, a changed shortcut link or
+  submodule, or a file name the gate cannot trust (for example a Windows
+  short name like `ENGINE~1`) fails closed and checks all 44 skills plus
+  the MISRA safety reviewer, in its own session.
 - When the owner approves a new version of a skill, the old version
   is kept in a history list, with the newest commit at that moment.
   That commit and older ones still pass with the version they were

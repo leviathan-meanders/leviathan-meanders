@@ -13,14 +13,21 @@ import (
 // needed skill. Its receipts hold the 18 skills only.
 const legacyGate = "A1A2"
 
-// previousGate is the gate version before the receipt carried all 43
-// skills. Its receipts hold all 42 skills with tree and wave fields.
+// gateA1A5 is the gate version before path-scoped A1A6 receipts and
+// before wordpress-connector-review. Its receipts hold all 43 skills.
+const gateA1A5 = "A1A5"
+
+// previousGate is the gate version before A1A5. Its receipts hold all
+// 42 skills with tree and wave fields.
 const previousGate = "A1A4"
 
 // prevPrevGate is the gate version before the receipt carried the
 // reviewed tree and wave on every record. Its receipts hold all 42
 // skills and no tree/wave fields.
 const prevPrevGate = "A1A3"
+
+// gateA1A5Change is the reason gate A1A5 needed a skill.
+const gateA1A5Change = "gate A1A5 needed all 43 skills"
 
 // previousChange is the reason the previous gate needed a skill.
 const previousChange = "the previous gate needed all 42 skills"
@@ -29,16 +36,15 @@ const previousChange = "the previous gate needed all 42 skills"
 const prevPrevChange = "the older gate needed all 42 skills " +
 	"without tree or wave"
 
-// VerifyRef checks the receipt for a Git commit. Every commit needs
-// all 43 skills; the paths it changed against its first parent decide
-// only whether the MISRA review is needed too.
+// VerifyRef checks the receipt for a Git commit. Current commits use
+// A1A6 path-scoped skills against its first parent.
 //
 // A commit at or before the receipt-format baseline was signed by an
 // older gate, so its receipt is checked by that gate's own rule (spec
-// 00 E-102): A1A4 needed all 42 skills and carried tree and wave,
-// A1A3 needed all 42 skills and carried both or neither, never only
-// one, and A1A2 needed the 18. Example: a tag push re-checks every commit
-// since the receipt baseline, and the older ones still pass.
+// 00 E-102): A1A5 needed all 43 skills, A1A4 needed all 42 skills and
+// carried tree and wave, A1A3 needed all 42 skills and carried both or
+// neither, and A1A2 needed the 18. Example: a tag push re-checks every
+// commit since the receipt baseline, and the older ones still pass.
 func VerifyRef(root, ref string) error {
 	sha, err := commitID(root, ref)
 	if err != nil {
@@ -53,6 +59,12 @@ func VerifyRef(root, ref string) error {
 	}
 	err = Verify(root, idx)
 	if !errors.Is(err, errStale) || !legacyCommit(root, sha) {
+		return err
+	}
+	if err := verifyGate(root, idx, gateA1A5,
+		gateA1A5Need(idx)); err == nil {
+		return nil
+	} else if !errors.Is(err, errStale) {
 		return err
 	}
 	if err := verifyGate(root, idx, previousGate,
@@ -70,12 +82,39 @@ func VerifyRef(root, ref string) error {
 	return verifyGate(root, idx, legacyGate, legacyNeed())
 }
 
+// gateA1A5Skills is the 43 skills gate A1A5 needed: every current skill
+// except wordpress-connector-review. A test keeps it frozen at 43.
+func gateA1A5Skills() []string {
+	var out []string
+	for _, s := range allSkills() {
+		if s != "wordpress-connector-review" {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+// gateA1A5Need is what gate A1A5 needed: all 43 skills plus MISRA when
+// its trigger fired.
+func gateA1A5Need(idx *Index) map[string]string {
+	need := map[string]string{}
+	for _, s := range gateA1A5Skills() {
+		need[s] = gateA1A5Change
+	}
+	if why := misraWhy(idx); why != "" {
+		need[misraReview] = why
+	}
+	return need
+}
+
 // prevSkills is the 42 skills the A1A4 gate needed: every current
-// skill but scalability-review. A test keeps it frozen at 42.
+// skill but scalability-review and wordpress-connector-review. A test
+// keeps it frozen at 42.
 func prevSkills() []string {
 	var out []string
 	for _, s := range allSkills() {
-		if s != "scalability-review" {
+		if s != "scalability-review" &&
+			s != "wordpress-connector-review" {
 			out = append(out, s)
 		}
 	}

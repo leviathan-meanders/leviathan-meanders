@@ -67,13 +67,13 @@ func TestReceiptNeedsEverySkill(t *testing.T) {
 	}
 	var less []SkillRecord
 	for _, s := range all {
-		if s.Name != "tdd-review" {
+		if s.Name != "security-review" {
 			less = append(less, s)
 		}
 	}
 	rev.Skills = less
 	err = validateReviews(dir, idx, &rev)
-	if err == nil || !strings.Contains(err.Error(), "tdd-review") {
+	if err == nil || !strings.Contains(err.Error(), "security-review") {
 		t.Fatalf("signing must name the missing skill: %v", err)
 	}
 	key := []byte(strings.Repeat("k", 32))
@@ -81,7 +81,7 @@ func TestReceiptNeedsEverySkill(t *testing.T) {
 		t.Fatal(err)
 	}
 	err = Verify(dir, idx)
-	if err == nil || !strings.Contains(err.Error(), "tdd-review") {
+	if err == nil || !strings.Contains(err.Error(), "security-review") {
 		t.Fatalf("the commit check must name the missing skill: %v",
 			err)
 	}
@@ -163,8 +163,9 @@ func drop(all []SkillRecord, name string) []SkillRecord {
 }
 
 // TC-133, TC-165: a docs change on top of a commit is signed and
-// verified with all 43 skills; without one domain skill, such as
-// documentation-review or database-review, it is refused by name.
+// verified with its scoped skills (13: 6 builders, 6 canaries,
+// documentation); missing a needed skill or adding an unneeded domain
+// skill is refused by name.
 func TestReceiptDocsOnlyChange(t *testing.T) {
 	dir := buildFixture(t)
 	commitAll(t, dir, "root")
@@ -175,8 +176,8 @@ func TestReceiptDocsOnlyChange(t *testing.T) {
 		t.Fatal(err)
 	}
 	need := requiredFor(idx)
-	if len(need) != 43 {
-		t.Fatalf("a docs change needs 43 skills, got %d", len(need))
+	if len(need) != 13 {
+		t.Fatalf("a docs change needs 13 skills, got %d", len(need))
 	}
 	recs := skillRecords(t, dir, idx)
 	rev := Reviews{Author: "author", Waves: []string{"r"}, Skills: recs}
@@ -192,15 +193,26 @@ func TestReceiptDocsOnlyChange(t *testing.T) {
 	}
 	commitAll(t, dir, "docs")
 	if err := VerifyRef(dir, "HEAD"); err != nil {
-		t.Fatalf("the push check must accept the 43: %v", err)
+		t.Fatalf("the push check must accept the scoped 13: %v", err)
 	}
 	for _, name := range []string{"documentation-review",
-		"database-review"} {
+		"documentation"} {
 		rev.Skills = drop(recs, name)
 		err = validateReviews(dir, idx, &rev)
 		if err == nil || !strings.Contains(err.Error(), name) {
 			t.Fatalf("signing must name %s: %v", name, err)
 		}
+	}
+	for _, s := range allSkillRecords(t, dir, idx) {
+		if s.Name == "database-review" {
+			rev.Skills = append(slices.Clone(recs), s)
+			break
+		}
+	}
+	err = validateReviews(dir, idx, &rev)
+	if err == nil || !strings.Contains(err.Error(),
+		`"database-review" was not needed by gate A1A6`) {
+		t.Fatalf("unneeded domain skill must be refused: %v", err)
 	}
 }
 
@@ -237,7 +249,7 @@ func TestVerifyRefOldReceipt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	writeOldReceipt(t, dir, idx, skillRecords(t, dir, idx))
+	writeOldReceipt(t, dir, idx, allSkillRecords(t, dir, idx))
 	if err := VerifyRef(dir, "HEAD"); !errors.Is(err, errStale) {
 		t.Fatalf("no baseline: want stale, got %v", err)
 	}
@@ -253,7 +265,7 @@ func TestVerifyRefOldReceipt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	writeOldReceipt(t, dir, next, skillRecords(t, dir, next))
+	writeOldReceipt(t, dir, next, allSkillRecords(t, dir, next))
 	if err := VerifyRef(dir, "HEAD"); !errors.Is(err, errStale) {
 		t.Fatalf("a commit after the baseline must be stale: %v", err)
 	}
@@ -283,7 +295,7 @@ func TestVerifyRefOldReceiptIncomplete(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	writeOldReceipt(t, dir, idx, drop(skillRecords(t, dir, idx),
+	writeOldReceipt(t, dir, idx, drop(allSkillRecords(t, dir, idx),
 		skillNames[0]))
 	head := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD"))
 	writeAt(t, vaultOverride, "policy/receipt-format-baseline.txt",
@@ -361,7 +373,7 @@ func TestLoadCommitGrafts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if idx.Changed != nil || len(requiredFor(idx)) != 44 {
+	if idx.Changed != nil || len(requiredFor(idx)) != 45 {
 		t.Fatalf("grafts must make the change unknown: %v", idx.Changed)
 	}
 }
@@ -374,23 +386,4 @@ func gitOut(t *testing.T, dir string, args ...string) string {
 		t.Fatalf("git %v: %v", args, err)
 	}
 	return string(out)
-}
-
-// TC-167: a staged engine_cuda/ path with no MISRA review record is
-// refused at signing, and the refusal names the record.
-func TestReceiptNeedsMisraForCuda(t *testing.T) {
-	dir := buildFixture(t)
-	commitAll(t, dir, "root")
-	writeAt(t, dir, "engine_cuda/k.cu", "int x;\n")
-	runGit(t, dir, "add", "engine_cuda/k.cu")
-	idx, err := LoadIndex(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	rev := Reviews{Author: "author", Waves: []string{"r"},
-		Skills: skillRecords(t, dir, idx)}
-	err = validateReviews(dir, idx, &rev)
-	if err == nil || !strings.Contains(err.Error(), misraReview) {
-		t.Fatalf("signing must name %s: %v", misraReview, err)
-	}
 }

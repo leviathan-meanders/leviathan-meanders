@@ -17,7 +17,7 @@ func TestVerifyRefRetiredSkillPin(t *testing.T) {
 	dir := buildFixture(t)
 	commitAll(t, dir, "root")
 	root := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD"))
-	file := skillFile("tdd-review")
+	file := skillFile("spec-compliance-review")
 	old := signCommit(t, dir, file)
 	writeAt(t, dir, "docs/b.md", "b\n")
 	commitAll(t, dir, "next")

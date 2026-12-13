@@ -105,10 +105,12 @@ func TestAttackLicenseIndex(t *testing.T) {
 
 func TestAttackVerifyHead(t *testing.T) {
 	dir, key := attackRepo(t)
+	runGit(t, dir, "add", ".opencode")
+	runGit(t, dir, "commit", "-q", "-m", "skills")
 	writeAt(t, dir, "a.txt", "1\n")
 	runGit(t, dir, "add", "-A")
 	runGit(t, dir, "commit", "-q", "-m", "a")
-	treeA, err := LoadTree(dir, "HEAD")
+	treeA, err := LoadCommit(dir, "HEAD")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -146,7 +148,7 @@ func TestAttackUnsignedAncestor(t *testing.T) {
 	runGit(t, dir, "add", "-A")
 	runGit(t, dir, "commit", "-q", "-m", "b")
 	head := strings.TrimSpace(gitOrFail(t, dir, "rev-parse", "HEAD"))
-	treeB, err := LoadTree(dir, "HEAD")
+	treeB, err := LoadCommit(dir, "HEAD")
 	if err != nil {
 		t.Fatal(err)
 	}
