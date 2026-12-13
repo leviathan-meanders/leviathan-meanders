@@ -14,6 +14,7 @@ import (
 // by a package documentation file leave no event in a real go test
 // -json run; the expected-test list names both as never run.
 func TestRound15HiddenTestsNamed(t *testing.T) {
+	t.Parallel()
 	goBin, err := exec.LookPath("go")
 	if err != nil {
 		t.Fatalf("the go tool is needed: %v", err)
@@ -70,6 +71,7 @@ func TestRound15HiddenTestsNamed(t *testing.T) {
 // for the other platform or an integration file without the tag, is
 // not expected; with the tag it is.
 func TestRound15ExpectedFollowsBuild(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	writeFile(t, filepath.Join(dir, "go.mod"), "module m\n\ngo 1.27\n")
 	writeFile(t, filepath.Join(dir, "i_test.go"),
@@ -100,6 +102,7 @@ func TestRound15ExpectedFollowsBuild(t *testing.T) {
 // TC-121, E-65: go.mod ignore lines and package documentation test
 // files are refused at commit as an early warning.
 func TestRound15TextRules(t *testing.T) {
+	t.Parallel()
 	for _, body := range []string{"module m\n\nignore ./x\n",
 		"module m\n\nignore (\n\t./x\n)\n", "module m\nignore\t./x\n"} {
 		r := &Report{}
@@ -123,6 +126,7 @@ func TestRound15TextRules(t *testing.T) {
 // TC-56, E-01: Make and CMake build files are refused; Buck2 is the
 // one build graph (ADR-0002).
 func TestRound15NoMakeOrCMake(t *testing.T) {
+	t.Parallel()
 	for _, p := range []string{"Makefile", "engine_cuda/CMakeLists.txt",
 		"GNUmakefile", "tools/build.ninja"} {
 		r := &Report{}
@@ -138,6 +142,7 @@ func TestRound15NoMakeOrCMake(t *testing.T) {
 // even though the official run turns cgo off; a commented module line
 // is read.
 func TestRound15ExpectedForms(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	writeFile(t, filepath.Join(dir, "go.mod"),
 		"module m // note\n\ngo 1.27\n")

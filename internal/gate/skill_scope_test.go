@@ -10,6 +10,7 @@ import (
 // reach all 44 skills, CUDA triggers all 45, and NeededSkills --full covers
 // every skill.
 func TestEverySkillReachable(t *testing.T) {
+	t.Parallel()
 	samples := []string{
 		"docs/user-manual.md",
 		"docs/performance.md",
@@ -49,6 +50,7 @@ func TestEverySkillReachable(t *testing.T) {
 }
 
 func TestNeededSkillsOrderingAndTiers(t *testing.T) {
+	t.Parallel()
 	list := NeededSkills(&Index{Changed: []string{"wp-plugin/a.php"}},
 		false)
 	prevWave, prevName := -1, ""
@@ -99,6 +101,7 @@ func TestNeededSkillsOrderingAndTiers(t *testing.T) {
 }
 
 func TestRequiredSkillsSubmoduleAndBadPathFailClosed(t *testing.T) {
+	t.Parallel()
 	sub := &Index{Changed: []string{"sub"},
 		Modes: map[string]string{"sub": "160000"}}
 	need := requiredFor(sub)
@@ -111,6 +114,7 @@ func TestRequiredSkillsSubmoduleAndBadPathFailClosed(t *testing.T) {
 // TC-167: a staged engine_cuda/ path with no MISRA review record is
 // refused at signing, and the refusal names the record.
 func TestReceiptNeedsMisraForCuda(t *testing.T) {
+	t.Parallel()
 	dir := buildFixture(t)
 	commitAll(t, dir, "root")
 	writeAt(t, dir, "engine_cuda/k.cu", "int x;\n")
@@ -128,6 +132,7 @@ func TestReceiptNeedsMisraForCuda(t *testing.T) {
 }
 
 func TestDocAndExcludedPathScopes(t *testing.T) {
+	t.Parallel()
 	docCases := []struct {
 		path, wantExtra string
 		count           int
@@ -173,6 +178,7 @@ func TestDocAndExcludedPathScopes(t *testing.T) {
 }
 
 func TestSubstrAndExactAreaRules(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		path, want string
 	}{
@@ -202,5 +208,100 @@ func TestSubstrAndExactAreaRules(t *testing.T) {
 	if !strings.Contains(reason, "secret.go") ||
 		strings.Contains(reason, "deny.go") {
 		t.Fatalf("first reason must win, got %q", reason)
+	}
+}
+
+var hardenedGapCases = []struct{ path, want string }{
+	{"modules/mod_a/a.go", "tdd-review"},
+	{"cmd/a/main.go", "tdd-review"},
+	{"engine_rust/src/a.rs", "tdd-review"},
+	{"engine_cuda/k.cu", "tdd-review"},
+	{"ui/a.ts", "tdd-review"},
+	{"wp-plugin/a.php", "tdd-review"},
+	{"xenforo-addon/a.php", "tdd-review"},
+	{"vendor/FooTest.php", "tdd-review"},
+	{"specs/01.md", "privacy-redaction-review"},
+	{"tests/a.go", "privacy-redaction-review"},
+	{"engine_rust/a.rs", "privacy-redaction-review"},
+	{"scripts/a.sh", "privacy-redaction-review"},
+	{"modules/mod_shell/a.go", "database-review"},
+	{"modules/mod_gate/a.go", "database-review"},
+	{"modules/mod_bridge/a.go", "database-review"},
+	{"specs/01.md", "clean-room-ip-review"},
+	{"docs/methods/a.md", "clean-room-ip-review"},
+	{"modules/mod_discover/a.go", "clean-room-ip-review"},
+	{"modules/mod_gate/a.go", "clean-room-ip-review"},
+	{"modules/mod_corpus/a.go", "fuzz-parser-review"},
+	{"modules/mod_telemetry/a.go", "fuzz-parser-review"},
+	{"modules/mod_gate/a.go", "fuzz-parser-review"},
+	{"modules/mod_gate/a.go", "performance-review"},
+	{"modules/mod_shell/a.go", "performance-review"},
+	{"ui/a.ts", "performance-review"},
+	{"modules/mod_gate/a.go", "scalability-review"},
+	{"modules/mod_telemetry/a.go", "scalability-review"},
+	{"modules/mod_shell/a.go", "caching-consistency-review"},
+	{"third_party/lib/a.c", "supply-chain-license-review"},
+	{"composer.json", "supply-chain-license-review"},
+	{"composer.lock", "supply-chain-license-review"},
+	{"modules/mod_telemetry/a.go", "xenforo-connector-review"},
+	{"modules/mod_telemetry/a.go", "wordpress-connector-review"},
+}
+
+func TestSkillScopeHardenedGaps(t *testing.T) {
+	t.Parallel()
+	for _, c := range hardenedGapCases {
+		if got := requiredSkills([]string{c.path}); got[c.want] == "" {
+			t.Errorf("%s must trigger %s", c.path, c.want)
+		}
+	}
+	baselines := []struct {
+		path string
+		want int
+	}{
+		{"docs/user-manual.md", 14},
+		{"README.md", 13},
+		{"internal/gate/text.go", 21},
+	}
+	for _, b := range baselines {
+		if got := len(requiredSkills([]string{b.path})); got != b.want {
+			t.Errorf("%s: got %d skills, want %d", b.path, got, b.want)
+		}
+	}
+}
+
+func TestSkillScopeNoFalseSubstrings(t *testing.T) {
+	t.Parallel()
+	falsePaths := []string{
+		"docs/hard-block-matrix.md",
+		"docs/grace-period.md",
+		"docs/workbench-notes.md",
+	}
+	banned := []string{
+		"race-conditions-review",
+		"performance-review",
+		"scalability-review",
+	}
+	for _, p := range falsePaths {
+		got := requiredSkills([]string{p})
+		for _, skill := range banned {
+			if got[skill] != "" {
+				t.Errorf("%s must not trigger %s (got %q)", p, skill,
+					got[skill])
+			}
+		}
+	}
+	wantCases := []struct{ path, want string }{
+		{"internal/gate/lock_test.go", "race-conditions-review"},
+		{"internal/gate/async_job.go", "race-conditions-review"},
+		{"internal/gate/freeze_gh.go", "race-conditions-review"},
+		{"internal/gate/secrets.go", "privacy-redaction-review"},
+		{"internal/gate/denylist.go", "privacy-redaction-review"},
+		{"internal/gate/heavy-bench.sh", "performance-review"},
+		{"internal/gate/heavy-bench.sh", "scalability-review"},
+	}
+	for _, c := range wantCases {
+		if got := requiredSkills([]string{c.path}); got[c.want] == "" {
+			t.Errorf("%s must trigger %s", c.path, c.want)
+		}
 	}
 }

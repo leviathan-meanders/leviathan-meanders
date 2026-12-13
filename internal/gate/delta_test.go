@@ -10,6 +10,7 @@ import (
 )
 
 func TestCheckCICleanCheckout(t *testing.T) {
+	t.Parallel()
 	dir := buildFixture(t)
 	runGit(t, dir, "commit", "-q", "-m", "fixture")
 	idx, err := LoadIndex(dir)
@@ -28,6 +29,7 @@ func TestCheckCICleanCheckout(t *testing.T) {
 }
 
 func TestSignFull(t *testing.T) {
+	t.Parallel()
 	dir := buildFixture(t)
 	idx, err := LoadIndex(dir)
 	if err != nil {
@@ -53,6 +55,7 @@ func TestSignFull(t *testing.T) {
 }
 
 func TestSignNeedsWaves(t *testing.T) {
+	t.Parallel()
 	dir := buildFixture(t)
 	idx, err := LoadIndex(dir)
 	if err != nil {
@@ -71,6 +74,7 @@ func TestSignNeedsWaves(t *testing.T) {
 }
 
 func TestCheckWorkflows(t *testing.T) {
+	t.Parallel()
 	dir := buildFixture(t)
 	sha := strings.Repeat("a", 40)
 	good := "name: x\non: push\npermissions:\n  contents: read\n" +
@@ -102,6 +106,7 @@ func TestCheckWorkflows(t *testing.T) {
 }
 
 func TestReplaceRef(t *testing.T) {
+	t.Parallel()
 	dir, _ := attackRepo(t)
 	token := "gh" + "p_" + strings.Repeat("a", 36)
 	writeAt(t, dir, "bad.txt", token)
@@ -131,6 +136,7 @@ func TestReplaceRef(t *testing.T) {
 }
 
 func TestCommitMessageToken(t *testing.T) {
+	t.Parallel()
 	dir, key := attackRepo(t)
 	token := "gh" + "p_" + strings.Repeat("a", 36)
 	writeAt(t, dir, "a.txt", "1\n")
@@ -158,6 +164,7 @@ func TestCommitMessageToken(t *testing.T) {
 }
 
 func TestRemoteRefMismatch(t *testing.T) {
+	t.Parallel()
 	dir, _ := attackRepo(t)
 	writeAt(t, dir, "a.txt", "1\n")
 	runGit(t, dir, "add", "-A")
@@ -172,6 +179,7 @@ func TestRemoteRefMismatch(t *testing.T) {
 }
 
 func TestSignRefusesBadTree(t *testing.T) {
+	t.Parallel()
 	dir := buildFixture(t)
 	runGit(t, dir, "commit", "-q", "-m", "fixture")
 	writeAt(t, dir, "bad.go",
@@ -202,6 +210,7 @@ func TestSignRefusesBadTree(t *testing.T) {
 }
 
 func TestForcePushRejected(t *testing.T) {
+	t.Parallel()
 	dir, _ := attackRepo(t)
 	writeAt(t, dir, "a.txt", "1\n")
 	runGit(t, dir, "add", "-A")
@@ -217,6 +226,7 @@ func TestForcePushRejected(t *testing.T) {
 }
 
 func TestTagMoveRejected(t *testing.T) {
+	t.Parallel()
 	dir, _ := attackRepo(t)
 	writeAt(t, dir, "a.txt", "1\n")
 	runGit(t, dir, "add", "-A")
@@ -233,8 +243,9 @@ func TestTagMoveRejected(t *testing.T) {
 }
 
 func TestBaselineMissing(t *testing.T) {
+	t.Parallel()
 	dir, _ := attackRepo(t)
-	if err := os.Remove(filepath.Join(vaultOverride, "policy",
+	if err := os.Remove(filepath.Join(vaultPath(dir), "policy",
 		"receipt-baseline.txt")); err != nil {
 		t.Fatal(err)
 	}
@@ -251,6 +262,7 @@ func TestBaselineMissing(t *testing.T) {
 }
 
 func TestFullTwoSpecs(t *testing.T) {
+	t.Parallel()
 	dir := buildFixture(t)
 	runGit(t, dir, "commit", "-q", "-m", "fixture")
 	writeAt(t, dir, "specs/01-arch.md", goodSpec)

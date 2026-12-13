@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
+# Verify reproducible builds of cmd/lm-gate on GitHub Actions.
+set -euo pipefail
+
+if [ "${GITHUB_ACTIONS:-}" != "true" ]; then
+  echo "HEAVY FAIL: this script runs only on GitHub Actions." >&2
+  exit 2
+fi
+if [ "${MODE:-}" != "full" ]; then
+  echo "HEAVY FAIL: reproducible build check requires full mode." >&2
+  exit 2
+fi
+# Clear inherited Go settings before any go command, as tier2.sh does.
+export GOFLAGS=
+export GOENV=off
+export GOWORK=off
+export GO111MODULE=on
+export CGO_ENABLED=0
+
+cache_root="$(pwd)/.cache"
+mkdir -p "$cache_root"
+b1="$(mktemp "$cache_root/repro-1.XXXXXX")"
+b2="$(mktemp "$cache_root/repro-2.XXXXXX")"
+c1="$(mktemp -d "$cache_root/repro-c1.XXXXXX")"
+c2="$(mktemp -d "$cache_root/repro-c2.XXXXXX")"
+trap 'rm -rf "$b1" "$b2" "$c1" "$c2"' EXIT
+
+GOCACHE="$c1" go build -a -trimpath -buildvcs=false -o "$b1" ./cmd/lm-gate
+GOCACHE="$c2" go build -a -trimpath -buildvcs=false -o "$b2" ./cmd/lm-gate
+
+h1="$(sha256sum "$b1" | awk '{print $1}')"
+h2="$(sha256sum "$b2" | awk '{print $1}')"
+echo "repro build 1: $h1"
+echo "repro build 2: $h2"
+if [ -z "$h1" ] || [ "$h1" != "$h2" ]; then
+  echo "HEAVY FAIL: reproducible build mismatch." >&2
+  exit 1
+fi

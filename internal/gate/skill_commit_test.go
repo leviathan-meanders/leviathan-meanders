@@ -22,6 +22,7 @@ func commitAll(t *testing.T, dir, msg string) {
 // TC-169: a pushed commit's needed skills come from the paths it
 // changed against its first parent; a root commit changes every path.
 func TestLoadCommitChanged(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	runGit(t, dir, "init", "-q")
 	writeAt(t, dir, "docs/a.md", "a\n")
@@ -53,12 +54,13 @@ func TestLoadCommitChanged(t *testing.T) {
 // TC-165, TC-170: signing and every receipt check refuse a receipt
 // that lacks a needed skill, and name it.
 func TestReceiptNeedsEverySkill(t *testing.T) {
+	t.Parallel()
 	dir := buildFixture(t)
 	idx, err := LoadIndex(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	writeSkillPins(t, vaultOverride, dir)
+	writeSkillPins(t, vaultPath(dir), dir)
 	all := skillRecords(t, dir, idx)
 	rev := Reviews{Author: "author", Waves: []string{"r"},
 		Skills: all}
@@ -92,6 +94,7 @@ func TestReceiptNeedsEverySkill(t *testing.T) {
 // must trigger the MISRA review, since a record no gate needs is
 // refused (spec 00 §3.3).
 func TestReceiptMisraReviewRecord(t *testing.T) {
+	t.Parallel()
 	dir := buildFixture(t)
 	writeAt(t, dir, "engine_cuda/k.cu", "int x;\n")
 	runGit(t, dir, "add", "engine_cuda/k.cu")
@@ -99,7 +102,7 @@ func TestReceiptMisraReviewRecord(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	writeSkillPins(t, vaultOverride, dir)
+	writeSkillPins(t, vaultPath(dir), dir)
 	recs := skillRecords(t, dir, idx)
 	m := recs[0]
 	for _, s := range recs {
@@ -123,13 +126,14 @@ func TestReceiptMisraReviewRecord(t *testing.T) {
 // TC-170: the push check reads each pushed commit's own change, so a
 // receipt that lacks a needed skill blocks the push and names it.
 func TestVerifyRefNeedsEverySkill(t *testing.T) {
+	t.Parallel()
 	dir := buildFixture(t)
 	commitAll(t, dir, "root")
 	idx, err := LoadCommit(dir, "HEAD")
 	if err != nil {
 		t.Fatal(err)
 	}
-	writeSkillPins(t, vaultOverride, dir)
+	writeSkillPins(t, vaultPath(dir), dir)
 	all := skillRecords(t, dir, idx)
 	key := []byte(strings.Repeat("k", 32))
 	rev := Reviews{Author: "author", Waves: []string{"r"},
@@ -167,6 +171,7 @@ func drop(all []SkillRecord, name string) []SkillRecord {
 // documentation); missing a needed skill or adding an unneeded domain
 // skill is refused by name.
 func TestReceiptDocsOnlyChange(t *testing.T) {
+	t.Parallel()
 	dir := buildFixture(t)
 	commitAll(t, dir, "root")
 	writeAt(t, dir, "docs/a.md", "a\n")
@@ -243,6 +248,7 @@ func writeOldReceipt(t *testing.T, dir string, idx *Index,
 // TC-171, E-102: a commit at or before the receipt-format baseline is
 // checked by the older gate's rule; a later one is stale.
 func TestVerifyRefOldReceipt(t *testing.T) {
+	t.Parallel()
 	dir := buildFixture(t)
 	commitAll(t, dir, "old")
 	idx, err := LoadCommit(dir, "HEAD")
@@ -254,7 +260,7 @@ func TestVerifyRefOldReceipt(t *testing.T) {
 		t.Fatalf("no baseline: want stale, got %v", err)
 	}
 	head := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD"))
-	writeAt(t, vaultOverride, "policy/receipt-format-baseline.txt",
+	writeAt(t, vaultPath(dir), "policy/receipt-format-baseline.txt",
 		head+"\n")
 	if err := VerifyRef(dir, "HEAD"); err != nil {
 		t.Fatalf("an old commit must pass by the old rule: %v", err)
@@ -270,16 +276,16 @@ func TestVerifyRefOldReceipt(t *testing.T) {
 		t.Fatalf("a commit after the baseline must be stale: %v", err)
 	}
 	head = strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD"))
-	writeAt(t, vaultOverride, "policy/receipt-format-baseline.txt",
+	writeAt(t, vaultPath(dir), "policy/receipt-format-baseline.txt",
 		head+"\n")
 	if err := VerifyRef(dir, "HEAD~1"); err != nil {
 		t.Fatalf("a commit before the baseline is old: %v", err)
 	}
-	writeAt(t, vaultOverride, "policy/receipt-format-baseline.txt", "x")
+	writeAt(t, vaultPath(dir), "policy/receipt-format-baseline.txt", "x")
 	if err := VerifyRef(dir, "HEAD~1"); !errors.Is(err, errStale) {
 		t.Fatalf("a bad baseline must not count: %v", err)
 	}
-	writeAt(t, vaultOverride, "policy/receipt-format-baseline.txt",
+	writeAt(t, vaultPath(dir), "policy/receipt-format-baseline.txt",
 		head+"\n")
 	writeAt(t, dir, ".git/info/grafts", "\n")
 	if err := VerifyRef(dir, "HEAD~1"); !errors.Is(err, errStale) {
@@ -289,6 +295,7 @@ func TestVerifyRefOldReceipt(t *testing.T) {
 
 // E-102: an old receipt still needs every one of the 18 skills.
 func TestVerifyRefOldReceiptIncomplete(t *testing.T) {
+	t.Parallel()
 	dir := buildFixture(t)
 	commitAll(t, dir, "old")
 	idx, err := LoadCommit(dir, "HEAD")
@@ -298,7 +305,7 @@ func TestVerifyRefOldReceiptIncomplete(t *testing.T) {
 	writeOldReceipt(t, dir, idx, drop(allSkillRecords(t, dir, idx),
 		skillNames[0]))
 	head := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD"))
-	writeAt(t, vaultOverride, "policy/receipt-format-baseline.txt",
+	writeAt(t, vaultPath(dir), "policy/receipt-format-baseline.txt",
 		head+"\n")
 	err = VerifyRef(dir, "HEAD")
 	if err == nil || !strings.Contains(err.Error(), skillNames[0]) {
@@ -309,6 +316,7 @@ func TestVerifyRefOldReceiptIncomplete(t *testing.T) {
 // E-104: an amend that adds a docs edit to a CUDA commit is judged at
 // push against the real parent, so it still needs the MISRA review.
 func TestLoadCommitAmend(t *testing.T) {
+	t.Parallel()
 	dir := buildFixture(t)
 	commitAll(t, dir, "root")
 	writeAt(t, dir, "engine_cuda/k.cu", "int x;\n")
@@ -338,6 +346,7 @@ func TestLoadCommitAmend(t *testing.T) {
 // E-105: a local diff.ignoreSubmodules setting cannot hide a submodule
 // pointer change from the push check. A bad ref is an error.
 func TestLoadCommitSubmoduleAndBadRef(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	runGit(t, dir, "init", "-q")
 	writeAt(t, dir, "docs/a.md", "a\n")
@@ -364,6 +373,7 @@ func TestLoadCommitSubmoduleAndBadRef(t *testing.T) {
 // E-103: a grafts file can change a commit's parents, so the change is
 // not known and every skill and the MISRA review are needed.
 func TestLoadCommitGrafts(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	runGit(t, dir, "init", "-q")
 	writeAt(t, dir, "docs/a.md", "a\n")

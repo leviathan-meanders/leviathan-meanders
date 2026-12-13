@@ -26,6 +26,7 @@ None.
 `
 
 func TestCheckSpecs(t *testing.T) {
+	t.Parallel()
 	idx := &Index{Entries: []Entry{{
 		Path: "specs/01-x.md", Content: []byte(goodSpec),
 	}}}
@@ -65,6 +66,7 @@ func TestCheckSpecs(t *testing.T) {
 }
 
 func TestSpecOrderAndDuplicates(t *testing.T) {
+	t.Parallel()
 	swapped := replaceLine(goodSpec, "## 5. Edge cases",
 		"## 6. Temp")
 	swapped = replaceLine(swapped, "## 6. BDD scenarios",
@@ -89,6 +91,7 @@ func TestSpecOrderAndDuplicates(t *testing.T) {
 }
 
 func TestSpecFence(t *testing.T) {
+	t.Parallel()
 	fenced := replaceLine(goodSpec, "## 6. BDD scenarios",
 		"```\n## 6. BDD scenarios\n```")
 	idx := &Index{Entries: []Entry{{
@@ -102,6 +105,7 @@ func TestSpecFence(t *testing.T) {
 }
 
 func TestSpecBadName(t *testing.T) {
+	t.Parallel()
 	idx := &Index{Entries: []Entry{{
 		Path: "specs/sub/01-x.md", Content: []byte(goodSpec),
 	}}}
@@ -123,6 +127,7 @@ func TestSpecBadName(t *testing.T) {
 }
 
 func TestOneSpecPerCommit(t *testing.T) {
+	t.Parallel()
 	idx := &Index{Entries: []Entry{
 		{Path: "specs/01-a.md", Status: "A"},
 		{Path: "specs/02-b.md", Status: "A"},

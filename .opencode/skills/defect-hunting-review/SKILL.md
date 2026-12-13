@@ -29,7 +29,6 @@ This review looks for the bugs that tests often miss.
 - Rust: clippy is clean, Miri is clean where `unsafe` is used, and no
   panic path exists on a hot path.
 - CUDA: compute-sanitizer is clean on the touched kernels.
-- CUDA: compute-sanitizer is clean on the touched kernels.
 - Parsers: the fuzz target ran for at least 60 seconds with no crash.
 - Every fixed defect gets a regression test that fails before the fix.
 

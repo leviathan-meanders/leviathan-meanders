@@ -10,6 +10,7 @@ import (
 
 // A commit-msg hook runs the pinned blob, never the worktree script.
 func TestCommitMsgHookRunsPinnedBlob(t *testing.T) {
+	t.Parallel()
 	dir := commitMsgRepo(t, "exit 0\n")
 	writeAt(t, dir, "scripts/gate.sh",
 		"#!/usr/bin/env bash\ntouch ran-gate\nexit 9\n")
@@ -25,6 +26,7 @@ func TestCommitMsgHookRunsPinnedBlob(t *testing.T) {
 
 // A pre-push hook runs the pinned gate and Tier 2 scripts.
 func TestPrePushHookRunsPinnedBlobs(t *testing.T) {
+	t.Parallel()
 	dir := prePushFreezeRepo(t, "exit 0")
 	writeAt(t, dir, "scripts/gate.sh",
 		"#!/usr/bin/env bash\ntouch ran-gate\nexit 9\n")

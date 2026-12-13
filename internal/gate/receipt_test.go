@@ -13,6 +13,7 @@ import (
 )
 
 func TestTreeHash(t *testing.T) {
+	t.Parallel()
 	a := &Index{
 		SHAs:  map[string]string{"a": "1", "b": "2"},
 		Modes: map[string]string{"a": "100644", "b": "100644"},
@@ -102,6 +103,7 @@ func TestVerifyMissingReceipt(t *testing.T) {
 
 // The six canaries, six builders, and 32 others have fixed waves.
 func TestExpectedWave(t *testing.T) {
+	t.Parallel()
 	canaries := []string{"spec-compliance-review", "code-review",
 		"jit-tests-review", "lessons-review", "documentation-review",
 		"adversarial-review"}

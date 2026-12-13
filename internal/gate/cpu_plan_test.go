@@ -48,6 +48,7 @@ func runCPUPlan(t *testing.T, arg string, env ...string) (string, int) {
 // each job uses, so jobs x threads never exceeds the cores. The count
 // is the machine's own, whatever OMP_NUM_THREADS says.
 func TestCPUPlanFitsTheCores(t *testing.T) {
+	t.Parallel()
 	text, code := runCPUPlan(t, "1")
 	cores, err := strconv.Atoi(text)
 	if code != 0 || err != nil || cores < 1 || cores > runtime.NumCPU() {
@@ -80,6 +81,7 @@ func TestCPUPlanFitsTheCores(t *testing.T) {
 // number, or is too long for Bash to compare is refused with exit 3
 // and no output.
 func TestCPUPlanRefusesBadValues(t *testing.T) {
+	t.Parallel()
 	text, _ := runCPUPlan(t, "1")
 	cores, err := strconv.Atoi(text)
 	if err != nil {
@@ -99,6 +101,7 @@ func TestCPUPlanRefusesBadValues(t *testing.T) {
 // TC-124: a core count the script cannot trust is refused too. A
 // stand-in nproc, first on the PATH, prints each bad count.
 func TestCPUPlanRefusesBadCoreCount(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	path := "PATH=" + dir + string(os.PathListSeparator) +
 		os.Getenv("PATH")
@@ -216,6 +219,7 @@ func workflowFiles(t *testing.T) []string {
 // TC-124, E-68: every workflow line that names Gremlins is pinned. The
 // one run takes its size from cpu-plan.sh and exports GOMAXPROCS.
 func TestWorkflowsPinGremlins(t *testing.T) {
+	t.Parallel()
 	sawHeavy := false
 	for _, f := range workflowFiles(t) {
 		data, err := os.ReadFile(f)
@@ -244,6 +248,7 @@ func TestWorkflowsPinGremlins(t *testing.T) {
 
 // TC-124: each way to oversize or add a Gremlins run is refused.
 func TestGremlinsProblemCases(t *testing.T) {
+	t.Parallel()
 	good := "jobs:\n  heavy:\n    steps:\n" + mutationStep +
 		"Upload reports\n            " +
 		strings.Join(gremlinsReportLines, "\n          ") + "\n"

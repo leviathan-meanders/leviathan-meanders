@@ -45,6 +45,7 @@ func workflowJobs(s string) []string {
 // first checks out with plain git; the published Scorecard job, which
 // allows no run step, reads through the GitHub API instead.
 func TestWorkflowsCheckOutSHA256(t *testing.T) {
+	t.Parallel()
 	files, err := filepath.Glob(filepath.Join("..", "..", ".github",
 		"workflows", "*.yml"))
 	if err != nil || len(files) == 0 {
@@ -125,6 +126,7 @@ func workflowJobProblem(job string) string {
 // TC-123: the job checks fail a reading job with no checkout and a
 // Scorecard job with a run step.
 func TestWorkflowJobCheckRefuses(t *testing.T) {
+	t.Parallel()
 	for _, job := range []string{
 		"  build:\n    steps:\n      - name: Test\n" +
 			"        run: go test ./...\n",

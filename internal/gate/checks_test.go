@@ -10,6 +10,7 @@ import (
 )
 
 func TestCheckCacheCap(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	writeAt(t, dir, ".cache/big", "abc")
 	r := &Report{}
@@ -20,6 +21,7 @@ func TestCheckCacheCap(t *testing.T) {
 }
 
 func TestCheckCachePrune(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	p := writeAt(t, dir, ".cache/old.txt", "x")
 	old := time.Now().Add(-8 * 24 * time.Hour)
@@ -37,6 +39,7 @@ func TestCheckCachePrune(t *testing.T) {
 }
 
 func TestCheckAttributes(t *testing.T) {
+	t.Parallel()
 	idx := &Index{Entries: []Entry{{
 		Path: ".gitattributes", Content: []byte("* -text\n"),
 	}}}
@@ -54,6 +57,7 @@ func TestCheckAttributes(t *testing.T) {
 }
 
 func TestCheckAllFixture(t *testing.T) {
+	t.Parallel()
 	dir := buildFixture(t)
 	idx, err := LoadIndex(dir)
 	if err != nil {
@@ -78,8 +82,9 @@ func TestCheckAllFixture(t *testing.T) {
 }
 
 func TestCheckAllMissingDenyList(t *testing.T) {
+	t.Parallel()
 	dir := buildFixture(t)
-	if err := os.Remove(filepath.Join(vaultOverride,
+	if err := os.Remove(filepath.Join(vaultPath(dir),
 		"policy", "denylist.txt")); err != nil {
 		t.Fatal(err)
 	}
@@ -95,6 +100,7 @@ func TestCheckAllMissingDenyList(t *testing.T) {
 }
 
 func TestGateFilesDrift(t *testing.T) {
+	t.Parallel()
 	dir := buildFixture(t)
 	writeAt(t, dir, "internal/gate/policy.go", "package gate\n")
 	r := &Report{}
@@ -105,6 +111,7 @@ func TestGateFilesDrift(t *testing.T) {
 }
 
 func TestGateFilesUntracked(t *testing.T) {
+	t.Parallel()
 	dir := buildFixture(t)
 	writeAt(t, dir, "internal/gate/new.go", "package gate\n")
 	r := &Report{}
@@ -115,6 +122,7 @@ func TestGateFilesUntracked(t *testing.T) {
 }
 
 func TestGateFilesHiddenFlag(t *testing.T) {
+	t.Parallel()
 	dir := buildFixture(t)
 	runGit(t, dir, "update-index", "--assume-unchanged",
 		"internal/gate/policy.go")
@@ -151,6 +159,7 @@ func TestGatePins(t *testing.T) {
 }
 
 func TestCheckCopies(t *testing.T) {
+	t.Parallel()
 	idx := &Index{SHAs: map[string]string{
 		"AGENTS.md": "a", "CLAUDE.md": "a", "GEMINI.md": "b",
 	}}
@@ -170,8 +179,9 @@ func TestCheckCopies(t *testing.T) {
 func buildFixture(t *testing.T) string {
 	t.Helper()
 	tplRepo, tplVlt := fixtureTemplate(t)
-	dir := t.TempDir()
-	vault := t.TempDir()
+	base := t.TempDir()
+	dir := filepath.Join(base, "repo")
+	vault := filepath.Join(base, "leviathan-meanders-vault")
 	if err := copyTree(tplRepo, dir); err != nil {
 		t.Fatal(err)
 	}
@@ -179,7 +189,6 @@ func buildFixture(t *testing.T) string {
 		t.Fatal(err)
 	}
 	secureKey(t, filepath.Join(vault, "policy", "gate.key"))
-	useVault(t, vault)
 	return dir
 }
 
@@ -224,7 +233,66 @@ func writeAt(t *testing.T, dir, rel, body string) string {
 // back when the test ends, so no test leaks its vault into the next.
 func useVault(t *testing.T, dir string) {
 	t.Helper()
-	old := vaultOverride
-	vaultOverride = dir
-	t.Cleanup(func() { vaultOverride = old })
+	vaultDefaultMu.Lock()
+	old := vaultDefault
+	vaultDefault = dir
+	vaultDefaultMu.Unlock()
+	t.Cleanup(func() {
+		vaultDefaultMu.Lock()
+		vaultDefault = old
+		vaultDefaultMu.Unlock()
+	})
+}
+
+// useVaultFor points root's gate checks at dir and restores any prior
+// per-root override when the test ends.
+func useVaultFor(t *testing.T, root, dir string) {
+	t.Helper()
+	key := filepath.Clean(root)
+	prev, had := vaultOverrides.Load(key)
+	vaultOverrides.Store(key, dir)
+	t.Cleanup(func() {
+		if had {
+			vaultOverrides.Store(key, prev)
+			return
+		}
+		vaultOverrides.Delete(key)
+	})
+}
+
+func TestUseVaultForPerRootIsolation(t *testing.T) {
+	t.Parallel()
+	rootA := t.TempDir()
+	rootB := t.TempDir()
+	rootC := t.TempDir()
+	vA := t.TempDir()
+	vA2 := t.TempDir()
+	vC := t.TempDir()
+	useVaultFor(t, rootA, vA)
+	if got := vaultPath(rootA); got != vA {
+		t.Fatalf("rootA vault = %q, want %q", got, vA)
+	}
+	wantB := filepath.Join(rootB, "..", "leviathan-meanders-vault")
+	if got := vaultPath(rootB); got != wantB {
+		t.Fatalf("rootB vault = %q, want %q", got, wantB)
+	}
+	t.Run("nested", func(t *testing.T) {
+		useVaultFor(t, rootA, vA2)
+		if got := vaultPath(rootA); got != vA2 {
+			t.Fatalf("nested rootA = %q, want %q", got, vA2)
+		}
+	})
+	if got := vaultPath(rootA); got != vA {
+		t.Fatalf("restored rootA = %q, want %q", got, vA)
+	}
+	t.Run("fresh-root", func(t *testing.T) {
+		useVaultFor(t, rootC, vC)
+		if got := vaultPath(rootC); got != vC {
+			t.Fatalf("fresh rootC = %q, want %q", got, vC)
+		}
+	})
+	wantC := filepath.Join(rootC, "..", "leviathan-meanders-vault")
+	if got := vaultPath(rootC); got != wantC {
+		t.Fatalf("cleaned rootC = %q, want %q", got, wantC)
+	}
 }

@@ -13,6 +13,7 @@ const ign = "ig" + "nore"
 // a comment between the tokens of an attribute is a blank, and an
 // attribute never starts inside a string or a comment.
 func TestRound10RustComments(t *testing.T) {
+	t.Parallel()
 	runRound9(t, []round9Case{
 		{"a.rs", "#/**/[allow(dead_code)]\nfn f() {}\n", "suppression"},
 		{"a.rs", "#[/**/allow(dead_code)]\n", "suppression"},
@@ -52,6 +53,7 @@ func TestRound10RustComments(t *testing.T) {
 // TC-115 round 10 (E-50): an attribute built from a macro fragment is
 // refused; #[doc = $d] is not.
 func TestRound10RustMacroFragments(t *testing.T) {
+	t.Parallel()
 	runRound9(t, []round9Case{
 		{"a.rs", "macro_rules! m { ($l:ident) => {\n" +
 			"#[cfg_attr(not(feature = \"zz\"), $l(dead_code))]\n" +
@@ -70,6 +72,7 @@ func TestRound10RustMacroFragments(t *testing.T) {
 
 // TC-115 round 10 (E-51): Rust may only come from a .rs file.
 func TestRound10RustOutsideFiles(t *testing.T) {
+	t.Parallel()
 	const out = "Rust code may only come from a .rs file"
 	runRound9(t, []round9Case{
 		{"a.rs", "#[path = \"impl.txt\"]\nmod imp;\n", out},
@@ -99,6 +102,7 @@ func TestRound10RustOutsideFiles(t *testing.T) {
 // TC-115, E-48: the code view blanks comments and literal text,
 // keeps quotes and newlines, and keeps every byte offset.
 func TestRustCodeView(t *testing.T) {
+	t.Parallel()
 	cases := map[string]string{
 		"a // b\nc":            "a     \nc",
 		"/* a\n/* b */ */x":    "    \n          x",

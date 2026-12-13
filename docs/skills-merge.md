@@ -81,7 +81,7 @@ It is the plain-English audit trail for Baby Step 2.
 | `storage-backup-review` | `storage-backup-review` | Rewritten for vault and cache |
 | `supply-chain-license-review` | `supply-chain-license-review` | Rewritten for Apache-2.0 |
 | `tdd-review` | `tdd-review` | Kept |
-| `xenforo-addon-review` | `xenforo-connector-review` | Replaced, read-only |
+| `xenforo-addon-review` | `xenforo-connector-review` | Updated for read-only REST sync and PHP 8.3+ `xenforo-addon/` (`AGENTS.md` §5.3) |
 
 ## The nine true duplicates
 
@@ -111,7 +111,7 @@ These pairs did the same job, so they became one skill:
 | Kafka, OPA, Spring | `api-contract-review` | NATS JetStream and Go policy tables |
 | GPL-3.0 supply chain | `supply-chain-license-review` | Apache-2.0 only |
 | `/srv/data` paths | `storage-backup-review` | `../leviathan-meanders-vault/` and `./.cache/` |
-| XenForo PHP add-on | `xenforo-connector-review` | We only read XenForo over REST |
+| XenForo PHP add-on | `xenforo-connector-review` | Read-only REST sync in `mod_telemetry` plus PHP 8.3+ human-approved links in `xenforo-addon/` |
 
 ## The two non-skill files
 
@@ -125,12 +125,14 @@ These pairs did the same job, so they became one skill:
 
 ## What "no leftovers" means here
 
-- No skill teaches Python, PHP, Java, Gradle, containers, React,
-  Spring, Kafka, OpenSearch, or PowerShell.
+- No skill teaches Python, Java, Gradle, containers, React, Spring,
+  Kafka, OpenSearch, or PowerShell.
 - The only time a banned tool is named is in the ban list itself, so an
   agent knows it is forbidden.
-- Every skill uses Go, Rust, CUDA C++23, TypeScript, Angular, SQL, Bash, or
-  the agreed data formats. (Updated on 2026-12-10 for ADR-0001.)
+- Every engineering skill uses Go, Rust, CUDA C++23, TypeScript,
+  Angular, SQL, Bash, or the agreed data formats, while PHP 8.2+
+  (`wp-plugin/`) and PHP 8.3+ (`xenforo-addon/`) apply only to the two
+  CMS plugin connectors per `AGENTS.md` §2 law 4 and §5.2-5.3.
 
 ## Verification
 

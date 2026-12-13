@@ -123,8 +123,9 @@ Goal: a working gate that can check every later step.
       and TypeScript `@stryker-mutator/core` (95%) for when
       `engine_rust/` and `ui/` exist, fix `ci.yml` Windows 600s timeout
       (race moved to `heavy.yml`), update `lm-gate freeze` to check the
-      latest heavy run on `main`, and adopt max-6 parallel disjoint
-      workers plus `Baby Step 5b` v1 GitHub Issues (ADR-0020).
+      latest heavy run on `main`, and adopt mandatory max-6 parallel
+      disjoint workers (only single-file or tightly coupled changes run
+      sequentially) plus `Baby Step 5b` v1 GitHub Issues (ADR-0020).
 - [x] Heavy runs test the whole repo nightly and on demand/release;
       one issue per failed heavy job, reopened on repeat (spec 00
       §3.9.3, ADR-0020).
@@ -155,8 +156,26 @@ Goal: a working gate that can check every later step.
       tested (spec 00 §3.2, TC-140).
 - [x] Heavy scripts refuse to start on the developer PC (CUDA
       excepted): `heavy-go.sh`, `heavy-report.sh`, `heavy-bench.sh`,
-      and `heavy-fuzz.sh` refuse now; a new heavy script must do the
-      same.
+      `heavy-fuzz.sh`, and `heavy-repro.sh` refuse now; a new heavy
+      script must do the same.
+- [x] Tier 2 parallelization in `internal/gate` (`t.Parallel()` +
+      per-root `sync.Map` `vaultOverrides` in `internal/gate/text.go`
+      and `sync.Once` fixture template caching in
+      `internal/gate/tpl_cache_test.go`) to keep push CI fast on Windows
+      and Linux.
+- [x] Live `3m`/`6m`/`10m` subagent watchdog (`schedule`, `180s`
+      timer, 3m nudge, 6m kill+respawn+`stalled` issue, 10m owner
+      escalation; `docs/agent-watchdog.md`), `read_file`-only reviewer
+      rule (no `run_command`, avoiding issue `#19` shell-quoting stalls),
+      and mandatory max-6 parallel disjoint coding workflow (`AGENTS.md`,
+      `ADR-0020`, `specs/00-gates.md` `REQ-00-002`).
+- [x] Hardened path/segment skill scoping (`internal/gate/skill_scope.go`)
+      and XenForo PHP 8.3+ review rules (`xenforo-connector-review`).
+- [x] Flaky-test hunt (`scripts/heavy-go.sh flaky`, `-shuffle=on
+      -count=3`) and reproducible build check (`scripts/heavy-repro.sh`
+      in `.github/workflows/heavy.yml`).
+- [x] SHA-256 bare-remote hook end-to-end tests
+      (`internal/gate/hook_bare_e2e_test.go`) running in Tier 2 / CI.
 - [ ] Python step 1: import ADR-0012 (Python only under `training/`),
       update the three rulebooks and spec 00, add the gate exception
       and the 12 GB training budget to ADR-0003; no Python code yet.

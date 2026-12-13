@@ -14,6 +14,7 @@ import (
 // E-107: exactly maxNeedPaths changed paths are read one by one; one
 // more runs everything, over every package.
 func TestScopeEntriesPathCap(t *testing.T) {
+	t.Parallel()
 	dirs := []string{"./a"}
 	many := make([]Entry, maxNeedPaths+1)
 	for i := range many {
@@ -93,6 +94,7 @@ func scopeAfter(t *testing.T, change func(dir string)) HeavyScope {
 
 // TC-173: a push tests the changed packages and their importers.
 func TestScopeHeavyPackages(t *testing.T) {
+	t.Parallel()
 	edit := func(rel string) func(string) {
 		body := "x\n"
 		if strings.HasSuffix(rel, ".go") {
@@ -142,6 +144,7 @@ func TestScopeHeavyPackages(t *testing.T) {
 // go.mod, other files, a link, a doubtful path, and a removed package
 // each run everything, and every package is listed.
 func TestScopeHeavyFull(t *testing.T) {
+	t.Parallel()
 	edit := func(rel string) func(string) {
 		return func(dir string) { writeAt(t, dir, rel, "x\n") }
 	}
@@ -204,6 +207,7 @@ func TestScopeHeavyFull(t *testing.T) {
 // E-107: nightly, on demand, a push with no passed heavy run, and a
 // last tested commit that cannot be read all run everything.
 func TestScopeHeavyEvents(t *testing.T) {
+	t.Parallel()
 	dir, base := scopeRepo(t)
 	cases := []struct{ event, base, want string }{
 		{"schedule", base, "schedule run"},
@@ -234,6 +238,7 @@ func TestScopeHeavyEvents(t *testing.T) {
 // E-107: a last tested commit outside the push's history, or a history
 // with a shallow file, runs everything; one inside it is compared.
 func TestScopeHeavyBaseChecks(t *testing.T) {
+	t.Parallel()
 	dir, base := scopeRepo(t)
 	writeAt(t, dir, "e/e.go", "package e\n\n// y\n")
 	commitAll(t, dir, "head")
@@ -259,6 +264,7 @@ func TestScopeHeavyBaseChecks(t *testing.T) {
 // E-107: a diff Git cannot give, or one that cannot be read path by
 // path, runs everything; neither is an error.
 func TestScopeHeavyDiffFallbacks(t *testing.T) {
+	t.Parallel()
 	dir, base := scopeRepo(t)
 	writeAt(t, dir, "e/e.go", "package e\n\n// y\n")
 	commitAll(t, dir, "head")
@@ -281,6 +287,7 @@ func TestScopeHeavyDiffFallbacks(t *testing.T) {
 // E-107: deleting the last file of a nested package runs everything,
 // even when an ancestor folder is itself a package.
 func TestScopeHeavyNestedRemoval(t *testing.T) {
+	t.Parallel()
 	dir, _ := scopeRepo(t)
 	writeAt(t, dir, "a/sub/x.go", "package sub\n")
 	commitAll(t, dir, "sub")
@@ -298,6 +305,7 @@ func TestScopeHeavyNestedRemoval(t *testing.T) {
 
 // Deleting a testdata file changes its parent package, not the full run.
 func TestScopeHeavyTestdataRemoval(t *testing.T) {
+	t.Parallel()
 	dir, _ := scopeRepo(t)
 	base := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD"))
 	if err := os.Remove(filepath.Join(dir, "e", "testdata", "f.go")); err != nil {
@@ -314,6 +322,7 @@ func TestScopeHeavyTestdataRemoval(t *testing.T) {
 // TC-174: the reason names the first changed path that needs the full
 // run, not the last.
 func TestScopeHeavyFirstFullPath(t *testing.T) {
+	t.Parallel()
 	s := scopeAfter(t, func(dir string) {
 		writeAt(t, dir, "scripts/a.sh", "x\n")
 		writeAt(t, dir, "specs/00-gates.md", "x\n")

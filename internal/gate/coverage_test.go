@@ -11,6 +11,7 @@ import (
 )
 
 func TestIsPinnedUses(t *testing.T) {
+	t.Parallel()
 	sha := strings.Repeat("a", 40)
 	cases := []struct {
 		path string
@@ -30,6 +31,7 @@ func TestIsPinnedUses(t *testing.T) {
 }
 
 func TestIsOwnerPinned(t *testing.T) {
+	t.Parallel()
 	yes := []string{".github/workflows/ci.yml", "scripts/ci-check.sh",
 		"scripts/notes.txt", ".githooks/pre-commit", "a/b/x.sh",
 		"tools/run.BASH", ".github/actions/a/action.yml",
@@ -49,6 +51,7 @@ func TestIsOwnerPinned(t *testing.T) {
 }
 
 func TestIsHexSHA(t *testing.T) {
+	t.Parallel()
 	if isHexSHA("") || isHexSHA(strings.Repeat("a", 39)) ||
 		isHexSHA(strings.Repeat("g", 40)) ||
 		!isHexSHA(strings.Repeat("a", 40)) {
@@ -57,6 +60,7 @@ func TestIsHexSHA(t *testing.T) {
 }
 
 func TestLineAtEdges(t *testing.T) {
+	t.Parallel()
 	b := []byte("a\nb\n")
 	if lineAt(b, 0) != 1 || lineAt(b, len(b)) != 3 ||
 		lineAt(b, -5) != 1 {
@@ -65,6 +69,7 @@ func TestLineAtEdges(t *testing.T) {
 }
 
 func TestSensitivePathBranches(t *testing.T) {
+	t.Parallel()
 	if !sensitivePath("/"+"home/bob") ||
 		!sensitivePath("gh"+"p_"+strings.Repeat("a", 36)) ||
 		sensitivePath("docs/clean.md") {
@@ -73,6 +78,7 @@ func TestSensitivePathBranches(t *testing.T) {
 }
 
 func TestCheckWorkflowBranches(t *testing.T) {
+	t.Parallel()
 	good := "name: x\non: push\npermissions:\n  contents: read\n" +
 		"jobs:\n  x:\n    runs-on: ubuntu-24.04\n" +
 		"    steps:\n      - uses: a@" + strings.Repeat("a", 40) + "\n"
@@ -93,12 +99,13 @@ func TestCheckWorkflowBranches(t *testing.T) {
 }
 
 func TestCheckGatePinsBranches(t *testing.T) {
+	t.Parallel()
 	dir := buildFixture(t)
 	idx, err := LoadIndex(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	pins := filepath.Join(vaultOverride, "policy", "gate-pins.txt")
+	pins := filepath.Join(vaultPath(dir), "policy", "gate-pins.txt")
 	data, err := os.ReadFile(pins)
 	if err != nil {
 		t.Fatal(err)
@@ -128,6 +135,7 @@ func TestCheckGatePinsBranches(t *testing.T) {
 }
 
 func TestCheckAttributesBranches(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	writeAt(t, dir, ".gitattributes", "* text=auto eol=lf\n")
 	r := &Report{}
@@ -153,6 +161,7 @@ func TestCheckAttributesBranches(t *testing.T) {
 }
 
 func TestCheckCacheNotDir(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	writeAt(t, dir, ".cache", "file")
 	r := &Report{}
@@ -163,6 +172,7 @@ func TestCheckCacheNotDir(t *testing.T) {
 }
 
 func TestSignErrors(t *testing.T) {
+	t.Parallel()
 	dir := buildFixture(t)
 	idx, err := LoadIndex(dir)
 	if err != nil {
@@ -204,6 +214,7 @@ func TestSignErrors(t *testing.T) {
 // Each bad review file fails for its own reason, and the test checks
 // that reason, so deleting one check makes the test fail.
 func TestValidateReviewsErrors(t *testing.T) {
+	t.Parallel()
 	dir := buildFixture(t)
 	idx, err := LoadIndex(dir)
 	if err != nil {

@@ -28,6 +28,7 @@ func makeShellFunc(n int) []byte {
 }
 
 func TestCheckGoFunctions(t *testing.T) {
+	t.Parallel()
 	r := &Report{}
 	CheckFunctions(Entry{Path: "x.go", Content: goFunc(30)}, r)
 	if !r.OK() {
@@ -47,6 +48,7 @@ func TestCheckGoFunctions(t *testing.T) {
 }
 
 func TestCheckShellFunctions(t *testing.T) {
+	t.Parallel()
 	r := &Report{}
 	CheckFunctions(Entry{Path: "x.sh",
 		Content: makeShellFunc(30)}, r)
@@ -62,6 +64,7 @@ func TestCheckShellFunctions(t *testing.T) {
 }
 
 func TestShellBraceOnNextLine(t *testing.T) {
+	t.Parallel()
 	var b strings.Builder
 	b.WriteString("f()\n{\n")
 	for i := 0; i < 70; i++ {
@@ -77,6 +80,7 @@ func TestShellBraceOnNextLine(t *testing.T) {
 }
 
 func TestShellBraceInString(t *testing.T) {
+	t.Parallel()
 	var b strings.Builder
 	b.WriteString("f() {\n")
 	b.WriteString("echo \"}\"\n")
@@ -93,6 +97,7 @@ func TestShellBraceInString(t *testing.T) {
 }
 
 func TestShellHookFunction(t *testing.T) {
+	t.Parallel()
 	var b strings.Builder
 	b.WriteString("#!/usr/bin/env bash\n")
 	b.WriteString("f() {\n")
@@ -109,6 +114,7 @@ func TestShellHookFunction(t *testing.T) {
 }
 
 func TestShellIndentedCloseAndComment(t *testing.T) {
+	t.Parallel()
 	var b strings.Builder
 	b.WriteString("f() { # start\n")
 	for i := 0; i < 70; i++ {
@@ -124,6 +130,7 @@ func TestShellIndentedCloseAndComment(t *testing.T) {
 }
 
 func TestGoFuncLiteral(t *testing.T) {
+	t.Parallel()
 	var b strings.Builder
 	b.WriteString("package p\nvar f = func() {\n")
 	for i := 0; i < 70; i++ {

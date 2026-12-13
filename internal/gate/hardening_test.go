@@ -7,6 +7,7 @@ import (
 )
 
 func TestContentBatchLargeBinary(t *testing.T) {
+	t.Parallel()
 	idx := &Index{Entries: []Entry{
 		{Path: "big.png", NewSHA: "a", Size: 6_000_000},
 		{Path: "huge.png", NewSHA: "b", Size: 60_000_000},
@@ -27,6 +28,7 @@ func TestContentBatchLargeBinary(t *testing.T) {
 }
 
 func TestSecretPatternsHardening(t *testing.T) {
+	t.Parallel()
 	cases := []string{
 		"aws_secret" + "_access_key: abc",
 		`"aws_secret` + `_access_key": "abc"`,

@@ -339,6 +339,7 @@ func buildFakeGitTemplate() (string, error) {
 }
 
 func TestCopyTreeAndTemplateCache(t *testing.T) {
+	t.Parallel()
 	src := t.TempDir()
 	sub := filepath.Join(src, "sub")
 	if err := os.MkdirAll(sub, 0o755); err != nil {
@@ -375,6 +376,7 @@ func TestCopyTreeAndTemplateCache(t *testing.T) {
 }
 
 func TestTemplateCacheReuse(t *testing.T) {
+	t.Parallel()
 	r1, v1 := fixtureTemplate(t)
 	r2, v2 := fixtureTemplate(t)
 	if r1 == "" || r1 != r2 || v1 != v2 {

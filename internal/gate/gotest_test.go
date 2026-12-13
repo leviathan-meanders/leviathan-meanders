@@ -17,6 +17,7 @@ import (
 // name; a package with no test files is refused with "ran no tests"
 // (E-63).
 func TestGoTestJSONSkips(t *testing.T) {
+	t.Parallel()
 	stream := strings.Join([]string{
 		`{"Action":"start","Package":"a"}`,
 		`{"Action":"run","Package":"a","Test":"TestX"}`,
@@ -51,6 +52,7 @@ func TestGoTestJSONSkips(t *testing.T) {
 
 // TC-18: failures keep their output; build output is always kept.
 func TestGoTestJSONFailures(t *testing.T) {
+	t.Parallel()
 	stream := `{"Action":"output","Package":"a","Test":"TestF",` +
 		`"Output":"boom\n"}` + "\n" +
 		`{"Action":"output","Package":"a","Test":"TestP",` +
@@ -97,6 +99,7 @@ func (r repeatReader) Read(p []byte) (int, error) {
 // TC-18: the reader fails closed on a bad line, a line past its cap,
 // a stream past its cap, and a read error.
 func TestGoTestJSONFailsClosed(t *testing.T) {
+	t.Parallel()
 	bad := []io.Reader{
 		strings.NewReader("{\"Action\":\"pass\"}\nnot json\n"),
 		strings.NewReader(`{"Action":1}`),
@@ -117,6 +120,7 @@ func TestGoTestJSONFailsClosed(t *testing.T) {
 // another receiver name and through a method value, which no text
 // rule can see, and the reader refuses both by name.
 func TestGoTestJSONRealRun(t *testing.T) {
+	t.Parallel()
 	goBin, err := exec.LookPath("go")
 	if err != nil {
 		t.Fatalf("the go tool is needed: %v", err)

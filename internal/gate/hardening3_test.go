@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"io"
 	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -27,6 +26,7 @@ func TestReadBatchBinaryTruncate(t *testing.T) {
 }
 
 func TestTagOnBaseline(t *testing.T) {
+	t.Parallel()
 	dir, _ := attackRepo(t)
 	runGit(t, dir, "tag", "-a", "v1", "-m", "release")
 	tag := strings.TrimSpace(gitOrFail(t, dir, "rev-parse", "v1"))
@@ -38,6 +38,7 @@ func TestTagOnBaseline(t *testing.T) {
 }
 
 func TestCachePrunesOldFile(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	p := writeAt(t, dir, ".cache/old", "x")
 	old := time.Now().Add(-8 * 24 * time.Hour)
@@ -55,6 +56,7 @@ func TestCachePrunesOldFile(t *testing.T) {
 }
 
 func TestUsesValueEdges(t *testing.T) {
+	t.Parallel()
 	if _, ok := usesValue(`"uses": a@b`); !ok {
 		t.Fatal("a quoted uses key must be detected")
 	}
@@ -109,6 +111,7 @@ func TestLoadIndexBadRaw(t *testing.T) {
 }
 
 func TestCheckGateFilesUntracked(t *testing.T) {
+	t.Parallel()
 	dir := buildFixture(t)
 	writeAt(t, dir, "internal/gate/new.go",
 		"// SPDX-License-Identifier: Apache-2.0\npackage gate\n")
@@ -120,6 +123,7 @@ func TestCheckGateFilesUntracked(t *testing.T) {
 }
 
 func TestBadPathLong(t *testing.T) {
+	t.Parallel()
 	if !badPath(strings.Repeat("a", 241)) {
 		t.Fatal("a long path must fail")
 	}
@@ -136,6 +140,7 @@ func TestScanTextMissingVault(t *testing.T) {
 }
 
 func TestScanTagChainBad(t *testing.T) {
+	t.Parallel()
 	dir, _ := attackRepo(t)
 	m, err := loadDeny(dir)
 	if err != nil {
@@ -147,6 +152,7 @@ func TestScanTagChainBad(t *testing.T) {
 }
 
 func TestTagNoMain(t *testing.T) {
+	t.Parallel()
 	dir, key := attackRepo(t)
 	writeAt(t, dir, "a.txt", "1\n")
 	runGit(t, dir, "add", "-A")
@@ -172,6 +178,7 @@ func TestTagNoMain(t *testing.T) {
 }
 
 func TestTagChainNested(t *testing.T) {
+	t.Parallel()
 	dir, key := attackRepo(t)
 	writeAt(t, dir, "a.txt", "1\n")
 	runGit(t, dir, "add", "-A")
@@ -197,6 +204,7 @@ func TestTagChainNested(t *testing.T) {
 }
 
 func TestContentBatchFullChunks(t *testing.T) {
+	t.Parallel()
 	idx := &Index{Entries: []Entry{
 		{Path: "a.md", Size: 50_000_000, NewSHA: "a"},
 		{Path: "b.md", Size: 50_000_000, NewSHA: "b"},
@@ -212,6 +220,7 @@ func TestContentBatchFullChunks(t *testing.T) {
 }
 
 func TestSignTwoSpecs(t *testing.T) {
+	t.Parallel()
 	dir := buildFixture(t)
 	writeAt(t, dir, "specs/01-arch.md", goodSpec)
 	writeAt(t, dir, "specs/02-more.md", goodSpec)
@@ -233,9 +242,9 @@ func TestSignTwoSpecs(t *testing.T) {
 }
 
 func TestVerifyPushMissingDeny(t *testing.T) {
+	t.Parallel()
 	dir, _ := attackRepo(t)
-	if err := os.Remove(filepath.Join(vaultOverride, "policy",
-		"denylist.txt")); err != nil {
+	if err := os.Remove(denyListPath(dir)); err != nil {
 		t.Fatal(err)
 	}
 	if err := VerifyPush(dir, strings.NewReader("")); err == nil {
@@ -245,11 +254,10 @@ func TestVerifyPushMissingDeny(t *testing.T) {
 
 type errReader struct{}
 
-func (errReader) Read([]byte) (int, error) {
-	return 0, os.ErrClosed
-}
+func (errReader) Read([]byte) (int, error) { return 0, os.ErrClosed }
 
 func TestVerifyPushReadError(t *testing.T) {
+	t.Parallel()
 	dir, _ := attackRepo(t)
 	if err := VerifyPush(dir, errReader{}); err == nil {
 		t.Fatal("a read error must fail")
@@ -257,6 +265,7 @@ func TestVerifyPushReadError(t *testing.T) {
 }
 
 func TestCheckNameNoExt(t *testing.T) {
+	t.Parallel()
 	r := &Report{}
 	CheckName(Entry{Path: "no-extension"}, r)
 	if r.OK() {
@@ -265,6 +274,7 @@ func TestCheckNameNoExt(t *testing.T) {
 }
 
 func TestLicenseBlobError(t *testing.T) {
+	t.Parallel()
 	idx := &Index{SHAs: map[string]string{"LICENSE": "deadbeef"}}
 	r := &Report{}
 	CheckLicenseFile(idx, t.TempDir(), r)
@@ -274,9 +284,9 @@ func TestLicenseBlobError(t *testing.T) {
 }
 
 func TestTagToBlob(t *testing.T) {
+	t.Parallel()
 	dir, _ := attackRepo(t)
-	blob := strings.TrimSpace(gitOrFail(t, dir, "hash-object",
-		"-w", "--stdin"))
+	blob := strings.TrimSpace(gitOrFail(t, dir, "hash-object", "-w", "--stdin"))
 	runGit(t, dir, "update-ref", "refs/tags/v1", blob)
 	input := "refs/tags/v1 " + blob +
 		" refs/tags/v1 " + strings.Repeat("0", 40) + "\n"
@@ -285,10 +295,13 @@ func TestTagToBlob(t *testing.T) {
 	}
 }
 func TestWorkflowYAMLHardening(t *testing.T) {
+	t.Parallel()
 	sha := strings.Repeat("a", 40)
 	head := "name: x\npermissions:\n  contents: read\n" +
 		"jobs:\n  x:\n    runs-on: ubuntu-24.04\n" +
 		"    steps:\n      - uses: a@" + sha + "\n"
+	pushHead := "name: x\non: push\npermissions:\n  contents: read\n" +
+		"jobs:\n  x:\n    runs-on: ubuntu-24.04\n    steps:\n"
 	bad := []string{
 		"name: x\non: >-\n  pull_request_target\n" + head,
 		"name: x\non: push\npermissions:\n  contents: read\n" +
@@ -299,10 +312,7 @@ func TestWorkflowYAMLHardening(t *testing.T) {
 			"  issues: \"wr\\u0069te\"\n" +
 			"jobs:\n  x:\n    runs-on: ubuntu-24.04\n" +
 			"    steps:\n      - uses: a@" + sha + "\n",
-		"name: x\non: \"pull\\u005frequest\"\n" +
-			"permissions:\n  contents: read\n" +
-			"jobs:\n  x:\n    runs-on: ubuntu-24.04\n" +
-			"    steps:\n      - uses: a@" + sha + "\n",
+		"name: x\non: \"pull\\u005frequest\"\n" + head[len("name: x\n"):],
 		"name: x\non: pull_request\n" +
 			"permissions:\n  contents: read\n  issues:\n    write\n" +
 			"jobs:\n  x:\n    runs-on: ubuntu-24.04\n" +
@@ -311,12 +321,8 @@ func TestWorkflowYAMLHardening(t *testing.T) {
 			"jobs:\n  x:\n    &a permissions:\n      contents: write\n" +
 			"    runs-on: ubuntu-24.04\n" +
 			"    steps:\n      - uses: a@" + sha + "\n",
-		"name: x\non: push\npermissions:\n  contents: read\n" +
-			"jobs:\n  x:\n    runs-on: ubuntu-24.04\n" +
-			"    steps:\n      - &a uses: actions/checkout@v4\n",
-		"name: x\non: push\npermissions:\n  contents: read\n" +
-			"jobs:\n  x:\n    runs-on: ubuntu-24.04\n" +
-			"    steps:\n      - !!str uses: actions/checkout@v4\n",
+		pushHead + "      - &a uses: actions/checkout@v4\n",
+		pushHead + "      - !!str uses: actions/checkout@v4\n",
 	}
 	for _, body := range bad {
 		if workflowOK(body) {
@@ -326,11 +332,11 @@ func TestWorkflowYAMLHardening(t *testing.T) {
 }
 
 func TestBlockHeaderStrict(t *testing.T) {
-	for _, bad := range []string{
-		"run: >--", "run: >-2-", "run: |23", "run: |2+2",
-	} {
-		if blockHeader(bad) {
-			t.Errorf("%q must not be a block header", bad)
+	t.Parallel()
+	bad := []string{"run: >--", "run: >-2-", "run: |23", "run: |2+2"}
+	for _, s := range bad {
+		if blockHeader(s) {
+			t.Errorf("%q must not be a block header", s)
 		}
 	}
 	for _, good := range []string{
@@ -344,6 +350,7 @@ func TestBlockHeaderStrict(t *testing.T) {
 }
 
 func TestBlockSecretSpacing(t *testing.T) {
+	t.Parallel()
 	sha := strings.Repeat("a", 40)
 	body := "name: x\non: push\npermissions:\n  contents: read\n" +
 		"jobs:\n  x:\n    runs-on: ubuntu-24.04\n    steps:\n" +
@@ -371,6 +378,7 @@ func (z *zeroReader) Read(p []byte) (int, error) {
 }
 
 func TestReadBatchBodiesCap(t *testing.T) {
+	t.Parallel()
 	const size = 50_000_000
 	stream := io.MultiReader(
 		strings.NewReader("a blob 50000000\n"),

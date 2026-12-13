@@ -9,6 +9,7 @@ import (
 )
 
 func TestWriteReceiptWriteError(t *testing.T) {
+	t.Parallel()
 	dir := buildFixture(t)
 	idx, err := LoadIndex(dir)
 	if err != nil {
@@ -27,6 +28,7 @@ func TestWriteReceiptWriteError(t *testing.T) {
 }
 
 func TestVerifySkillNotPinned(t *testing.T) {
+	t.Parallel()
 	dir := buildFixture(t)
 	idx, err := LoadIndex(dir)
 	if err != nil {
@@ -38,7 +40,7 @@ func TestVerifySkillNotPinned(t *testing.T) {
 	if err := writeReceipt(dir, idx, rev, key); err != nil {
 		t.Fatal(err)
 	}
-	pins := filepath.Join(vaultOverride, "policy", "skill-pins.txt")
+	pins := filepath.Join(vaultPath(dir), "policy", "skill-pins.txt")
 	data, err := os.ReadFile(pins)
 	if err != nil {
 		t.Fatal(err)
@@ -55,6 +57,7 @@ func TestVerifySkillNotPinned(t *testing.T) {
 }
 
 func TestVerifyUnknownSkill(t *testing.T) {
+	t.Parallel()
 	dir := buildFixture(t)
 	idx, err := LoadIndex(dir)
 	if err != nil {
@@ -77,12 +80,14 @@ func TestVerifyUnknownSkill(t *testing.T) {
 }
 
 func TestPruneCacheSubdir(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	writeAt(t, dir, ".cache/sub/x", "x")
 	checkCache(dir, &Report{}, maxCacheBytes, 100)
 }
 
 func TestCheckSecretsPath(t *testing.T) {
+	t.Parallel()
 	token := "sk_" + "live_" + strings.Repeat("a", 24)
 	r := &Report{}
 	CheckSecrets(Entry{Path: token}, r)
@@ -92,6 +97,7 @@ func TestCheckSecretsPath(t *testing.T) {
 }
 
 func TestValidateReviewsMissingPins(t *testing.T) {
+	t.Parallel()
 	dir := buildFixture(t)
 	idx, err := LoadIndex(dir)
 	if err != nil {
@@ -100,7 +106,7 @@ func TestValidateReviewsMissingPins(t *testing.T) {
 	rev := Reviews{Author: "author", Waves: []string{"w"},
 		Skills: skillRecords(t, dir, idx)}
 	if err := os.Remove(
-		filepath.Join(vaultOverride, "policy",
+		filepath.Join(vaultPath(dir), "policy",
 			"skill-pins.txt")); err != nil {
 		t.Fatal(err)
 	}
@@ -110,6 +116,7 @@ func TestValidateReviewsMissingPins(t *testing.T) {
 }
 
 func TestCheckCacheWalk(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	writeAt(t, dir, ".cache/sub/x", "x")
 	r := &Report{}
@@ -120,6 +127,7 @@ func TestCheckCacheWalk(t *testing.T) {
 }
 
 func TestCheckLicenseSourceSkip(t *testing.T) {
+	t.Parallel()
 	r := &Report{}
 	CheckLicense(Entry{Path: "x.md",
 		Content: []byte("no header")}, r)

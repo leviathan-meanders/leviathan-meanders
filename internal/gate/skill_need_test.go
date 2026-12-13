@@ -12,6 +12,7 @@ import (
 
 // TC-165, TC-166: A1A6 path-scoped skill selection (Medium profile).
 func TestRequiredSkillsScoped(t *testing.T) {
+	t.Parallel()
 	empty := requiredSkills([]string{})
 	if len(empty) != 12 {
 		t.Fatalf("empty change needs 12 skills, got %d: %v",
@@ -57,6 +58,7 @@ func TestRequiredSkillsScoped(t *testing.T) {
 // TC-167, E-100: a CUDA path fails closed to all 44 skills plus
 // misra-safety-rules/review (45 records total).
 func TestRequiredSkillsCuda(t *testing.T) {
+	t.Parallel()
 	for _, changed := range [][]string{
 		{"engine_cuda/k.cu"}, {"Engine_CUDA/k.cu"},
 		{"AGENTS.md", "docs/a.md", "engine_cuda/k.cu"},
@@ -77,6 +79,7 @@ func TestRequiredSkillsCuda(t *testing.T) {
 // E-101: a path that cannot be trusted may be CUDA code on Windows,
 // so it fails closed to all 44 skills + MISRA.
 func TestRequiredSkillsDoubtNeedsMisra(t *testing.T) {
+	t.Parallel()
 	cases := map[string]string{
 		"ENGINE~1/k.cu":           "Windows reads another way",
 		"docs/../internal/gate/a": `has a "." or ".." segment`,
@@ -101,6 +104,7 @@ func TestRequiredSkillsDoubtNeedsMisra(t *testing.T) {
 // TC-169, E-101: unknown paths, links, and too many paths fail closed
 // to all 44 skills + MISRA.
 func TestRequiredSkillsFailClosed(t *testing.T) {
+	t.Parallel()
 	need := requiredSkills(nil)
 	if len(need) != 45 || need[misraReview] != needAll {
 		t.Fatalf("unknown paths need 44 skills and the MISRA review, "+
@@ -119,6 +123,7 @@ func TestRequiredSkillsFailClosed(t *testing.T) {
 // TC-168: the skill list holds exactly the 44 skill folders, so a new
 // skill folder cannot be left out of the gate.
 func TestSkillMapCoversEverySkill(t *testing.T) {
+	t.Parallel()
 	dir := filepath.Join("..", "..", ".opencode", "skills")
 	ents, err := os.ReadDir(dir)
 	if err != nil {
@@ -143,6 +148,7 @@ func TestSkillMapCoversEverySkill(t *testing.T) {
 }
 
 func TestMissingSkillNamesSkill(t *testing.T) {
+	t.Parallel()
 	need := map[string]string{"b": "why b", "a": "why a"}
 	err := missingSkill(need, map[string]bool{"b": true})
 	if err == nil || !strings.Contains(err.Error(), `"a"`) ||
@@ -156,6 +162,7 @@ func TestMissingSkillNamesSkill(t *testing.T) {
 }
 
 func TestKnownSkillAndFile(t *testing.T) {
+	t.Parallel()
 	if !knownSkill(misraReview) || !knownSkill("tdd-review") ||
 		knownSkill("nope") {
 		t.Fatal("knownSkill is wrong")
@@ -166,6 +173,7 @@ func TestKnownSkillAndFile(t *testing.T) {
 }
 
 func TestShowPathCut(t *testing.T) {
+	t.Parallel()
 	if got := showPath(strings.Repeat("a", 90)); !strings.HasSuffix(
 		got, "...") || len(got) > 70 {
 		t.Fatalf("a long path must be cut: %q", got)
@@ -220,6 +228,7 @@ func keys(m map[string]string) []string {
 // isCudaPath against a fixed table, so the fuzz oracle that uses it
 // rests on cases a person checked.
 func TestIsCudaPathTable(t *testing.T) {
+	t.Parallel()
 	yes := []string{"engine_cuda", "Engine_Cuda/x", "a/b.cu", "b.CUH"}
 	no := []string{"engine_cudax/a", "xengine_cuda/a", "a.cux",
 		"a.cu.txt", "docs/cuda.md", "engine-cuda/a"}
@@ -237,6 +246,7 @@ func TestIsCudaPathTable(t *testing.T) {
 
 // A path named exactly like the CUDA folder needs the MISRA review.
 func TestRequiredSkillsCudaFolderName(t *testing.T) {
+	t.Parallel()
 	for _, p := range []string{"engine_cuda", "ENGINE_CUDA", "x/k.cu",
 		"x/k.CUH"} {
 		if requiredSkills([]string{p})[misraReview] == "" {
@@ -248,6 +258,7 @@ func TestRequiredSkillsCudaFolderName(t *testing.T) {
 // A changed link or submodule may point at CUDA code, so both need the
 // MISRA review, and a removed one still counts.
 func TestRequiredForLinkNeedsMisra(t *testing.T) {
+	t.Parallel()
 	for _, m := range []string{"120000", "160000"} {
 		idx := &Index{Changed: []string{"docs/l"},
 			Modes: map[string]string{"docs/l": m}}
@@ -270,6 +281,7 @@ func TestRequiredForLinkNeedsMisra(t *testing.T) {
 // E-105: a submodule turned into a plain file is still a link for the
 // MISRA need, because the old mode may have pointed at CUDA code.
 func TestLoadIndexSubmoduleToFile(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	runGit(t, dir, "init", "-q")
 	writeAt(t, dir, "docs/a.md", "a\n")

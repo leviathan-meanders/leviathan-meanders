@@ -15,7 +15,9 @@ hook. `n/a` means the rule does not apply to this repository.
 
 | Rule | Meanders | Leviathan | Ours | Status |
 |---|---|---|---|---|
-| 100% tests pass | yes | yes | yes | push |
+| 100% tests pass | yes | yes | yes (incl. Tier 2 parallel `internal/gate` tests + SHA-256 bare-remote hook E2E `hook_bare_e2e_test.go`) | push |
+| Flaky-test hunt (shuffle and count) | yes | yes | `scripts/heavy-go.sh flaky` (`heavy.yml`) | nightly |
+| Bare-remote hook E2E (SHA-256) | no | yes | `hook_bare_e2e_test.go` | push |
 | No skipped or disabled tests | yes | yes | yes | gate |
 | Coverage at least 95% | yes | yes | yes | push |
 | Mutation at least 95% | 90% | 95% | 95% | nightly |
@@ -30,7 +32,7 @@ hook. `n/a` means the rule does not apply to this repository.
 | Benchmarks on hot paths | yes | yes | matcher only | nightly (10% guard in full nightly/release runs) |
 | One branch, no force-push | yes | yes | yes | policy |
 | No hook bypass | yes | yes | yes | policy |
-| Deterministic builds | yes | yes | planned | later |
+| Deterministic builds | yes | yes | `scripts/heavy-repro.sh` (`heavy.yml`) | nightly |
 | Rust safety evidence (clippy, deny, audit, fuzz, mutants, Miri, Kani) | no | no | planned: fast checks at commit, heavy checks nightly and at release (ADR-0018, ADR-0020) | later |
 | MISRA C++:2023 (rule-mapped clang-tidy profile plus the misra-safety-rules review) | no | yes | planned: every commit that changes CUDA code, a changed link or submodule, a doubtful path, or an unknown change (ADR-0018) | later |
 | Lean 4 proofs build with no gaps | no | no | planned: commit and release (ADR-0018) | later |
@@ -63,9 +65,11 @@ hook. `n/a` means the rule does not apply to this repository.
   2026-12-13 (ADR-0020) to run all Tier 3 heavy tests nightly and at
   release while keeping the freeze on the latest heavy run on `main`.
   GitHub issues are still our review ledger.
-- Deterministic builds, SBOM, and the dependency whitelist become hard
-  blocks when the release pipeline lands. They are listed here so they
-  are not forgotten.
+- Deterministic builds of `cmd/lm-gate` are enforced nightly and at
+  release by `scripts/heavy-repro.sh` in `heavy.yml`, while full
+  reproducible release packaging, SBOM, and the dependency whitelist
+  become hard blocks when the release pipeline lands. They are listed
+  here so they are not forgotten.
 - The cache cap was 2 GB in Leviathan. The owner raised it to 4 GB with
   one root for every tool (ADR-0003). It is a decision, not a lowered
   gate: the old 2 GB covered one tool, the new 4 GB covers all of them.

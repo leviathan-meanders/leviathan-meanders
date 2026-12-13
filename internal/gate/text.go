@@ -9,14 +9,19 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"unicode/utf8"
 )
 
 var bomUTF8 = []byte{0xEF, 0xBB, 0xBF}
 
-// vaultOverride is set only by tests. Production code never reads
-// the environment for the vault path.
-var vaultOverride string
+// vaultOverrides and vaultDefault are set only by tests. Production
+// code never reads the environment for the vault path.
+var (
+	vaultOverrides sync.Map
+	vaultDefaultMu sync.RWMutex
+	vaultDefault   string
+)
 
 // CheckEncoding validates UTF-8, BOM, NUL bytes, and line endings.
 func CheckEncoding(e Entry, r *Report) {
@@ -323,8 +328,14 @@ func denyListPath(root string) string {
 }
 
 func vaultPath(root string) string {
-	if vaultOverride != "" {
-		return vaultOverride
+	if v, ok := vaultOverrides.Load(filepath.Clean(root)); ok {
+		return v.(string)
+	}
+	vaultDefaultMu.RLock()
+	def := vaultDefault
+	vaultDefaultMu.RUnlock()
+	if def != "" {
+		return def
 	}
 	return filepath.Join(root, "..", "leviathan-meanders-vault")
 }

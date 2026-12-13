@@ -27,6 +27,7 @@ func miscWant(t *testing.T, r *Report, want ...string) {
 // TC-12, TC-117: the cache caps count every folder and file, and a cache
 // exactly at a cap passes.
 func TestMutationMiscCacheCaps(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	writeAt(t, root, ".cache/f.bin", "12345")
 	r := &Report{}
@@ -41,6 +42,7 @@ func TestMutationMiscCacheCaps(t *testing.T) {
 // TC-117: the walk stops once it has visited more than twice the
 // entry cap; the cache root alone is one visit.
 func TestMutationMiscCacheWalkLimit(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	r := &Report{}
 	checkCache(root, r, 100, 0)
@@ -56,7 +58,7 @@ func TestMutationMiscKeyLength(t *testing.T) {
 		t.Fatalf("a 16-byte key must be read: %v", err)
 	}
 	useVault(t, t.TempDir())
-	writeAt(t, vaultOverride, "policy/gate.key", strings.Repeat("k", 15))
+	writeAt(t, vaultPath("/repo"), "policy/gate.key", strings.Repeat("k", 15))
 	if _, err := readKey("/repo"); err == nil ||
 		err.Error() != "the vault key is too short" {
 		t.Fatalf("a 15-byte key must be too short: %v", err)
@@ -66,6 +68,7 @@ func TestMutationMiscKeyLength(t *testing.T) {
 // TC-23: the canonical receipt sorts skills by name, ascending, and
 // keeps the order of records that share a name.
 func TestMutationMiscCanonicalOrder(t *testing.T) {
+	t.Parallel()
 	r := &Receipt{Skills: []SkillRecord{
 		{Name: "b", Hash: "1"}, {Name: "a", Hash: "2"},
 	}}
@@ -84,6 +87,7 @@ func TestMutationMiscCanonicalOrder(t *testing.T) {
 
 // TC-23: only known skill names are known.
 func TestMutationMiscKnownSkill(t *testing.T) {
+	t.Parallel()
 	if !knownSkill("code-review") {
 		t.Fatal("code-review is a known skill")
 	}
@@ -95,6 +99,7 @@ func TestMutationMiscKnownSkill(t *testing.T) {
 // TC-25: only the adversarial reviewer must differ from the author;
 // a builder skill attested in the author's session signs and verifies.
 func TestMutationMiscBuilderAuthorSession(t *testing.T) {
+	t.Parallel()
 	dir := buildFixture(t)
 	idx, err := LoadIndex(dir)
 	if err != nil {
@@ -147,6 +152,7 @@ func miscFullBodies() map[int]string {
 // TC-31, TC-35: every section 1 to 9 must exist, sections 1 to 8 need a
 // body, and section 9 must say None.
 func TestMutationMiscSpecSections(t *testing.T) {
+	t.Parallel()
 	r := &Report{}
 	checkSpecFile(miscSpec(miscFullBodies()), r)
 	miscWant(t, r)
@@ -170,6 +176,7 @@ func TestMutationMiscSpecSections(t *testing.T) {
 // TC-61: a repeated section number is out of order, and text before
 // the first heading belongs to no section.
 func TestMutationMiscParseSpec(t *testing.T) {
+	t.Parallel()
 	s := parseSpec([]byte("## 1. A\nx\n## 1. B\n"))
 	if !s.badOrder || !s.dup {
 		t.Fatalf("a repeated heading must be out of order: %+v", s)
@@ -183,6 +190,7 @@ func TestMutationMiscParseSpec(t *testing.T) {
 // TC-115: cutting a part that is not a flags name keeps the flags
 // count, and a path exactly max bytes long is still joined.
 func TestMutationMiscTomlPath(t *testing.T) {
+	t.Parallel()
 	p := &tomlPath{}
 	p.push("ab")
 	p.cut(0)
@@ -200,6 +208,7 @@ func TestMutationMiscTomlPath(t *testing.T) {
 
 // TC-115: an empty quoted string is a readable value.
 func TestMutationMiscReadEmptyString(t *testing.T) {
+	t.Parallel()
 	w := &leafWalker{src: `""x`}
 	s, ok := w.readString()
 	if !ok || s != "" || w.pos != 2 {

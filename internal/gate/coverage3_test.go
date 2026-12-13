@@ -10,12 +10,13 @@ import (
 )
 
 func TestWriteReceiptError(t *testing.T) {
+	t.Parallel()
 	dir := buildFixture(t)
 	idx, err := LoadIndex(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	writeAt(t, vaultOverride, "receipts", "not a folder")
+	writeAt(t, vaultPath(dir), "receipts", "not a folder")
 	rev := Reviews{Author: "author", Waves: []string{"w"},
 		Skills: skillRecords(t, dir, idx)}
 	key := []byte(strings.Repeat("k", 32))
@@ -25,12 +26,14 @@ func TestWriteReceiptError(t *testing.T) {
 }
 
 func TestPeeledError(t *testing.T) {
+	t.Parallel()
 	if _, err := peeled(t.TempDir(), "nope"); err == nil {
 		t.Fatal("a bad ref must fail")
 	}
 }
 
 func TestScanCommitError(t *testing.T) {
+	t.Parallel()
 	m, err := newDenyMatcher([]string{"private.example"})
 	if err != nil {
 		t.Fatal(err)
@@ -41,6 +44,7 @@ func TestScanCommitError(t *testing.T) {
 }
 
 func TestScanTagError(t *testing.T) {
+	t.Parallel()
 	m, err := newDenyMatcher([]string{"private.example"})
 	if err != nil {
 		t.Fatal(err)
@@ -51,12 +55,14 @@ func TestScanTagError(t *testing.T) {
 }
 
 func TestBlobHashMissing(t *testing.T) {
+	t.Parallel()
 	if _, err := blobHash(t.TempDir(), &Index{}, "x"); err == nil {
 		t.Fatal("a missing blob must fail")
 	}
 }
 
 func TestCheckGateFilesNotRepo(t *testing.T) {
+	t.Parallel()
 	r := &Report{}
 	CheckGateFiles(t.TempDir(), r)
 	if r.OK() {
@@ -65,6 +71,7 @@ func TestCheckGateFilesNotRepo(t *testing.T) {
 }
 
 func TestVerifyInvalidJSON(t *testing.T) {
+	t.Parallel()
 	dir := buildFixture(t)
 	idx, err := LoadIndex(dir)
 	if err != nil {
@@ -83,6 +90,7 @@ func TestVerifyInvalidJSON(t *testing.T) {
 }
 
 func TestAllZero(t *testing.T) {
+	t.Parallel()
 	cases := map[string]bool{
 		"": true, "000": true, "001": false, "abc": false,
 	}
@@ -94,6 +102,7 @@ func TestAllZero(t *testing.T) {
 }
 
 func TestCheckAttributesDeleted(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	writeAt(t, dir, ".gitattributes", "* text=auto eol=lf\n")
 	idx := &Index{Entries: []Entry{{
@@ -107,6 +116,7 @@ func TestCheckAttributesDeleted(t *testing.T) {
 }
 
 func TestVerifyPushDenyMessage(t *testing.T) {
+	t.Parallel()
 	dir, key := attackRepo(t)
 	writeAt(t, dir, "a.txt", "1\n")
 	runGit(t, dir, "add", "-A")
@@ -130,6 +140,7 @@ func TestVerifyPushDenyMessage(t *testing.T) {
 }
 
 func TestLoadIndexNoHead(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	runGit(t, dir, "init", "-q")
 	writeAt(t, dir, "x.txt", "x\n")
@@ -144,6 +155,7 @@ func TestLoadIndexNoHead(t *testing.T) {
 }
 
 func TestCheckAttributesBadJSON(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	idx := &Index{Entries: []Entry{{
 		Path:    ".gitattributes",
@@ -157,6 +169,7 @@ func TestCheckAttributesBadJSON(t *testing.T) {
 }
 
 func TestReviewJSONRoundTrip(t *testing.T) {
+	t.Parallel()
 	rev := Reviews{Author: "a", Waves: []string{"w"},
 		Issues: []int{1}, Skills: fakeSkills()}
 	data, err := json.Marshal(rev)

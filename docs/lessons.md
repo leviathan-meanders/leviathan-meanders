@@ -1667,3 +1667,68 @@ private names, domains, tokens, or user data.
   rulebook/spec/manual copy after rule changes, cite proving regression
   tests, and CI/workflow timeout tuning across Go test runs).
 - Escalated: owner order, 2026-12-13 (`ADR-0020`).
+
+## L-041: Live 3m/6m/10m watchdog, read-only reviewers, mandatory 6-worker workflow, and Brick B/C gate hardening
+
+- Date: 2026-12-13.
+- Symptom: A canary reviewer stalled in issue `#19` after invoking a
+  shell command (`run_command`) with nested quotes while checking file
+  geometry, even though Tier 1 already validates `400/60/80` limits.
+  Meanwhile, sequential single-worker execution and unparallelized
+  `internal/gate` tests slowed iteration, `skill_scope.go` needed
+  hardened path/segment triggers and PHP 8.3+ XenForo alignment, and
+  Tier 2/Tier 3 lacked a flaky-test hunt, reproducible build check, and
+  SHA-256 bare-remote hook end-to-end test.
+- Cause: Watchdog rules used a passive 5m/10m cadence without an armed
+  live coordinator timer or a strict ban on reviewer shell commands;
+  parallel 6-worker execution was only default rather than mandatory;
+  `internal/gate` tests did not run in parallel with `sync.Map`
+  (`vaultOverrides`) per-root vault overrides in `internal/gate/text.go`
+  and `sync.Once` fixture template caching in
+  `internal/gate/tpl_cache_test.go`; and Brick C gate checks were still
+  pending in 4b.
+- Fix:
+  1. **Live watchdog and read-only reviewers:** Updated
+     `docs/agent-watchdog.md`, `docs/review-protocol.md`, `AGENTS.md`
+     (§14, §14.1), and `specs/00-gates.md` (`E-110`, `TC-50`) to arm a
+     live coordinator timer (`schedule`, `180s`, `TimerCondition: "any"`)
+     for every review wave and parallel coding wave: at 3m silent, check
+     states, nudge via `send_message`, and re-arm `180s`; at 6m silent,
+     kill, log in review notes and a `stalled` GitHub issue
+     (`[WATCH] <run> <skill> stalled`), and respawn on the same frozen
+     pack; at 10m wave cap, escalate to the owner if a replacement also
+     stalls. Reviewers must use `read_file` only on the review pack and
+     never call `run_command`.
+  2. **Mandatory 6-worker parallel coding + Brick B Tier 2 speedup:**
+     Updated `AGENTS.md` (§2 law 7, §14), `ADR-0020`, `specs/00-gates.md`
+     (`REQ-00-002`), and `ROADMAP.md` so independent coding or
+     file-editing tasks MUST run in parallel with up to 6 workers on
+     strictly disjoint files/folders (no worktrees, single commit
+     coordinator), and parallelized `internal/gate` tests
+     (`t.Parallel()`, `sync.Map` via `vaultOverrides` for per-root vault
+     overrides in `internal/gate/text.go`, and `sync.Once` for fixture
+     template caching in `internal/gate/tpl_cache_test.go`).
+  3. **Brick C skill scoping + flaky/repro/bare-remote gates:** Updated
+     `xenforo-connector-review` for PHP 8.3+ safety, hardened
+     `internal/gate/skill_scope.go` triggers, added `scripts/heavy-go.sh
+     flaky` (shuffle/count hunt) and `scripts/heavy-repro.sh` in
+     `.github/workflows/heavy.yml`, and added SHA-256 bare-remote hook
+     end-to-end tests (`internal/gate/hook_bare_e2e_test.go`), syncing
+     `specs/00-gates.md`, `docs/hard-block-matrix.md`, and `ROADMAP.md`.
+  4. **Owner authorization (2026-12-13):** Owner authorized edits to
+     `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `.opencode/skills/`,
+     `.github/workflows/`, `scripts/`, `internal/gate/`, and
+     `specs/00-gates.md`.
+- Lesson: Enforce liveness with a live `180s` coordinator timer, ban
+  shell calls in read-only reviewers so Tier 1 handles geometry, mandate
+  disjoint 6-worker parallelism for independent edits, and keep every
+  matrix/spec/roadmap copy aligned in the same wave.
+- Test: Tier 1 gate, Tier 2 parallel `internal/gate` suite +
+  `hook_bare_e2e_test.go`, `skill_scope` tests,
+  `TestUseVaultForPerRootIsolation`, `TestReproScript`,
+  `TestSkillScopeNoFalseSubstrings`, `TestHookBarePrePushCleanPass`,
+  `TestHeavyGoScope`, `TestHeavyWorkflowJobs`, `TestCitedSpecIDsExist`,
+  and `TestLiveSkillCounts`.
+- Repeated: repeats L-004, L-023, L-024, and L-040 (rulebook/spec/matrix
+  sweep across all copies and reviewer/watchdog process hardening).
+- Escalated: owner order, 2026-12-13.

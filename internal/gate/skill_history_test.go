@@ -14,6 +14,7 @@ import (
 // upto, a missing line, or a grafts file is refused. Moving a local
 // tracking ref changes nothing.
 func TestVerifyRefRetiredSkillPin(t *testing.T) {
+	t.Parallel()
 	dir := buildFixture(t)
 	commitAll(t, dir, "root")
 	root := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD"))
@@ -22,12 +23,13 @@ func TestVerifyRefRetiredSkillPin(t *testing.T) {
 	writeAt(t, dir, "docs/b.md", "b\n")
 	commitAll(t, dir, "next")
 	signCommit(t, dir, file)
-	pins := filepath.Join(vaultOverride, "policy", "skill-pins.txt")
+	vault := vaultPath(dir)
+	pins := filepath.Join(vault, "policy", "skill-pins.txt")
 	data, err := os.ReadFile(pins)
 	if err != nil {
 		t.Fatal(err)
 	}
-	writeAt(t, vaultOverride, "policy/skill-pins.txt",
+	writeAt(t, vault, "policy/skill-pins.txt",
 		strings.Replace(string(data), old+"  "+file,
 			strings.Repeat("f", 64)+"  "+file, 1))
 	check := func(ref string, pass bool, why string) {
@@ -43,24 +45,24 @@ func TestVerifyRefRetiredSkillPin(t *testing.T) {
 	}
 	hist := "policy/" + pinHistoryFile
 	check(root, false, "no history line")
-	writeAt(t, vaultOverride, hist, old+"  "+file+"  retired=x\n")
+	writeAt(t, vault, hist, old+"  "+file+"  retired=x\n")
 	check(root, false, "a line without upto")
-	writeAt(t, vaultOverride, hist, old+"  "+file+"  upto="+root+"\n")
+	writeAt(t, vault, hist, old+"  "+file+"  upto="+root+"\n")
 	check(root, true, "the upto commit itself")
 	check("HEAD", false, "a commit after the upto commit")
 	runGit(t, dir, "update-ref", "refs/remotes/origin/main", "HEAD")
 	check("HEAD", false, "a moved tracking ref")
 	head := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD"))
-	writeAt(t, vaultOverride, hist, old+"  "+file+"  upto="+head+"\n")
+	writeAt(t, vault, hist, old+"  "+file+"  upto="+head+"\n")
 	check(root, true, "a commit before the upto commit")
 	big := strings.Repeat(old+"  "+file+"  upto="+head+"\n",
 		maxPinHistory+1)
-	writeAt(t, vaultOverride, hist, big)
+	writeAt(t, vault, hist, big)
 	check(root, false, "a history list over the cap")
 	missing := strings.Repeat("e", len(head))
-	writeAt(t, vaultOverride, hist, old+"  "+file+"  upto="+missing+"\n")
+	writeAt(t, vault, hist, old+"  "+file+"  upto="+missing+"\n")
 	check(root, false, "an upto commit that is not in the repository")
-	writeAt(t, vaultOverride, hist, old+"  "+file+"  upto="+head+"\n")
+	writeAt(t, vault, hist, old+"  "+file+"  upto="+head+"\n")
 	writeAt(t, dir, ".git/shallow", root+"\n")
 	check(root, false, "a shallow file")
 	if err := os.Remove(filepath.Join(dir, ".git", "shallow")); err != nil {
@@ -95,6 +97,7 @@ func signCommit(t *testing.T, dir, file string) string {
 }
 
 func TestIsSkillHash(t *testing.T) {
+	t.Parallel()
 	if !isSkillHash(strings.Repeat("a", 64)) ||
 		isSkillHash(strings.Repeat("A", 64)) ||
 		isSkillHash(strings.Repeat("a", 63)) ||

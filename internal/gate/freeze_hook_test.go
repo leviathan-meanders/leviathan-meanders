@@ -111,6 +111,7 @@ func runHook(t *testing.T, dir, name string, args []string,
 }
 
 func TestCommitMsgHookPassesAndFails(t *testing.T) {
+	t.Parallel()
 	dir := commitMsgRepo(t, "exit 0\n")
 	msg := messageFile(t, "feat: x\n")
 	if out, code := runHook(t, dir, "commit-msg", []string{msg}, ""); code != 0 {
@@ -123,6 +124,7 @@ func TestCommitMsgHookPassesAndFails(t *testing.T) {
 }
 
 func TestCommitMsgHookRefusals(t *testing.T) {
+	t.Parallel()
 	dir := commitMsgRepo(t, "exit 0\n")
 	out, code := runHook(t, dir, "commit-msg", nil, "")
 	if code != 1 || !strings.Contains(out, "message file") {
@@ -148,6 +150,7 @@ func TestCommitMsgHookRefusals(t *testing.T) {
 }
 
 func TestCommitMsgHookTimeout(t *testing.T) {
+	t.Parallel()
 	dir := commitMsgRepo(t, "exit 0\n")
 	bin := filepath.Join(t.TempDir(), "bin")
 	if err := os.MkdirAll(bin, 0o755); err != nil {
@@ -193,6 +196,7 @@ func prePushFreezeRepo(t *testing.T, gateBody string) string {
 }
 
 func TestPrePushFreezeOnlyForMain(t *testing.T) {
+	t.Parallel()
 	dir := prePushFreezeRepo(t, "exit 0")
 	head := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD"))
 	zero := strings.Repeat("0", len(head))
@@ -226,6 +230,7 @@ func TestPrePushFreezeOnlyForMain(t *testing.T) {
 }
 
 func TestPrePushFreezeFailureStopsTier2(t *testing.T) {
+	t.Parallel()
 	gate := "case \"$*\" in *\"freeze --push\"*) exit 1;; esac\n" +
 		"exit 0"
 	dir := prePushFreezeRepo(t, gate)
@@ -251,6 +256,7 @@ func TestPrePushFreezeFailureStopsTier2(t *testing.T) {
 }
 
 func TestCommitMsgHookArgs(t *testing.T) {
+	t.Parallel()
 	body := "#!/usr/bin/env bash\n" +
 		"printf '%s\\n' \"$*\" >> \"$LOG\"\ncat \"$3\" >> \"$LOG\"\n" +
 		"exit 0\n"
@@ -272,6 +278,7 @@ func TestCommitMsgHookArgs(t *testing.T) {
 }
 
 func TestCommitMsgHookMissingTimeout(t *testing.T) {
+	t.Parallel()
 	dir := commitMsgRepo(t, "exit 0\n")
 	bin := filepath.Join(t.TempDir(), "bin")
 	if err := os.MkdirAll(bin, 0o755); err != nil {
@@ -290,6 +297,7 @@ func TestCommitMsgHookMissingTimeout(t *testing.T) {
 }
 
 func TestCommitMsgHookTimeoutArgs(t *testing.T) {
+	t.Parallel()
 	dir := commitMsgRepo(t, "exit 0\n")
 	bin := filepath.Join(t.TempDir(), "bin")
 	if err := os.MkdirAll(bin, 0o755); err != nil {
@@ -321,6 +329,7 @@ func TestCommitMsgHookTimeoutArgs(t *testing.T) {
 }
 
 func TestPrePushFreezeTimeoutArgs(t *testing.T) {
+	t.Parallel()
 	dir := prePushFreezeRepo(t, "exit 0")
 	head := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD"))
 	zero := strings.Repeat("0", len(head))
@@ -356,6 +365,7 @@ func TestPrePushFreezeTimeoutArgs(t *testing.T) {
 }
 
 func TestPostCommitBudget(t *testing.T) {
+	t.Parallel()
 	body, err := os.ReadFile(filepath.Join("..", "..", ".githooks",
 		"post-commit"))
 	if err != nil {
@@ -368,6 +378,7 @@ func TestPostCommitBudget(t *testing.T) {
 }
 
 func TestPrePushRefusesOtherRemote(t *testing.T) {
+	t.Parallel()
 	dir := prePushFreezeRepo(t, "exit 0")
 	head := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD"))
 	zero := strings.Repeat("0", len(head))

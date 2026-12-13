@@ -15,6 +15,7 @@ import (
 // in a package pass with no test run; the reader refuses both. A
 // normal package passes; a package with no test files is refused.
 func TestRound13ZeroTestPackages(t *testing.T) {
+	t.Parallel()
 	goBin, err := exec.LookPath("go")
 	if err != nil {
 		t.Fatalf("the go tool is needed: %v", err)
@@ -69,6 +70,7 @@ func TestRound13ZeroTestPackages(t *testing.T) {
 // TC-18, E-63: a real build-fail event carries only ImportPath; the
 // failure is named after its package, never an empty name.
 func TestRound13BuildFailName(t *testing.T) {
+	t.Parallel()
 	stream := `{"ImportPath":"q [q.test]","Action":"build-output",` +
 		`"Output":"q.go:1: bad\n"}` + "\n" +
 		`{"ImportPath":"q [q.test]","Action":"build-fail"}` + "\n" +
@@ -90,6 +92,7 @@ func TestRound13BuildFailName(t *testing.T) {
 
 // TC-18, E-63: platform names are read the way go/build reads them.
 func TestRound13PlatformNames(t *testing.T) {
+	t.Parallel()
 	bad := []string{"a_darwin.b_test.go", "x_plan9.y_test.go",
 		"a_plan9_test.go", "a_linux_arm64_test.go",
 		"a_darwin_amd64_test.go", "x_windows_386_test.go"}
@@ -113,6 +116,7 @@ func TestRound13PlatformNames(t *testing.T) {
 // TC-18, E-64: Go files where go test ./... never looks, and a nested
 // go.mod, are refused; the root go.mod and normal files pass.
 func TestRound13GoLayout(t *testing.T) {
+	t.Parallel()
 	bad := []string{"internal/gate/testdata/x_test.go",
 		"vendor/a/b.go", "internal/_old/x_test.go",
 		"internal/.hidden/x.go", "internal/gate/_x_test.go",
@@ -143,6 +147,7 @@ func TestRound13GoLayout(t *testing.T) {
 
 // TC-18: only the exact line //go:build integration is allowed.
 func TestRound13IntegrationExact(t *testing.T) {
+	t.Parallel()
 	for _, bad := range []string{
 		" //go:build integration\npackage x\n",
 		"//go:build integration \npackage x\n",

@@ -58,6 +58,7 @@ func citedIDs(t *testing.T, globs ...string) map[string]string {
 // REQ-00-049: every test, edge-case, and requirement ID that a gate
 // test cites is one row in spec 00, so test labels cannot drift.
 func TestCitedSpecIDsExist(t *testing.T) {
+	t.Parallel()
 	root := filepath.Join("..", "..")
 	rows := specRowCounts(t, filepath.Join(root, "specs", "00-gates.md"))
 	if len(rows) < 100 {
@@ -80,6 +81,7 @@ func TestCitedSpecIDsExist(t *testing.T) {
 
 // The row finder counts duplicates and ignores IDs in prose.
 func TestSpecRowCounts(t *testing.T) {
+	t.Parallel()
 	p := filepath.Join(t.TempDir(), "s.md")
 	body := "| TC-01 | a |\n| TC-01 | b |\n| E-02 | c |\nsee TC-03\n"
 	if err := os.WriteFile(p, []byte(body), 0o600); err != nil {

@@ -9,6 +9,7 @@ import (
 )
 
 func TestVerifyEmptySkillPins(t *testing.T) {
+	t.Parallel()
 	dir := buildFixture(t)
 	idx, err := LoadIndex(dir)
 	if err != nil {
@@ -21,7 +22,7 @@ func TestVerifyEmptySkillPins(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(
-		filepath.Join(vaultOverride, "policy", "skill-pins.txt"),
+		filepath.Join(vaultPath(dir), "policy", "skill-pins.txt"),
 		[]byte("\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -43,6 +44,7 @@ func TestReadKeyDir(t *testing.T) {
 }
 
 func TestCheckSecretsHomePath(t *testing.T) {
+	t.Parallel()
 	r := &Report{}
 	CheckSecrets(Entry{Path: "/" + "home/bob"}, r)
 	if r.OK() {
@@ -51,6 +53,7 @@ func TestCheckSecretsHomePath(t *testing.T) {
 }
 
 func TestCheckSecretsEmptyPath(t *testing.T) {
+	t.Parallel()
 	r := &Report{}
 	CheckSecrets(Entry{Path: "docs/x.md"}, r)
 	if !r.OK() {

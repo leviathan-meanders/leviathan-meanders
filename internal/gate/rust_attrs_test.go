@@ -8,6 +8,7 @@ import "testing"
 // A raw r#ignore is caught like r#allow, and an attribute built from
 // a macro fragment is refused.
 func TestRustAttributeFixes(t *testing.T) {
+	t.Parallel()
 	runRound9(t, []round9Case{
 		{"a.rs", "#[cfg_attr(feature = \"]\", allow(dead_code))]\n",
 			"suppression"},
@@ -46,6 +47,7 @@ func TestRustAttributeFixes(t *testing.T) {
 
 // TC-115, E-48: the small Rust token skippers.
 func TestRustSkip(t *testing.T) {
+	t.Parallel()
 	cases := map[string]int{
 		"// a\nb":            4,
 		"// a":               4,

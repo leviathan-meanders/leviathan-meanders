@@ -32,6 +32,7 @@ func firstGoLine(body string) int {
 // the inherited Go settings first, and every workflow that runs one
 // sets GOENV, GOWORK, and GO111MODULE at workflow level.
 func TestRound10GoEnvCleared(t *testing.T) {
+	t.Parallel()
 	root := filepath.Join("..", "..")
 	want := map[string][]string{
 		"scripts/*.sh": {"\nexport GOFLAGS=\n", "\nexport GOENV=off\n",
@@ -76,6 +77,7 @@ func TestRound10GoEnvCleared(t *testing.T) {
 // TC-118 round 10: pin-gate.sh pins the owner-pinned folders and the
 // .sh and .bash files in any case, as isOwnerPinned reads them.
 func TestRound10PinGateIgnoresCase(t *testing.T) {
+	t.Parallel()
 	bash := gitBash(t)
 	src, err := os.ReadFile(filepath.Join("..", "..", "scripts",
 		"pin-gate.sh"))

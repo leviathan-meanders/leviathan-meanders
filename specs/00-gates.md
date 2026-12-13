@@ -30,8 +30,8 @@ red-`main` freeze), ADR-0010 (WSL is banned), ADR-0011 (the Rust
 engine stack), ADR-0018 (fast checks at every commit, a hard release
 gate, Lean 4 and Kani; it amends ADR-0009), ADR-0019 (2026-12-11:
 red-`main` freeze), and ADR-0020 (2026-12-13: Tier 3 heavy tests run
-nightly and on demand/release, TypeScript Stryker mutation, max-6
-parallel disjoint coding workers default, and Baby Step 5b GitHub
+nightly and on demand/release, TypeScript Stryker mutation, mandatory
+max-6 parallel disjoint coding workers, and Baby Step 5b GitHub
 Issues).
 
 No code, spec, contract, or document enters `main` without passing this
@@ -57,9 +57,10 @@ gate.
 
 - Cloud CI as the source of truth. CI runs non-secret checks only.
 - A merge button for `main`.
-- Feature branches, release branches, or worktrees upstream (parallel
-  work uses up to 6 disjoint workers on `main` under one commit
-  coordinator; ADR-0020).
+- Feature branches, release branches, or worktrees upstream (independent
+  coding or file-editing work MUST run in parallel using up to 6
+  disjoint workers on `main` under one commit coordinator; only
+  single-file or tightly coupled changes run sequentially; ADR-0020).
 - PowerShell, WSL, Python, Java, Gradle, Bazel, Dagger, containers, or
   CoreNLP.
 - Remote build execution, remote build caches, or a self-hosted
@@ -117,9 +118,9 @@ Where checks run (owner decision, 2026-12-10, ADR-0018):
 - Heavy runs never run on the developer PC: mutation, fuzzing, race
   tests, benchmarks, integration, E2E, Kani, and Miri. They run in
   Tier 3 on GitHub. `heavy-go.sh`, `heavy-report.sh`, `heavy-bench.sh`,
-  and `heavy-fuzz.sh` refuse to start outside GitHub Actions; every new
-  heavy script must do the same (built; the general check for future
-  scripts is 4b).
+  `heavy-fuzz.sh`, and `heavy-repro.sh` refuse to start outside GitHub
+  Actions; every new heavy script must do the same (built; the general
+  check for future scripts is 4b).
 - The one exception is CUDA: GPU tests, compute-sanitizer runs, and
   kernel benchmarks run locally on the RTX 3050, because GitHub has no
   GPU runner. An agent alerts the owner before each such run (what,
@@ -234,9 +235,12 @@ skill and why it is needed (TC-165). The rules are:
   `separation-of-concerns`, `resilience-fault-review`,
   `observability-review`, `policy-guardrail-review`), and specialist
   domain skills (`wp-plugin/` -> `wordpress-connector-review`,
-  `xenforo-addon/` -> `xenforo-connector-review`, etc.) are added
-  only when their mapped paths change. `lm-gate needed --full` lists
-  all 44 skills (plus `misra-safety-rules/review` when triggered).
+  `xenforo-addon/` -> `xenforo-connector-review` covering PHP 8.3+
+  add-on safety, etc.) are added only when their mapped paths change;
+  `internal/gate/skill_scope.go` enforces hardened path and segment
+  triggers so unrelated paths do not false-trigger specialist skills.
+  `lm-gate needed --full` lists all 44 skills (plus
+  `misra-safety-rules/review` when triggered).
 - Model routing assigns the `strong` tier (`inherit`) to
   `spec-compliance-review`, `code-review`, `adversarial-review`,
   `security-review`, and `misra-safety-rules/review`, `fast` (`flash`)
@@ -306,7 +310,11 @@ not re-reported without new evidence. After 3 failed canary rounds on
 the same area, stop and re-specify or split the change. Reviewers read
 `docs/review-protocol.md` and the review pack (`scripts/review-pack.sh`),
 never the live repository, and never see another reviewer's verdict or
-prose. Reviewers only read: they run no tests and no builds.
+prose. Reviewers use `read_file` only on the review pack and MUST NOT
+run shell commands (`run_command`), tests, or builds, because Tier 1
+already runs mechanical checks (`400/60/80` limits), avoiding
+shell-quoting stalls like issue `#19`. The coordinator arms the live
+`180s` watchdog (`docs/agent-watchdog.md`, E-110).
 
 Before the reviewers start, the author runs the Tier 1 checks (`lm-gate
 check`, which stops only at the missing receipt) and
@@ -501,7 +509,7 @@ adversarial session equal to the author session.
 | One spec | At most one new spec per commit | 1 |
 | Docs update | User manual and specs updated with the change | 0 |
 | Separation | Each unit has one job and clear boundaries | 0 |
-| Tests | 100% pass | 2 |
+| Tests | 100% pass; Tier 2 parallelizes `internal/gate` tests (`t.Parallel()` + per-root `sync.Map` `vaultOverrides` in `text.go` and `sync.Once` fixture template caching in `tpl_cache_test.go`) and runs the SHA-256 bare-remote hook E2E suite (`hook_bare_e2e_test.go`); Tier 3 also runs the flaky-test hunt (`scripts/heavy-go.sh flaky`) and reproducible build check (`scripts/heavy-repro.sh`) | 2 (unit/E2E), 3 (flaky, repro) |
 | Skip guard | No skipped or disabled test. The pinned official Go run is the authority: `go test -json` in `scripts/tier2.sh` and the CI and Heavy workflows (race and integration runs), read by `lm-gate gotest`, fails on every skip event that names a test (whatever the receiver name or form), and names it; every package must run at least one test, so a package that passes with zero tests run and a package with no test files both fail; the run must name at least one package. The text rules are an early warning only: the `t.Skip` family pattern, a `TestMain` whose body never calls `Run` on its `*testing.M`, a `//go:build` or `// +build` line in a `_test.go` file (except exactly `//go:build integration`), and a `_test.go` file named for a platform other than `windows`, `linux`, or `amd64` (§3.4.1) | 1 (early warning), 2 (official run) |
 | Coverage | At least 95% statement coverage for `internal/gate` | 2 |
 | Mutation | At least 95%: `gremlins` (Go), `cargo-mutants` (Rust), `@stryker-mutator/core` (TypeScript, planned once `ui/` exists) | 3 |
@@ -518,7 +526,7 @@ adversarial session equal to the author session.
 | Lean proofs | `lake build` in `proofs/` passes with no `sorry`, `admit`, or `axiom` missing from `proofs/AXIOMS.md` whenever a file in `proofs/` changes; a missing Lean toolchain fails closed once `proofs/` exists (§3.5.4) | 1 (planned); the full `lake build` also at 3 |
 | Lean links | When a Rust function that a theorem names is renamed or deleted, or loses its doc-comment link, the commit is blocked until the theorem and both links are updated; a body-only change passes this check and the review records that the theorem still describes the function (§3.5.4) | 1 (planned) |
 | All skills | The receipt has a `PASS` from every skill its change needs under A1A6, and all 44 skills plus `misra-safety-rules/review` for CUDA code, a changed link or submodule, a doubtful path, or an unknown change (§3.2) | 1 and 2 |
-| Heavy on the PC | The heavy scripts refuse to start on a developer PC outside GitHub Actions; CUDA work (GPU tests, compute-sanitizer runs, and kernel benchmarks, with the owner alert) is the one exception (§3.1) | 1 (built for the four heavy scripts; the check for future scripts is 4b) |
+| Heavy on the PC | The heavy scripts refuse to start on a developer PC outside GitHub Actions; CUDA work (GPU tests, compute-sanitizer runs, and kernel benchmarks, with the owner alert) is the one exception (§3.1) | 1 (built for the five heavy scripts; the check for future scripts is 4b) |
 
 The size limits are exact: 5 MB means 5,000,000 bytes and 50 MB means
 50,000,000 bytes. A file over the limit is rejected before it is read.
@@ -1523,10 +1531,14 @@ the UI exists) run nightly (`schedule`) and on hand-started/release runs
   blocks only releases (E-97). `scripts/heavy-report.sh` creates the
   `held-for-owner` label and removes it when that job fails again so
   the issue becomes blocking.
-- The race and integration passes run through `scripts/heavy-go.sh`,
-  which refuses to run outside GitHub Actions or without a scope mode.
-  The benchmark and fuzz passes run through `scripts/heavy-bench.sh` and
-  `scripts/heavy-fuzz.sh`, which refuse to run outside GitHub Actions.
+- The `race`, `integration`, and `flaky` (shuffle and count flaky-test
+  hunt) passes run through `scripts/heavy-go.sh`, which refuses to run
+  outside GitHub Actions or without a scope mode. The benchmark, fuzz,
+  and reproducible-build checks run through `scripts/heavy-bench.sh`,
+  `scripts/heavy-fuzz.sh`, and `scripts/heavy-repro.sh`, which all
+  refuse to run outside GitHub Actions. SHA-256 bare-remote hook
+  end-to-end tests (`internal/gate/hook_bare_e2e_test.go`) run in
+  Tier 2 / CI.
 - Risk accepted: a defect caught only by mutation, fuzzing, race tests,
   integration, E2E, or the benchmark guard can reach `main` on a routine
   push until the next nightly (or hand-started) heavy run catches it.
@@ -1596,15 +1608,19 @@ licences (planned). Tests and coverage are Tier 2. Mutation, the
 repository-wide dependency-licence audit, the trace, overlap checks,
 and waivers are Tier 3.
 
-Tier 2 (push) runs the full test suite and 95% statement coverage for
-`internal/gate`.
+Tier 2 (push) runs the full test suite (with parallelized `internal/gate`
+tests via `t.Parallel()`, per-root `sync.Map` `vaultOverrides` in
+`text.go`, and `sync.Once` fixture template caching in
+`tpl_cache_test.go`, plus SHA-256 bare-remote hook E2E tests in
+`hook_bare_e2e_test.go`) and 95% statement coverage for `internal/gate`.
 
 Tier 3 (nightly and on demand/release, ADR-0020) runs the built
 checks on Ubuntu in full mode (§3.9.3):
 mutation at 95% (Go `gremlins`, Rust `cargo-mutants` when built, and
 TypeScript `@stryker-mutator/core` when `ui/` is built), race tests,
-fuzzing, integration tests when the build tag exists, E2E when the UI
-exists, and the benchmark guard. The benchmark
+flaky-test hunt (`scripts/heavy-go.sh flaky`), reproducible build check
+(`scripts/heavy-repro.sh`), fuzzing, integration tests when the build
+tag exists, E2E when the UI exists, and the benchmark guard. The benchmark
 guard compares HEAD with its parent today and fails a
 regression above 10% in `ns/op` or `allocs/op`; comparing with the
 last green heavy-run commit is planned (§3.9.1). Mutation never asks for more
@@ -1625,14 +1641,17 @@ the untrusted-input procedure with `lm-gate check --no-compile`
 (3.1), the Rust fast evidence, MISRA, and Lean checks (3.4, 3.5.4), the
 second-cache-root check and the cache audit,
 dependency licenses, the requirement trace, one-owner-per-value,
-overlap checks, waivers, SBOM, reproducible builds, the
-installed-cache check, the Windows installer, Linux packages,
-uninstall, and stop.
+overlap checks, waivers, SBOM, full reproducible release packaging
+(while `scripts/heavy-repro.sh` verifies `cmd/lm-gate` determinism in
+`heavy.yml`), the installed-cache check, the Windows installer, Linux
+packages, uninstall, and stop.
 
 The requirement table below lists every rule and its trace. The tier
 for each rule is in §3.4 and the test-case table. A Tier 1 gate does not
 claim a Tier 2 rule. These are review-process rules, not gate checks:
-the canary wave order, the shared finding format and bare-PASS rule,
+the canary wave order, the live `180s` (`3m`/`6m`/`10m`) coordinator
+watchdog (`docs/agent-watchdog.md`), the reviewer `read_file`-only and
+no-`run_command` rule, the shared finding format and bare-PASS rule,
 the review pack and findings table, the 20-BLOCK cap and the 3-failed-
 round cap (after 3 failed rounds on one area, re-specify or split the
 change), the Claude check waves, documentation updates, and separation of
@@ -1710,7 +1729,7 @@ journalled, and the commit still needs the signed receipt).
 | TC-47 | Add two new specs in one commit | Blocked | 1 |
 | TC-48 | Use an expired waiver | Blocked when built | 3 |
 | TC-49 | Add a requirement with no test case | Blocked when built | 3 |
-| TC-50 | Start the 6 canary reviewers at the same time, then the required follow-on reviewers (up to the other 32) after all six PASS | Allowed and required; a canary failure stops the follow-on wave | 0 |
+| TC-50 | Start the 6 canary reviewers at the same time, then the required follow-on reviewers (up to the other 32) after all six PASS; reviewers use `read_file` only on the review pack with no `run_command` shell calls, and the coordinator arms the `180s` watchdog (`3m` nudge, `6m` kill/respawn/`stalled` issue, `10m` escalate) | Allowed and required; a canary failure stops the follow-on wave; any `run_command` or shell call by a reviewer is disallowed | 0 |
 | TC-51 | A reviewer is asked to run a test or a build | Refused by the reviewer brief; it reads only and cites the Tier 1 and Tier 2 results | 0 |
 | TC-52 | Run the 6 canaries, then the required follow-on wave (up to the other 32) after they PASS, in one review | Passes only when all required reviewers (up to all 38) report PASS | 0 |
 | TC-53 | Edit the tree during the review | Receipt invalidated, blocked | 1 |
@@ -1732,8 +1751,8 @@ journalled, and the commit still needs the signed receipt).
 | TC-69 | Stage a `.gitattributes` without `eol=lf` | Blocked | 1 |
 | TC-70 | Make `CLAUDE.md` differ from `AGENTS.md` | Blocked | 1 |
 | TC-71 | Run Tier 1 on a 50 MB document with 200 deny names | Passes under 60 s | 1 |
-| TC-72 | Run Tier 2 on a clean checkout | Passes under 15 min | 2 |
-| TC-73 | Run Tier 3 from a clean checkout | Passes | 3 |
+| TC-72 | Run Tier 2 on a clean checkout (parallelized `internal/gate` tests with fixture template caching and SHA-256 bare-remote hook E2E in `hook_bare_e2e_test.go`) | Passes under 15 min | 2 |
+| TC-73 | Run Tier 3 from a clean checkout (including `scripts/heavy-go.sh flaky` and `scripts/heavy-repro.sh`) | Passes | 3 |
 | TC-74 | Run the gate on Windows 11 and Ubuntu 24.04 | Passes | 2 |
 | TC-75 | Change a button without updating the user manual | Blocked by review | 0 |
 | TC-76 | Add a file with two unrelated jobs | Blocked by review | 0 |
@@ -1802,7 +1821,7 @@ journalled, and the commit still needs the signed receipt).
 | TC-131 | Rename or delete a Rust function that a Lean theorem names, or remove the theorem name from its doc comment, without updating the links | Commit blocked, naming the theorem, when built | 1 |
 | TC-132 | Make a Kani harness find a panic, an overflow, or an out-of-bounds access | The heavy run fails and opens a `ci-failure` issue; the release is blocked, when built | 3 |
 | TC-133 | Stage a Go change with no `PASS` record from `security-review`, or a schema change missing `database-review` | Commit blocked, naming the skill | 1 |
-| TC-134 | Start `heavy-go.sh`, `heavy-report.sh`, `heavy-bench.sh`, or `heavy-fuzz.sh` on a developer PC outside GitHub Actions; then a CUDA kernel benchmark and a compute-sanitizer run | The four scripts are refused before they start, with a plain reason; the CUDA runs are allowed; a future heavy script must do the same (4b) | 1 |
+| TC-134 | Start `heavy-go.sh`, `heavy-report.sh`, `heavy-bench.sh`, `heavy-fuzz.sh`, or `heavy-repro.sh` on a developer PC outside GitHub Actions; then a CUDA kernel benchmark and a compute-sanitizer run | The five heavy scripts are refused before they start, with a plain reason; the CUDA runs are allowed; a future heavy script must do the same (4b) | 1 |
 | TC-135 | Run a CUDA test, a compute-sanitizer run, or a kernel benchmark on the local GPU | The owner gets an alert before (what, why, about how long, VRAM) and after (the result); the agent does not wait for a yes | 0 |
 | TC-136 | Add a 15% slowdown in the first of three commits made in one day | The heavy-run guard, comparing with the last green heavy-run commit, fails and names the commit range, when built (4b) | 3 |
 | TC-137 | Start the reviewers for a trusted change without Tier 1 and Tier 2 results, or with results for another tree hash | Each reviewer returns `VERDICT: FAIL` | 0 |
@@ -1829,7 +1848,7 @@ journalled, and the commit still needs the signed receipt).
 | TC-158 | Commit a Rust, CUDA, or Lean change while an unstaged edit or an untracked file exists in the files the language checks read, and once while such a file changes during the run | The language checks fail closed, naming the file, when built | 1 |
 | TC-159 | Run the local CUDA suite on a commit where one kernel is 15% slower at p95 than in the last release's CUDA record; once as the first CUDA run; and once with a new kernel | Slower kernel: no passing CUDA record, and the release is blocked, naming the kernel; first run and new kernel: the record passes and names each kernel that had no baseline; when built | Local |
 | TC-165 | On top of a commit, stage a change to `docs/user-manual.md` with its 14 needed records, sign it, commit it, and run the push check; then sign again with `documentation-review` left out or an unneeded `database-review` added | First: signed, verified, and accepted at push; second: signing refuses, naming `documentation-review` (missing) or `database-review` (not needed) | 1 |
-| TC-166 | Read the needed skills for `docs/user-manual.md`, `internal/gate/text.go`, `README.md`, `ui/app.ts`, a path no folder holds, and no path; then for a gate path sorted before `ENGINE~1/k.cu`, and for a script next to `engine_cuda/k.cu` | `docs/user-manual.md` needs 14 (including `operator-ux-review`); `README.md` needs 13; Go paths need 21; UI/unknown paths include their matching specialists; `no path` and the last two fail closed to all 44 skills plus `misra-safety-rules/review` | 1 |
+| TC-166 | Read the needed skills for `docs/user-manual.md`, `internal/gate/text.go`, `README.md`, `ui/app.ts`, `xenforo-addon/` (PHP 8.3+ `xenforo-connector-review` with hardened `skill_scope.go` triggers), a path no folder holds, and no path; then for a gate path sorted before `ENGINE~1/k.cu`, and for a script next to `engine_cuda/k.cu` | `docs/user-manual.md` needs 14 (including `operator-ux-review`); `README.md` needs 13; Go paths need 21; UI/XenForo/unknown paths include their matching specialists without false substring hits; `no path` and the last two fail closed to all 44 skills plus `misra-safety-rules/review` | 1 |
 | TC-167 | Stage a path under `engine_cuda/` with no `misra-safety-rules/review` record, once with a new submodule pointer, once with a removed submodule pointer, and once with that record in a session another reviewer uses | Each refused: the CUDA and submodule cases name the record; the shared session says reviewer sessions must be distinct | 1 |
 | TC-168 | Add a skill folder to `.opencode/skills/` that is not in the skill list | The unit test fails, naming the folders and the list | 2 |
 | TC-169 | Read the changed paths for a pushed commit, for a root commit, and for a bad ref | A commit gives the paths it changed against its first parent; a root commit, every path it holds; a bad ref fails | 2 |
@@ -1838,7 +1857,7 @@ journalled, and the commit still needs the signed receipt).
 | TC-172 | Pin a new version of a skill file, then re-check commits whose receipts name the old version: with no history line, a line without `upto=`, the `upto=` commit itself, a commit after it (also with `refs/remotes/origin/main` moved onto it), a commit before it, and with a grafts file | Only the `upto=` commit and the commits before it pass; the others are refused as not owner-approved; `pin-gate.sh` writes a history line, with `upto=` set to `HEAD`, only when a skill pin changes and `HEAD` exists | 2 |
 | TC-173 | Run `lm-gate heavy-scope push BASE HEAD` on pushes that change a Markdown file outside every package, one package with no importers, a package that others import (also through a test file), a data file inside a package, a file below a package folder, a new package, the root package, and a chain of importers three deep | Scoped: no package for the Markdown file; otherwise the changed package and every package that imports it, sorted; every changed file is listed; `gotest --only` expects only those packages' tests | 2 |
 | TC-174 | Run the same command on pushes that change `.github/`, `scripts/`, `.opencode/`, `internal/gate/`, `cmd/lm-gate/`, a rulebook, `go.mod`, `go.sum`, `go.work`, `lefthook.yml`, `.githooks/`, `specs/00-gates.md`, the same paths in another letter case (`Scripts/a.sh`, `claude.md`), a file that is neither Go nor Markdown, a doubtful path, a link, a submodule, and a removed package; then for a nightly run, a run started by hand, a push with no passed heavy run, a last tested commit that cannot be read, one outside the pushed commit's history, a shallow history, and 20,001 changed paths (exactly 20,000 are still read one by one) | Each gives the full run over every package, with a reason naming the first path, the event, or the base problem; 20,001 paths give the path-count reason, "the changed paths cannot be checked one by one" | 2 |
-| TC-175 | Run `scripts/heavy-report.sh` with a stand-in `gh` for two failed jobs, an open issue, a closed issue, an issue labelled `held-for-owner` that fails again, a failing `gh issue edit`, two issues with one title, an odd job name, and outside GitHub Actions; run `scripts/heavy-go.sh` with a stand-in `go` for a scoped, a full, and an empty scope, a missing mode, a bad pass name, and outside GitHub Actions | One issue per failed job, titled "[CI] Heavy job failed: JOB", naming the commit, run, scope, and changed files; a repeat comments on the open issue or reopens the closed one; a failing job removes `held-for-owner` so the issue blocks again, and the label calls are made; a failed `gh` call (list, create, view, reopen, comment, edit), two issues with one title, and an odd job name make the script fail, so the plain fallback issue step runs; outside GitHub Actions, and for a bad pass name or a missing mode, the scripts fail and call nothing | 2 |
+| TC-175 | Run `scripts/heavy-report.sh` with a stand-in `gh` for two failed jobs, an open issue, a closed issue, an issue labelled `held-for-owner` that fails again, a failing `gh issue edit`, two issues with one title, an odd job name, and outside GitHub Actions; run `scripts/heavy-go.sh` (`race`, `integration`, `flaky`) with a stand-in `go` for a scoped, a full, and an empty scope, a missing mode, a bad pass name, and outside GitHub Actions; run `scripts/heavy-repro.sh` outside GitHub Actions | One issue per failed job, titled "[CI] Heavy job failed: JOB", naming the commit, run, scope, and changed files; a repeat comments on the open issue or reopens the closed one; a failing job removes `held-for-owner` so the issue blocks again, and the label calls are made; a failed `gh` call (list, create, view, reopen, comment, edit), two issues with one title, and an odd job name make the script fail, so the plain fallback issue step runs; outside GitHub Actions, and for a bad pass name or a missing mode, the scripts fail and call nothing | 2 |
 | TC-176 | Start the release gate on a commit whose only passed heavy run was a push run | Release blocked: it needs a nightly run or a run started by hand on that commit, when built (4b) | Release |
 | TC-177 | Fail one canary reviewer, then sign a receipt with only the six canary records | The follow-on reviewers (up to the other 32) never start; the receipt is refused for missing records | 0 |
 | TC-178 | Return a BLOCK finding with no file, a NOTE finding, and a `VERDICT: PASS` with no evidence | The BLOCK is returned for evidence; the NOTE does not block; the bare verdict is refused | 0 |
@@ -1964,7 +1983,7 @@ receipt records the review run and session IDs so a human can audit it.
 | E-107 | No heavy run on `main` has passed yet; the run before was replaced in GitHub's queue, cancelled, skipped by "[skip ci]", or failed; the last tested commit cannot be read, is not in the pushed commit's history, or the history has grafts or is shallow; `gh` cannot be read; more than 20,000 paths changed; or a path is doubtful or a link | When `lm-gate heavy-scope push` computes a differential scope against the newest passed run's commit, untested commits are tested again and an unreadable Git input gives the full run; nightly, manual, and release heavy runs always run full scope; an unreadable package input fails closed (E-108) |
 | E-108 | A Go package folder has a space, `$`, `;`, or a non-ASCII letter | The scope fails with the folder named, so the workflow never passes it to a shell; the run fails and opens its issue. A folder that starts with `-` is allowed and passed as `./-x`, which no tool reads as an option |
 | E-109 | The only passed heavy run on the release commit is a push run, scoped or not | Release blocked until a nightly run or a run started by hand passes on that commit (§3.9.2), when built (4b) |
-| E-110 | A canary reviewer stalls or is unavailable | The watchdog stops and respawns it with the same brief; no silent PASS |
+| E-110 | A reviewer or parallel worker subagent stalls (silent past watchdog limits) or runs a shell command | Coordinator arms a live `180s` timer (`schedule`, `TimerCondition: "any"`) per wave: at 3m silent, check states, send one status nudge via `send_message`, and re-arm `180s`; at 6m silent, kill, log in review notes and GitHub issue `[WATCH] <run> <skill> stalled`, and respawn a fresh session on the same frozen pack with a fresh `180s` timer; at 10m wave cap, if a replacement also stalls, stop and escalate to the owner. Reviewers use `read_file` only and MUST NOT run `run_command` (avoids issue `#19` shell-quoting stalls); no silent PASS |
 | E-111 | The review pack cannot be built | No reviewer starts; fix the pack and rebuild |
 | E-112 | The tree is edited after the canary passed | Every canary PASS is invalid; restart at the canary |
 | E-113 | A reviewer returns more than 20 BLOCK findings | The change is split; no review PASS is recorded |
@@ -2228,7 +2247,7 @@ on demand (`workflow_dispatch`, ADR-0020) in full mode.
 | ID | Requirement | Tests | Edge cases |
 |---|---|---|---|
 | REQ-00-001 | Upstream has one branch, `main` | TC-39 | E-10, E-13 |
-| REQ-00-002 | Trunk-based development, no worktrees; independent coding runs in parallel by default with up to 6 disjoint workers under one commit coordinator (ADR-0020) | TC-39 | E-10, E-11 |
+| REQ-00-002 | Trunk-based development, no worktrees; independent coding or file-editing tasks MUST run in parallel with up to 6 disjoint workers under one commit coordinator, and only single-file or tightly coupled changes run sequentially (ADR-0020) | TC-39 | E-10, E-11 |
 | REQ-00-003 | PRs are advisory and never merged | TC-39 | E-13, E-14 |
 | REQ-00-004 | CI runs non-secret checks only | TC-40 | E-13 |
 | REQ-00-005 | Once the untrusted-input procedure exists (§3.2), the maintainer re-runs the full skill gate (all 44 skills) locally | TC-23 | E-13 |

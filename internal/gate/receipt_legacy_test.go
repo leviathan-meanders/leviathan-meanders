@@ -65,6 +65,7 @@ func writePrevPrevReceipt(t *testing.T, dir string, idx *Index,
 // TC-171, E-102: an A1A3 receipt (prevPrevGate) holds the 42 skills
 // and no tree or wave. It passes at the baseline and is stale after it.
 func TestVerifyRefPreviousReceipt(t *testing.T) {
+	t.Parallel()
 	dir := buildFixture(t)
 	commitAll(t, dir, "old")
 	idx, err := LoadCommit(dir, "HEAD")
@@ -73,7 +74,7 @@ func TestVerifyRefPreviousReceipt(t *testing.T) {
 	}
 	writePrevPrevReceipt(t, dir, idx, allSkillRecords(t, dir, idx))
 	head := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD"))
-	writeAt(t, vaultOverride, "policy/receipt-format-baseline.txt",
+	writeAt(t, vaultPath(dir), "policy/receipt-format-baseline.txt",
 		head+"\n")
 	if err := VerifyRef(dir, "HEAD"); err != nil {
 		t.Fatalf("an A1A3 receipt at the baseline must pass: %v", err)
@@ -94,6 +95,7 @@ func TestVerifyRefPreviousReceipt(t *testing.T) {
 // MISRA review for a submodule alone, so an old commit that changed
 // one still passes.
 func TestVerifyRefPreviousSubmodule(t *testing.T) {
+	t.Parallel()
 	dir := buildFixture(t)
 	commitAll(t, dir, "root")
 	sha := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD"))
@@ -111,7 +113,7 @@ func TestVerifyRefPreviousSubmodule(t *testing.T) {
 	}
 	writePrevPrevReceipt(t, dir, idx, allSkillRecords(t, dir, idx))
 	head := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD"))
-	writeAt(t, vaultOverride, "policy/receipt-format-baseline.txt",
+	writeAt(t, vaultPath(dir), "policy/receipt-format-baseline.txt",
 		head+"\n")
 	if err := VerifyRef(dir, "HEAD"); err != nil {
 		t.Fatalf("the A1A3 rule must accept it: %v", err)
@@ -121,6 +123,7 @@ func TestVerifyRefPreviousSubmodule(t *testing.T) {
 // TC-167: a new or a removed submodule pointer may point at CUDA code,
 // so signing needs the MISRA review record for both.
 func TestReceiptNeedsMisraForSubmodule(t *testing.T) {
+	t.Parallel()
 	dir := buildFixture(t)
 	commitAll(t, dir, "root")
 	sha := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD"))
@@ -168,6 +171,7 @@ func TestReceiptNeedsMisraForSubmodule(t *testing.T) {
 
 // A nil index fails closed: the change is not known.
 func TestMisraWhyNilIndex(t *testing.T) {
+	t.Parallel()
 	if misraWhy(nil) != needAll {
 		t.Fatal("a nil index must fail closed")
 	}
@@ -184,6 +188,7 @@ func TestMisraWhyNilIndex(t *testing.T) {
 // E-102: the older gate needed the 42 skills and the MISRA review
 // for the triggers it had, but not for a 160000 submodule alone.
 func TestVerifyRefPrevPrevNeed(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		name  string
 		idx   *Index
@@ -228,6 +233,7 @@ func TestVerifyRefPrevPrevNeed(t *testing.T) {
 // E-102: an A1A3 receipt (prevPrevGate) that lacks one of the 42
 // skills names that skill, not "stale".
 func TestVerifyRefPreviousNamesSkill(t *testing.T) {
+	t.Parallel()
 	dir := buildFixture(t)
 	commitAll(t, dir, "root")
 	idx, err := LoadCommit(dir, "HEAD")
@@ -237,7 +243,7 @@ func TestVerifyRefPreviousNamesSkill(t *testing.T) {
 	recs := drop(allSkillRecords(t, dir, idx), "tdd-review")
 	writePrevPrevReceipt(t, dir, idx, recs)
 	head := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD"))
-	writeAt(t, vaultOverride, "policy/receipt-format-baseline.txt",
+	writeAt(t, vaultPath(dir), "policy/receipt-format-baseline.txt",
 		head+"\n")
 	err = VerifyRef(dir, "HEAD")
 	if err == nil || errors.Is(err, errStale) ||
@@ -250,6 +256,7 @@ func TestVerifyRefPreviousNamesSkill(t *testing.T) {
 // CUDA code, so an old receipt without that record is refused and
 // names it.
 func TestVerifyRefPreviousCuda(t *testing.T) {
+	t.Parallel()
 	dir := buildFixture(t)
 	commitAll(t, dir, "root")
 	writeAt(t, dir, "engine_cuda/k.cu", "int x;\n")
@@ -264,7 +271,7 @@ func TestVerifyRefPreviousCuda(t *testing.T) {
 	recs := allSkillRecords(t, dir, idx)
 	writePrevPrevReceipt(t, dir, idx, recs)
 	head := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD"))
-	writeAt(t, vaultOverride, "policy/receipt-format-baseline.txt",
+	writeAt(t, vaultPath(dir), "policy/receipt-format-baseline.txt",
 		head+"\n")
 	err = VerifyRef(dir, "HEAD")
 	if err == nil || !strings.Contains(err.Error(), misraReview) {
@@ -282,6 +289,7 @@ func TestVerifyRefPreviousCuda(t *testing.T) {
 // a 120000 link, for a new one and for one that was a link before.
 // git plumbing builds the symlink, so the test also runs on Windows.
 func TestVerifyRefPreviousSymlink(t *testing.T) {
+	t.Parallel()
 	dir := buildFixture(t)
 	commitAll(t, dir, "root")
 	blob := hashBlob(t, dir, "docs/a.md\n")
@@ -311,7 +319,7 @@ func TestVerifyRefPreviousSymlink(t *testing.T) {
 func checkPreviousLink(t *testing.T, dir string, idx *Index, what string) {
 	t.Helper()
 	head := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD"))
-	writeAt(t, vaultOverride, "policy/receipt-format-baseline.txt",
+	writeAt(t, vaultPath(dir), "policy/receipt-format-baseline.txt",
 		head+"\n")
 	recs := allSkillRecords(t, dir, idx)
 	writePrevPrevReceipt(t, dir, idx, recs)

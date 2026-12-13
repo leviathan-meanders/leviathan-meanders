@@ -40,6 +40,7 @@ func jobBlock(text, name string) string {
 // TC-175: the scope names a base of none when the last passed run
 // cannot be read, and the plain issue runs only when the report failed.
 func TestHeavyWorkflowFallbacks(t *testing.T) {
+	t.Parallel()
 	text := workflowText(t)
 	for _, want := range []string{
 		"gh run list --repo \"$GITHUB_REPOSITORY\"",
@@ -66,6 +67,7 @@ func TestHeavyWorkflowFallbacks(t *testing.T) {
 // TC-175: each scope output feeds the job that reads it, and the
 // producer writes every line.
 func TestHeavyWorkflowWiring(t *testing.T) {
+	t.Parallel()
 	text := workflowText(t)
 	counts := map[string]int{
 		"steps.scope.outputs.mode":     1,
@@ -73,8 +75,8 @@ func TestHeavyWorkflowWiring(t *testing.T) {
 		"steps.scope.outputs.mutate":   1,
 		"steps.scope.outputs.files":    1,
 		"steps.scope.outputs.reason":   1,
-		"needs.scope.outputs.mode":     6,
-		"needs.scope.outputs.packages": 4,
+		"needs.scope.outputs.mode":     9,
+		"needs.scope.outputs.packages": 5,
 		"needs.scope.outputs.mutate":   1,
 		"needs.scope.outputs.reason":   1,
 		"needs.scope.outputs.files":    1,
@@ -99,6 +101,7 @@ func TestHeavyWorkflowWiring(t *testing.T) {
 // TC-175: every job reads the scope values it needs, and mutation runs
 // with its fixed thresholds and report names.
 func TestHeavyWorkflowJobs(t *testing.T) {
+	t.Parallel()
 	text := workflowText(t)
 	heavy := jobBlock(text, "heavy")
 	for _, want := range []string{
@@ -107,6 +110,8 @@ func TestHeavyWorkflowJobs(t *testing.T) {
 		"MUT: ${{ needs.scope.outputs.mutate }}",
 		"scripts/heavy-bench.sh",
 		"scripts/heavy-go.sh race",
+		"scripts/heavy-go.sh flaky",
+		"scripts/heavy-repro.sh",
 		"--threshold-efficacy 95 --threshold-mcover 95",
 		"gremlins-$i-$n.json",
 		"--fail-on=timed-out,errored",
@@ -149,6 +154,7 @@ func TestHeavyWorkflowJobs(t *testing.T) {
 // TC-175: the report job carries every job result, runs on a failure
 // or a cancel, and lists every job it needs.
 func TestHeavyWorkflowReport(t *testing.T) {
+	t.Parallel()
 	text := workflowText(t)
 	report := jobBlock(text, "report")
 	for _, job := range []string{"scope", "heavy", "fuzz",
@@ -199,6 +205,7 @@ func onBlock(text string) string {
 // and on demand (never on push), and ci.yml runs fast Go unit tests
 // without -race under a 25-minute job and 18-minute test timeout.
 func TestHeavyWorkflowTriggersAndCITimeout(t *testing.T) {
+	t.Parallel()
 	on := onBlock(workflowText(t))
 	for _, want := range []string{"schedule:", "workflow_dispatch:"} {
 		if !strings.Contains(on, want) {

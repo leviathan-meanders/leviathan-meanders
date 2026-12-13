@@ -11,6 +11,7 @@ import (
 // The previous gate needs the frozen 42 skills whatever changes, and
 // the MISRA review for its triggers, including a submodule alone.
 func TestVerifyRefPreviousNeed(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		name  string
 		idx   *Index
@@ -46,6 +47,7 @@ func TestVerifyRefPreviousNeed(t *testing.T) {
 // prevSkills stays frozen at the 42 skills the A1A4 gate needed: every
 // current skill except scalability-review and wordpress-connector-review.
 func TestPrevSkillsFrozen(t *testing.T) {
+	t.Parallel()
 	have := prevSkills()
 	if len(have) != 42 {
 		t.Fatalf("the previous gate needs 42 skills, got %d", len(have))
@@ -76,6 +78,7 @@ func TestPrevSkillsFrozen(t *testing.T) {
 
 // gateA1A5Skills stays frozen at the 43 skills gate A1A5 needed.
 func TestGateA1A5SkillsFrozen(t *testing.T) {
+	t.Parallel()
 	have := gateA1A5Skills()
 	if len(have) != 43 {
 		t.Fatalf("gate A1A5 needs 43 skills, got %d", len(have))
@@ -92,6 +95,7 @@ func TestGateA1A5SkillsFrozen(t *testing.T) {
 // TestVerifyRefGateA1A5Receipt verifies an A1A5 receipt at the
 // baseline passes and one after the baseline is stale.
 func TestVerifyRefGateA1A5Receipt(t *testing.T) {
+	t.Parallel()
 	dir := buildFixture(t)
 	commitAll(t, dir, "old")
 	idx, err := LoadCommit(dir, "HEAD")
@@ -100,7 +104,7 @@ func TestVerifyRefGateA1A5Receipt(t *testing.T) {
 	}
 	writeA1A5Receipt(t, dir, idx, allSkillRecords(t, dir, idx))
 	head := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD"))
-	writeAt(t, vaultOverride, "policy/receipt-format-baseline.txt",
+	writeAt(t, vaultPath(dir), "policy/receipt-format-baseline.txt",
 		head+"\n")
 	if err := VerifyRef(dir, "HEAD"); err != nil {
 		t.Fatalf("an A1A5 receipt at the baseline must pass: %v", err)
@@ -120,6 +124,7 @@ func TestVerifyRefGateA1A5Receipt(t *testing.T) {
 // TC-183, E-102: a failing A1A5 receipt at the baseline is refused and
 // names the missing or extra skill (never errStale); CUDA needs MISRA.
 func TestVerifyRefGateA1A5Failures(t *testing.T) {
+	t.Parallel()
 	dir := buildFixture(t)
 	commitAll(t, dir, "old")
 	idx, err := LoadCommit(dir, "HEAD")
@@ -127,7 +132,7 @@ func TestVerifyRefGateA1A5Failures(t *testing.T) {
 		t.Fatal(err)
 	}
 	head := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD"))
-	writeAt(t, vaultOverride, "policy/receipt-format-baseline.txt",
+	writeAt(t, vaultPath(dir), "policy/receipt-format-baseline.txt",
 		head+"\n")
 	all := allSkillRecords(t, dir, idx)
 	var missingScal []SkillRecord
@@ -163,6 +168,7 @@ func TestVerifyRefGateA1A5Failures(t *testing.T) {
 }
 
 func TestVerifyRefGateA1A5Cuda(t *testing.T) {
+	t.Parallel()
 	dir := buildFixture(t)
 	commitAll(t, dir, "root")
 	writeAt(t, dir, "engine_cuda/k.cu", "int x;\n")
@@ -172,7 +178,7 @@ func TestVerifyRefGateA1A5Cuda(t *testing.T) {
 		t.Fatal(err)
 	}
 	head := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD"))
-	writeAt(t, vaultOverride, "policy/receipt-format-baseline.txt",
+	writeAt(t, vaultPath(dir), "policy/receipt-format-baseline.txt",
 		head+"\n")
 	recs := allSkillRecords(t, dir, idx)
 	writeA1A5Receipt(t, dir, idx, recs)
@@ -187,6 +193,7 @@ func TestVerifyRefGateA1A5Cuda(t *testing.T) {
 }
 
 func TestVerifyRefGateA1A5TreeWave(t *testing.T) {
+	t.Parallel()
 	dir := buildFixture(t)
 	commitAll(t, dir, "old")
 	idx, err := LoadCommit(dir, "HEAD")
@@ -194,7 +201,7 @@ func TestVerifyRefGateA1A5TreeWave(t *testing.T) {
 		t.Fatal(err)
 	}
 	head := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD"))
-	writeAt(t, vaultOverride, "policy/receipt-format-baseline.txt",
+	writeAt(t, vaultPath(dir), "policy/receipt-format-baseline.txt",
 		head+"\n")
 	var base []SkillRecord
 	for _, s := range allSkillRecords(t, dir, idx) {
@@ -227,6 +234,7 @@ func TestVerifyRefGateA1A5TreeWave(t *testing.T) {
 // TC-171, E-102: an A1A4 receipt holds the 42 skills with tree and
 // wave. It passes at the baseline and is stale after it.
 func TestVerifyRefPrevGateReceipt(t *testing.T) {
+	t.Parallel()
 	dir := buildFixture(t)
 	commitAll(t, dir, "old")
 	idx, err := LoadCommit(dir, "HEAD")
@@ -235,7 +243,7 @@ func TestVerifyRefPrevGateReceipt(t *testing.T) {
 	}
 	writePreviousReceipt(t, dir, idx, allSkillRecords(t, dir, idx))
 	head := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD"))
-	writeAt(t, vaultOverride, "policy/receipt-format-baseline.txt",
+	writeAt(t, vaultPath(dir), "policy/receipt-format-baseline.txt",
 		head+"\n")
 	if err := VerifyRef(dir, "HEAD"); err != nil {
 		t.Fatalf("an A1A4 receipt at the baseline must pass: %v", err)
@@ -255,6 +263,7 @@ func TestVerifyRefPrevGateReceipt(t *testing.T) {
 // E-102: an A1A4 receipt that lacks one of the 42 skills names that
 // skill, not "stale".
 func TestVerifyRefPrevGateNamesSkill(t *testing.T) {
+	t.Parallel()
 	dir := buildFixture(t)
 	commitAll(t, dir, "root")
 	idx, err := LoadCommit(dir, "HEAD")
@@ -264,7 +273,7 @@ func TestVerifyRefPrevGateNamesSkill(t *testing.T) {
 	recs := drop(allSkillRecords(t, dir, idx), "tdd-review")
 	writePreviousReceipt(t, dir, idx, recs)
 	head := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD"))
-	writeAt(t, vaultOverride, "policy/receipt-format-baseline.txt",
+	writeAt(t, vaultPath(dir), "policy/receipt-format-baseline.txt",
 		head+"\n")
 	err = VerifyRef(dir, "HEAD")
 	if err == nil || errors.Is(err, errStale) ||
@@ -277,6 +286,7 @@ func TestVerifyRefPrevGateNamesSkill(t *testing.T) {
 // so an old receipt without that record is refused and names it; with
 // the record it passes.
 func TestVerifyRefPrevGateSubmodule(t *testing.T) {
+	t.Parallel()
 	dir := buildFixture(t)
 	commitAll(t, dir, "root")
 	sha := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD"))
@@ -292,7 +302,7 @@ func TestVerifyRefPrevGateSubmodule(t *testing.T) {
 	}
 	writePreviousReceipt(t, dir, idx, allSkillRecords(t, dir, idx))
 	head := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD"))
-	writeAt(t, vaultOverride, "policy/receipt-format-baseline.txt",
+	writeAt(t, vaultPath(dir), "policy/receipt-format-baseline.txt",
 		head+"\n")
 	err = VerifyRef(dir, "HEAD")
 	if err == nil || !strings.Contains(err.Error(), misraReview) {

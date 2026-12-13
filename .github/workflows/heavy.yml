@@ -100,6 +100,16 @@ jobs:
           "$BASH" scripts/tier2.sh
       - name: Race
         run: '"$BASH" scripts/heavy-go.sh race'
+      - name: Flaky-test hunt
+        env:
+          MODE: ${{ needs.scope.outputs.mode }}
+          PKGS: ${{ needs.scope.outputs.packages }}
+        run: '"$BASH" scripts/heavy-go.sh flaky'
+      - name: Reproducible build check
+        if: needs.scope.outputs.mode == 'full'
+        env:
+          MODE: ${{ needs.scope.outputs.mode }}
+        run: '"$BASH" scripts/heavy-repro.sh'
       - name: Benchmarks once
         env:
           GOMAXPROCS: '1'

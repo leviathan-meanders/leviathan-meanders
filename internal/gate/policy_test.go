@@ -8,6 +8,7 @@ import (
 )
 
 func TestCheckName(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		path string
 		fail bool
@@ -43,6 +44,7 @@ func TestCheckName(t *testing.T) {
 }
 
 func TestCheckNameDeleted(t *testing.T) {
+	t.Parallel()
 	r := &Report{}
 	CheckName(Entry{Path: "old.py", Deleted: true}, r)
 	if !r.OK() {
@@ -51,6 +53,7 @@ func TestCheckNameDeleted(t *testing.T) {
 }
 
 func TestCheckPHP(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		path string
 		fail bool
@@ -70,6 +73,7 @@ func TestCheckPHP(t *testing.T) {
 }
 
 func TestCheckMode(t *testing.T) {
+	t.Parallel()
 	hook := Entry{Path: ".githooks/pre-commit", NewMode: "100644"}
 	r := &Report{}
 	CheckMode(hook, r)
@@ -97,6 +101,7 @@ func TestCheckMode(t *testing.T) {
 }
 
 func TestCheckModes(t *testing.T) {
+	t.Parallel()
 	idx := &Index{Modes: map[string]string{
 		".githooks/pre-commit": "100644",
 		"scripts/gate.sh":      "100755",
@@ -121,6 +126,7 @@ func TestCheckModes(t *testing.T) {
 }
 
 func TestCheckSize(t *testing.T) {
+	t.Parallel()
 	r := &Report{}
 	CheckSize(Entry{Path: "x.go", Size: maxCodeBytes + 1}, r)
 	if r.OK() {
@@ -144,6 +150,7 @@ func TestCheckSize(t *testing.T) {
 }
 
 func TestCheckRequired(t *testing.T) {
+	t.Parallel()
 	idx := &Index{Paths: map[string]bool{}}
 	for _, p := range requiredFiles {
 		idx.Paths[p] = true
@@ -165,6 +172,7 @@ func TestCheckRequired(t *testing.T) {
 }
 
 func TestCheckLicenseFile(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	apache := "Apache License\nVersion 2.0\n"
 	writeFile(t, filepath.Join(dir, "LICENSE"), apache)
@@ -191,6 +199,7 @@ func TestCheckLicenseFile(t *testing.T) {
 }
 
 func TestCheckLicenseFileMissing(t *testing.T) {
+	t.Parallel()
 	r := &Report{}
 	CheckLicenseFile(&Index{}, t.TempDir(), r)
 	if r.OK() {
@@ -199,6 +208,7 @@ func TestCheckLicenseFileMissing(t *testing.T) {
 }
 
 func TestCheckCaseDuplicates(t *testing.T) {
+	t.Parallel()
 	cases := []map[string]bool{
 		{"foo": true, "Foo/bar.md": true},
 		{"README.md": true, "readme.md": true},
@@ -222,6 +232,7 @@ func TestCheckCaseDuplicates(t *testing.T) {
 }
 
 func TestCheckNameControl(t *testing.T) {
+	t.Parallel()
 	r := &Report{}
 	CheckName(Entry{Path: "bad\x1bname.md"}, r)
 	if r.OK() {

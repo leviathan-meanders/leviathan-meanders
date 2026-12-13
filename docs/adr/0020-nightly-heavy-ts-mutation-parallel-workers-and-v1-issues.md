@@ -24,9 +24,9 @@ Running all Tier 3 heavy tests on every push to `main` (including 30-to-60-minut
    - `lm-gate release` (planned, Baby Step 4b) still requires a full passing nightly or hand-started heavy run on the exact release commit.
 3. **Mutation coverage covers Go, Rust, and TypeScript (`>= 95%`):**
    - Go uses `gremlins`; Rust (`engine_rust/`) uses `cargo-mutants`; TypeScript (`ui/`) uses `@stryker-mutator/core` (Stryker, once `ui/` exists). C++23 CUDA uses DO-178C-aligned MC/DC coverage locally on the RTX 3050.
-4. **Max-6 parallel disjoint coding workers (default):**
-   - Agents default to parallelizing independent work with up to 6 coding workers at once on `main`, with **no Git worktrees and no extra upstream branches**.
-   - Every parallel worker receives strictly disjoint file or folder leases (no two workers may touch the same file or shared rulebooks/specs/`go.mod`). Only the single commit coordinator runs `git add`, `scripts/pin-gate.sh`, Tier 1/Tier 2, review packs, signing, and `git commit` one frozen tree at a time.
+4. **Mandatory max-6 parallel disjoint coding workers:**
+   - Independent coding or file-editing tasks **MUST** run in parallel with up to 6 workers at once on `main`, with **no Git worktrees and no extra upstream branches**; only single-file or tightly coupled changes run sequentially.
+   - Every parallel worker receives strictly disjoint file or folder leases (no two workers may touch the same file or shared rulebooks/specs/`go.mod`). Only the single commit coordinator runs `git add`, `scripts/pin-gate.sh`, Tier 1/Tier 2, review packs, signing, and `git commit` one frozen tree at a time. Every parallel wave is guarded by the live `180s` (`3m`/`6m`/`10m`) coordinator watchdog (`docs/agent-watchdog.md`).
 5. **Baby Step 5b (decompose v1 build into GitHub Issues):**
    - After Baby Step 5 (`specs/01` through `10` approved) and before Baby Step 6 builds version 1, break every v1 build baby step from start to finish into ordered, dependency-linked GitHub Issues labelled `v1-build` (never `ci-failure`, so they do not trigger the freeze). Old source repos (`../_merge_sources/`) are deleted only in Baby Step 7 after v1 is verified end to end.
 

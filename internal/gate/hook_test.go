@@ -55,6 +55,7 @@ func commitOutput(t *testing.T, dir string, args ...string) string {
 // TestPreCommitIndexCheck: a plain commit passes the index check; a
 // commit -a, which uses a lock index, is refused.
 func TestPreCommitIndexCheck(t *testing.T) {
+	t.Parallel()
 	dir := hookRepo(t)
 	f := filepath.Join(dir, "a.txt")
 	if err := os.WriteFile(f, []byte("a\n"), 0o644); err != nil {
@@ -140,6 +141,7 @@ func prePush(t *testing.T, dir, stdin string) string {
 // TestPrePushChecksTheCheckout covers TC-114: untracked files, or a
 // pushed main that is not HEAD, stop the push before Tier 2 runs.
 func TestPrePushChecksTheCheckout(t *testing.T) {
+	t.Parallel()
 	dir := pushRepo(t)
 	if err := os.WriteFile(filepath.Join(dir, "new.txt"), []byte("n\n"),
 		0o644); err != nil {

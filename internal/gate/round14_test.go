@@ -18,6 +18,7 @@ var frame = string(rune(0x16))
 // and never runs its tests leaves no package-level result in a real
 // go test -json run; the reader refuses the package.
 func TestRound14ForgedResults(t *testing.T) {
+	t.Parallel()
 	goBin, err := exec.LookPath("go")
 	if err != nil {
 		t.Fatalf("the go tool is needed: %v", err)
@@ -60,6 +61,7 @@ func TestRound14ForgedResults(t *testing.T) {
 // TC-18, E-63: a package with events but no final package result is
 // unfinished; a normal stream is not.
 func TestRound14Unfinished(t *testing.T) {
+	t.Parallel()
 	forged := `{"Action":"start","Package":"p"}` + "\n" +
 		`{"Action":"run","Package":"p","Test":"TestFake"}` + "\n" +
 		`{"Action":"pass","Package":"p","Test":"TestFake"}` + "\n"
@@ -89,6 +91,7 @@ func TestRound14Unfinished(t *testing.T) {
 // TC-18, E-63: a test file that holds result lines or the framing
 // byte, raw or escaped, is refused.
 func TestRound14ForgedText(t *testing.T) {
+	t.Parallel()
 	for _, body := range []string{
 		"=== R" + "UN", "--- PA" + "SS", "--- FA" + "IL",
 		"--- SK" + "IP", frame, `\x` + "16", `\0` + "26",
@@ -105,6 +108,7 @@ func TestRound14ForgedText(t *testing.T) {
 // TC-18, E-63: an integration test file named for Windows runs in no
 // official run, so it is refused; a Linux or plain name passes.
 func TestRound14IntegrationOS(t *testing.T) {
+	t.Parallel()
 	src := []byte("//go:build integration\n\npackage x\n")
 	for _, p := range []string{"x_windows_test.go",
 		"x_windows_amd64_test.go"} {
@@ -123,6 +127,7 @@ func TestRound14IntegrationOS(t *testing.T) {
 // TC-18, E-64: a nested go.mod in any letter case is refused, and so
 // is a root module file spelt in another case.
 func TestRound14GoModCase(t *testing.T) {
+	t.Parallel()
 	for _, p := range []string{"sub/GO.MOD", "sub/Go.Mod", "GO.MOD",
 		"Go.mod"} {
 		r := &Report{}
@@ -140,6 +145,7 @@ func TestRound14GoModCase(t *testing.T) {
 
 // TC-18, E-64: a test file name in the wrong letter case is refused.
 func TestRound14TestFileCase(t *testing.T) {
+	t.Parallel()
 	for _, p := range []string{"a/helpers_Test.go", "x_TEST.go",
 		"y_test.GO"} {
 		r := &Report{}
@@ -158,6 +164,7 @@ func TestRound14TestFileCase(t *testing.T) {
 // TC-18, E-63: a build failure in an external test package is named
 // after the package under test, so it is not left unfinished.
 func TestRound14ExternalTestBuildName(t *testing.T) {
+	t.Parallel()
 	stream := `{"ImportPath":"demo/p_test [demo/p.test]",` +
 		`"Action":"build-fail"}` + "\n" +
 		`{"Action":"start","Package":"demo/p"}` + "\n" +
@@ -176,6 +183,7 @@ func TestRound14ExternalTestBuildName(t *testing.T) {
 // TC-18, E-63: a dependency that fails to build is a failure, not an
 // unfinished package and not a package with no tests.
 func TestRound14DependencyBuildFail(t *testing.T) {
+	t.Parallel()
 	stream := `{"ImportPath":"p/q","Action":"build-output",` +
 		`"Output":"q.go:1: bad\n"}` + "\n" +
 		`{"ImportPath":"p/q","Action":"build-fail"}` + "\n" +
@@ -194,6 +202,7 @@ func TestRound14DependencyBuildFail(t *testing.T) {
 // TC-18, E-62: a build line with odd white space, which Go still
 // honours, is refused.
 func TestRound14OddSpaceBuildLine(t *testing.T) {
+	t.Parallel()
 	for _, line := range []string{"//\f+build ignore",
 		"//\v+build ignore", "// +build ignore",
 		"// +build ignore", "//go:build ignore"} {

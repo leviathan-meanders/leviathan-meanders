@@ -14,6 +14,7 @@ import (
 )
 
 func TestParseSlugTraversalAndCap(t *testing.T) {
+	t.Parallel()
 	atCap := "https://github.com/o/" +
 		strings.Repeat("r", maxURLBytes-len("https://github.com/o/"))
 	if len(atCap) != maxURLBytes {
@@ -74,6 +75,7 @@ func TestParseFreezeJSONNullAndEmpty(t *testing.T) {
 }
 
 func TestFirstLineUTF8AndCap(t *testing.T) {
+	t.Parallel()
 	exact := strings.Repeat("a", 240)
 	if got := firstLine(exact); got != exact {
 		t.Fatalf("240-byte line changed: len=%d", len(got))
@@ -93,6 +95,7 @@ func TestFirstLineUTF8AndCap(t *testing.T) {
 }
 
 func TestParseNulPathsCap(t *testing.T) {
+	t.Parallel()
 	got, err := parseNulPaths("a\x00\x00b\x00c\x00", 3)
 	if err != nil || len(got) != 3 {
 		t.Fatalf("at limit: %v %v", got, err)
@@ -173,6 +176,7 @@ func TestFreezeCommentStringSpaceScissors(t *testing.T) {
 }
 
 func TestFreezeRulesPureBoundary(t *testing.T) {
+	t.Parallel()
 	fset := token.NewFileSet()
 	f, err := parser.ParseFile(fset, "freeze_rules.go", nil,
 		parser.ImportsOnly)
@@ -197,6 +201,7 @@ func TestFreezeRulesPureBoundary(t *testing.T) {
 }
 
 func TestFreezePolicyPure(t *testing.T) {
+	t.Parallel()
 	sha := strings.Repeat("a", 40)
 	green := freezeState{
 		Remote: sha, Repo: "o/r", Branch: "main",
@@ -241,6 +246,7 @@ func TestFreezePolicyPure(t *testing.T) {
 }
 
 func TestFreezeEarlierCommitPure(t *testing.T) {
+	t.Parallel()
 	sha := strings.Repeat("a", 40)
 	other := strings.Repeat("b", 40)
 	earlierGreen := freezeState{
@@ -310,6 +316,7 @@ func TestFreezePassedEarlierCommitAllowsCommit(t *testing.T) {
 }
 
 func TestCappedWriterSnapshot(t *testing.T) {
+	t.Parallel()
 	w := &cappedWriter{max: 4}
 	if _, err := w.Write([]byte("abc")); err != nil {
 		t.Fatalf("Write under cap: %v", err)
@@ -329,6 +336,7 @@ func TestCappedWriterSnapshot(t *testing.T) {
 }
 
 func TestParseNulPaths(t *testing.T) {
+	t.Parallel()
 	empty, err := parseNulPaths("", 2)
 	if err != nil || len(empty) != 0 {
 		t.Fatalf("empty NUL paths: got=%v err=%v", empty, err)
@@ -345,6 +353,7 @@ func TestParseNulPaths(t *testing.T) {
 }
 
 func TestEvalExistingPrefix(t *testing.T) {
+	t.Parallel()
 	base := t.TempDir()
 	realDir := filepath.Join(base, "real")
 	linkDir := filepath.Join(base, "link")

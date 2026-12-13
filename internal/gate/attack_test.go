@@ -28,6 +28,7 @@ func TestAttackFakeIndex(t *testing.T) {
 }
 
 func TestAttackUnlistedGateFile(t *testing.T) {
+	t.Parallel()
 	dir := buildFixture(t)
 	writeAt(t, dir, "internal/gate/evil.go",
 		"package gate\nfunc init() {}\n")
@@ -44,6 +45,7 @@ func TestAttackUnlistedGateFile(t *testing.T) {
 }
 
 func TestAttackBinaryPathToken(t *testing.T) {
+	t.Parallel()
 	dir := buildFixture(t)
 	token := "gh" + "p_" + strings.Repeat("a", 36)
 	writeAt(t, dir, "assets/"+token+".png", "x")
@@ -65,6 +67,7 @@ func TestAttackBinaryPathToken(t *testing.T) {
 }
 
 func TestAttackBinaryContentToken(t *testing.T) {
+	t.Parallel()
 	dir := buildFixture(t)
 	token := "gh" + "p_" + strings.Repeat("a", 36)
 	writeAt(t, dir, "assets/photo.png", token)
@@ -81,6 +84,7 @@ func TestAttackBinaryContentToken(t *testing.T) {
 }
 
 func TestAttackLicenseIndex(t *testing.T) {
+	t.Parallel()
 	dir := buildFixture(t)
 	writeAt(t, dir, "LICENSE", "GNU GPL\n")
 	runGit(t, dir, "add", "LICENSE")
@@ -104,6 +108,7 @@ func TestAttackLicenseIndex(t *testing.T) {
 }
 
 func TestAttackVerifyHead(t *testing.T) {
+	t.Parallel()
 	dir, key := attackRepo(t)
 	runGit(t, dir, "add", ".opencode")
 	runGit(t, dir, "commit", "-q", "-m", "skills")
@@ -139,6 +144,7 @@ func TestAttackVerifyHead(t *testing.T) {
 }
 
 func TestAttackUnsignedAncestor(t *testing.T) {
+	t.Parallel()
 	dir, key := attackRepo(t)
 	writeAt(t, dir, "a.txt", "1\n")
 	runGit(t, dir, "add", "-A")
@@ -166,7 +172,7 @@ func TestAttackUnsignedAncestor(t *testing.T) {
 	if err := VerifyPush(dir, strings.NewReader(input)); err == nil {
 		t.Fatal("an unsigned ancestor must block the push")
 	}
-	writeAt(t, vaultOverride, "policy/receipt-baseline.txt", base)
+	writeAt(t, vaultPath(dir), "policy/receipt-baseline.txt", base)
 	if err := VerifyPush(dir, strings.NewReader(input)); err != nil {
 		t.Fatalf("the baseline should exempt the old commit: %v",
 			err)
@@ -176,8 +182,9 @@ func TestAttackUnsignedAncestor(t *testing.T) {
 func attackRepo(t *testing.T) (string, []byte) {
 	t.Helper()
 	tplRepo, tplVlt := attackTemplate(t)
-	dir := t.TempDir()
-	vault := t.TempDir()
+	base := t.TempDir()
+	dir := filepath.Join(base, "repo")
+	vault := filepath.Join(base, "leviathan-meanders-vault")
 	if err := copyTree(tplRepo, dir); err != nil {
 		t.Fatal(err)
 	}
@@ -185,7 +192,6 @@ func attackRepo(t *testing.T) (string, []byte) {
 		t.Fatal(err)
 	}
 	secureKey(t, filepath.Join(vault, "policy", "gate.key"))
-	useVault(t, vault)
 	return dir, []byte(strings.Repeat("k", 32))
 }
 

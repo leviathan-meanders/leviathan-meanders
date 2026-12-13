@@ -65,6 +65,7 @@ func readText(t *testing.T, p string) string {
 // TC-118 round 11: a re-pin with no change journals changed=none, and
 // the new pinned kinds are pinned while a plain file is not.
 func TestRound11PinJournal(t *testing.T) {
+	t.Parallel()
 	dir, pol := pinRepo(t, map[string]string{
 		"a/.cargo/config.toml": "x = 1\n", "a/build.rs": "fn main() {}\n",
 		"tools/run.txt": "y\n", "readme.md": "doc\n",
@@ -111,6 +112,7 @@ func TestRound11PinJournal(t *testing.T) {
 // TC-118 round 11: a bad PIN_ACTOR or an unreadable old pin list fails
 // loudly and writes no pins and no journal line.
 func TestRound11PinRefusals(t *testing.T) {
+	t.Parallel()
 	dir, pol := pinRepo(t, map[string]string{"x.sh": "echo x\n"})
 	for _, actor := range []string{"a b", "a\nb", "a;b", "é"} {
 		out, err := runPin(t, dir, actor)

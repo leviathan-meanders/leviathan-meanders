@@ -10,6 +10,7 @@ import (
 )
 
 func TestLoadIndexUnmerged(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	runGit(t, dir, "init", "-q")
 	runGit(t, dir, "config", "user.email", "t@example.com")
@@ -33,6 +34,7 @@ func TestLoadIndexUnmerged(t *testing.T) {
 }
 
 func TestContentBatchCap(t *testing.T) {
+	t.Parallel()
 	idx := &Index{Entries: []Entry{
 		{Path: "a.md", Size: 50000000, NewSHA: "a"},
 		{Path: "b.md", Size: 50000000, NewSHA: "b"},
@@ -47,6 +49,7 @@ func TestContentBatchCap(t *testing.T) {
 }
 
 func TestVerifyPushBadTag(t *testing.T) {
+	t.Parallel()
 	dir, _ := attackRepo(t)
 	zero := strings.Repeat("0", 40)
 	input := "refs/tags/v1 deadbeef refs/tags/v1 " + zero + "\n"
@@ -56,6 +59,7 @@ func TestVerifyPushBadTag(t *testing.T) {
 }
 
 func TestVerifyMissingSkill(t *testing.T) {
+	t.Parallel()
 	dir := buildFixture(t)
 	idx, err := LoadIndex(dir)
 	if err != nil {
@@ -82,6 +86,7 @@ func TestVerifyMissingSkill(t *testing.T) {
 }
 
 func TestCheckDenyListEmptyBinary(t *testing.T) {
+	t.Parallel()
 	m, err := newDenyMatcher([]string{"private.example"})
 	if err != nil {
 		t.Fatal(err)
@@ -94,6 +99,7 @@ func TestCheckDenyListEmptyBinary(t *testing.T) {
 }
 
 func TestCheckLicenseLateHeader(t *testing.T) {
+	t.Parallel()
 	body := "package x\n\n\n\n\n" +
 		"// SPDX-License-Identifier: Apache-2.0\n"
 	r := &Report{}
@@ -124,19 +130,20 @@ func TestReadKeyMissing(t *testing.T) {
 	if _, err := readKey("/repo"); err == nil {
 		t.Fatal("a missing key must fail")
 	}
-	writeAt(t, vaultOverride, "policy/gate.key", "k")
+	writeAt(t, vaultPath("/repo"), "policy/gate.key", "k")
 	if _, err := readKey("/repo"); err == nil {
 		t.Fatal("a short key must fail")
 	}
 }
 
 func TestWriteReceiptFileError(t *testing.T) {
+	t.Parallel()
 	dir := buildFixture(t)
 	idx, err := LoadIndex(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	writeAt(t, vaultOverride, "receipts", "file")
+	writeAt(t, vaultPath(dir), "receipts", "file")
 	rev := Reviews{Author: "author", Waves: []string{"w"},
 		Skills: skillRecords(t, dir, idx)}
 	key := []byte(strings.Repeat("k", 32))
@@ -156,6 +163,7 @@ func TestCheckGateFilesFake(t *testing.T) {
 }
 
 func TestBlobAtFake(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	idx := &Index{SHAs: map[string]string{"x": "deadbeef"}}
 	if _, err := blobAt(dir, idx, "x"); err == nil {
@@ -164,6 +172,7 @@ func TestBlobAtFake(t *testing.T) {
 }
 
 func TestCheckAttributesFile(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, ".gitattributes"),
 		[]byte("* text=auto eol=lf\n"), 0o644); err != nil {

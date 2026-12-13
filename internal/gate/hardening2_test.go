@@ -9,6 +9,7 @@ import (
 )
 
 func TestCheckFormat(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		body string
 		ok   bool
@@ -33,6 +34,7 @@ func TestCheckFormat(t *testing.T) {
 }
 
 func TestScanText(t *testing.T) {
+	t.Parallel()
 	dir := buildFixture(t)
 	token := "gh" + "p_" + strings.Repeat("a", 36)
 	if err := ScanText(dir, token); err == nil {
@@ -47,6 +49,7 @@ func TestScanText(t *testing.T) {
 }
 
 func TestIsAgentConfig(t *testing.T) {
+	t.Parallel()
 	bad := []string{
 		".opencode/plugin/x.js", ".claude/settings.json",
 		".mcp.json", "sub/.mcp.json", "opencode.json",
@@ -76,9 +79,9 @@ func TestIsAgentConfig(t *testing.T) {
 }
 
 func TestCheckAgentPathsChanged(t *testing.T) {
+	t.Parallel()
 	dir := buildFixture(t)
-	writeAt(t, dir, ".opencode/skills/code-review/SKILL.md",
-		"# changed\n")
+	writeAt(t, dir, ".opencode/skills/code-review/SKILL.md", "# changed\n")
 	runGit(t, dir, "add", "-A")
 	idx, err := LoadIndex(dir)
 	if err != nil {
@@ -92,6 +95,7 @@ func TestCheckAgentPathsChanged(t *testing.T) {
 }
 
 func TestCheckAgentPathsMissing(t *testing.T) {
+	t.Parallel()
 	dir := buildFixture(t)
 	runGit(t, dir, "rm", "-q", "--cached",
 		".opencode/skills/code-review/SKILL.md")
@@ -107,8 +111,9 @@ func TestCheckAgentPathsMissing(t *testing.T) {
 }
 
 func TestTagBaselineMissing(t *testing.T) {
+	t.Parallel()
 	dir, _ := attackRepo(t)
-	if err := os.Remove(filepath.Join(vaultOverride, "policy",
+	if err := os.Remove(filepath.Join(vaultPath(dir), "policy",
 		"receipt-baseline.txt")); err != nil {
 		t.Fatal(err)
 	}
@@ -125,6 +130,7 @@ func TestTagBaselineMissing(t *testing.T) {
 }
 
 func TestWorkflowUsesVariants(t *testing.T) {
+	t.Parallel()
 	sha := strings.Repeat("a", 40)
 	head := "name: x\non: push\npermissions:\n  contents: read\n" +
 		"jobs:\n  x:\n    runs-on: ubuntu-24.04\n    steps:\n"
@@ -156,6 +162,7 @@ func TestWorkflowUsesVariants(t *testing.T) {
 }
 
 func TestUsesValueComment(t *testing.T) {
+	t.Parallel()
 	if got := stripYAMLComment("a: b # c"); got != "a: b " {
 		t.Fatalf("comment: %q", got)
 	}
@@ -168,13 +175,13 @@ func TestUsesValueComment(t *testing.T) {
 }
 
 func TestReadBlobs(t *testing.T) {
+	t.Parallel()
 	dir := buildFixture(t)
 	idx, err := LoadIndex(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, err := readBlobs(dir, idx, nil); err != nil ||
-		len(got) != 0 {
+	if got, err := readBlobs(dir, idx, nil); err != nil || len(got) != 0 {
 		t.Fatalf("empty: %v %v", got, err)
 	}
 	p := ".opencode/skills/code-review/SKILL.md"
@@ -188,6 +195,7 @@ func TestReadBlobs(t *testing.T) {
 }
 
 func TestCheckCacheSize(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	writeAt(t, dir, ".cache/x", strings.Repeat("x", 20))
 	r := &Report{}
@@ -198,6 +206,7 @@ func TestCheckCacheSize(t *testing.T) {
 }
 
 func TestCheckWorkflowsBatch(t *testing.T) {
+	t.Parallel()
 	dir := buildFixture(t)
 	sha := strings.Repeat("a", 40)
 	body := "name: x\non: push\npermissions:\n  contents: read\n" +
@@ -218,6 +227,7 @@ func TestCheckWorkflowsBatch(t *testing.T) {
 }
 
 func TestWorkflowFlowSpacing(t *testing.T) {
+	t.Parallel()
 	sha := strings.Repeat("a", 40)
 	head := "name: x\non: push\npermissions:\n  contents: read\n" +
 		"jobs:\n  x:\n    runs-on: ubuntu-24.04\n    steps:\n"
@@ -235,13 +245,14 @@ func TestWorkflowFlowSpacing(t *testing.T) {
 }
 
 func TestTagPreBaseline(t *testing.T) {
+	t.Parallel()
 	dir, _ := attackRepo(t)
 	first := strings.TrimSpace(gitOrFail(t, dir, "rev-parse", "HEAD"))
 	writeAt(t, dir, "a.txt", "1\n")
 	runGit(t, dir, "add", "-A")
 	runGit(t, dir, "commit", "-q", "-m", "a")
 	second := strings.TrimSpace(gitOrFail(t, dir, "rev-parse", "HEAD"))
-	writeAt(t, vaultOverride, "policy/receipt-baseline.txt", second)
+	writeAt(t, vaultPath(dir), "policy/receipt-baseline.txt", second)
 	runGit(t, dir, "tag", "-a", "v1", "-m", "release", first)
 	tag := strings.TrimSpace(gitOrFail(t, dir, "rev-parse", "v1"))
 	zero := strings.Repeat("0", 40)
@@ -252,6 +263,7 @@ func TestTagPreBaseline(t *testing.T) {
 }
 
 func TestWorkflowPermissionsStructure(t *testing.T) {
+	t.Parallel()
 	sha := strings.Repeat("a", 40)
 	sha2 := "a@" + sha
 	base := "name: x\non: pull_request\njobs:\n  x:\n" +
@@ -281,6 +293,7 @@ func TestWorkflowPermissionsStructure(t *testing.T) {
 }
 
 func TestAgentConfigCase(t *testing.T) {
+	t.Parallel()
 	for _, p := range []string{
 		".MCP.json", "CLAUDE.local.MD", "Opencode.json",
 		"plugins/claude-leviathan/Hooks/x.json",
@@ -292,16 +305,17 @@ func TestAgentConfigCase(t *testing.T) {
 }
 
 func TestBinarySecretBoundary(t *testing.T) {
+	t.Parallel()
 	token := "xgh" + "p_" + strings.Repeat("a", 36)
 	r := &Report{}
-	CheckSecrets(Entry{Path: "x.png", Binary: true,
-		Content: []byte(token)}, r)
+	CheckSecrets(Entry{Path: "x.png", Binary: true, Content: []byte(token)}, r)
 	if r.OK() {
 		t.Fatal("a token after a word byte must fail")
 	}
 }
 
 func TestWorkflowBlockScalars(t *testing.T) {
+	t.Parallel()
 	sha := strings.Repeat("a", 40)
 	for _, header := range []string{
 		"|", "|-", "|+", "|2", "|2-", ">-", ">+",
@@ -329,6 +343,7 @@ func TestWorkflowBlockScalars(t *testing.T) {
 }
 
 func TestWorkflowQuotedScopes(t *testing.T) {
+	t.Parallel()
 	sha := strings.Repeat("a", 40)
 	head := "name: x\non: pull_request\n" +
 		"jobs:\n  x:\n    runs-on: ubuntu-24.04\n" +
@@ -358,6 +373,7 @@ func TestWorkflowQuotedScopes(t *testing.T) {
 }
 
 func TestWorkflowQuotedKeys(t *testing.T) {
+	t.Parallel()
 	sha := strings.Repeat("a", 40)
 	good := "name: x\non: push\n" +
 		"\"permissions\":\n  \"contents\": read\n" +

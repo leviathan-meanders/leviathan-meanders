@@ -70,6 +70,7 @@ func packDirs(t *testing.T, dir string) []string {
 // The review pack holds the tree, the receipt tree, the files, the
 // diff, the index, both Tier evidence files, and the findings table.
 func TestReviewPack(t *testing.T) {
+	t.Parallel()
 	dir, tree := reviewPackRepo(t)
 	body := "| ID | root |\n"
 	writeAt(t, filepath.Join(dir, ".cache"),
@@ -125,6 +126,7 @@ func TestReviewPack(t *testing.T) {
 
 // A second run on the same tree is refused, so one tree has one pack.
 func TestReviewPackRefusesExisting(t *testing.T) {
+	t.Parallel()
 	dir, _ := reviewPackRepo(t)
 	runPack(t, dir)
 	cmd := exec.Command(gitBash(t), packScript(t), "tier1.txt",
@@ -138,6 +140,7 @@ func TestReviewPackRefusesExisting(t *testing.T) {
 
 // The pack refuses a bad call and a folder that is not a repository.
 func TestReviewPackRefuses(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	writeAt(t, dir, "tier1.txt", "t1\n")
 	writeAt(t, dir, "tier2.txt", "t2\n")
@@ -156,6 +159,7 @@ func TestReviewPackRefuses(t *testing.T) {
 
 // The pack refuses an unstaged edit and an untracked file.
 func TestReviewPackRefusesDirty(t *testing.T) {
+	t.Parallel()
 	run := func(t *testing.T, dir string) error {
 		t.Helper()
 		cmd := exec.Command(gitBash(t), packScript(t),

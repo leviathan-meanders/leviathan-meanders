@@ -53,38 +53,46 @@ var docExcludedBases = []string{
 var areaSkillRules = []skillRule{
 	{skill: "privacy-redaction-review",
 		prefixes: []string{"modules/", "cmd/", "ui/", "plugins/",
-			"wp-plugin/", "xenforo-addon/", "contracts/"},
+			"wp-plugin/", "xenforo-addon/", "contracts/", "specs/",
+			"tests/", "engine_rust/", "scripts/"},
 		substrs: []string{"deny", "secret", "redact", "privacy"}},
 	{skill: "tdd-review",
-		prefixes: []string{"tests/", "scripts/heavy-"},
+		prefixes: []string{"tests/", "scripts/heavy-", "modules/",
+			"cmd/", "engine_rust/", "engine_cuda/", "ui/",
+			"wp-plugin/", "xenforo-addon/"},
 		suffixes: []string{"_test.go", "_test.rs", ".spec.ts",
-			".test.ts"},
+			".test.ts", "test.php"},
 		exacts: []string{"scripts/tier2.sh"}},
 	{skill: "qa-review",
 		prefixes: []string{"cmd/", "modules/", "ui/", "installer/",
 			"plugins/", "wp-plugin/", "xenforo-addon/",
 			".github/workflows/"}},
 	{skill: "fuzz-parser-review",
-		prefixes: []string{"engine_rust/", "wp-plugin/", "xenforo-addon/"},
-		substrs:  []string{"fuzz", "parse", "decode", "lexer", "token"}},
+		prefixes: []string{"engine_rust/", "wp-plugin/", "xenforo-addon/",
+			"modules/mod_corpus/", "modules/mod_telemetry/",
+			"modules/mod_gate/"},
+		substrs: []string{"fuzz", "parse", "decode", "lexer", "token"}},
 	{skill: "race-conditions-review",
 		prefixes: []string{"cmd/", "modules/", "engine_rust/",
 			"engine_cuda/"},
-		substrs: []string{"race", "lock", "sync", "http", "freeze_gh"}},
+		substrs: []string{"race", "lock", "sync", "async", "http",
+			"freeze_gh"}},
 	{skill: "concurrency-idempotency-review",
 		prefixes: []string{"cmd/", "modules/", "engine_rust/",
 			"engine_cuda/", ".github/workflows/"}},
 	{skill: "performance-review",
 		prefixes: []string{"engine_rust/", "engine_cuda/",
 			"modules/mod_corpus/", "modules/mod_graph/",
-			"modules/mod_discover/", "modules/mod_learn/"},
+			"modules/mod_discover/", "modules/mod_learn/",
+			"modules/mod_gate/", "modules/mod_shell/", "ui/"},
 		substrs: []string{"bench"},
 		exacts:  []string{"docs/performance.md"}},
 	{skill: "scalability-review",
 		prefixes: []string{"engine_rust/", "engine_cuda/",
 			"modules/mod_corpus/", "modules/mod_graph/",
 			"modules/mod_discover/", "modules/mod_ledger/",
-			"modules/mod_learn/"},
+			"modules/mod_learn/", "modules/mod_gate/",
+			"modules/mod_telemetry/"},
 		substrs: []string{"bench"}},
 	{skill: "frontend-state-review",
 		prefixes: []string{"ui/"},
@@ -107,7 +115,8 @@ var areaSkillRules = []skillRule{
 		prefixes: []string{"migrations/", "modules/mod_corpus/",
 			"modules/mod_graph/", "modules/mod_ledger/",
 			"modules/mod_discover/", "modules/mod_learn/",
-			"modules/mod_telemetry/"},
+			"modules/mod_telemetry/", "modules/mod_shell/",
+			"modules/mod_gate/", "modules/mod_bridge/"},
 		suffixes: []string{".sql"}},
 	{skill: "storage-backup-review",
 		prefixes: []string{"migrations/", "installer/",
@@ -120,7 +129,7 @@ var areaSkillRules = []skillRule{
 	{skill: "caching-consistency-review",
 		prefixes: []string{"modules/mod_corpus/", "modules/mod_graph/",
 			"modules/mod_discover/", "modules/mod_learn/",
-			"internal/gate/cache"},
+			"modules/mod_shell/", "internal/gate/cache"},
 		exacts: []string{".github/workflows/cache-prune.yml"}},
 	{skill: "ml-ranking-eval-review",
 		prefixes: []string{"modules/mod_learn/", "modules/mod_discover/",
@@ -129,30 +138,32 @@ var areaSkillRules = []skillRule{
 		prefixes: []string{"modules/mod_learn/", "docs/evolution/"}},
 	{skill: "clean-room-ip-review",
 		prefixes: []string{"engine_rust/", "engine_cuda/", "proofs/",
-			"third_party/"},
+			"third_party/", "specs/", "docs/methods/",
+			"modules/mod_discover/", "modules/mod_gate/"},
 		bases: []string{"go.mod", "go.sum", "cargo.toml", "cargo.lock",
 			"package.json", "pnpm-lock.yaml", "license", "notice",
 			"license.txt", "notice.txt"}},
 	{skill: "supply-chain-license-review",
 		prefixes: []string{".github/workflows/", "installer/",
-			"scripts/pin-", ".goreleaser", ".githooks/", ".cargo/"},
+			"scripts/pin-", ".goreleaser", ".githooks/", ".cargo/",
+			"third_party/"},
 		suffixes: []string{".bzl"},
 		bases: []string{"go.mod", "go.sum", "cargo.toml", "cargo.lock",
-			"package.json", "pnpm-lock.yaml", "license", "notice",
-			"license.txt", "notice.txt", "rust-toolchain",
-			"rust-toolchain.toml", ".buckconfig", "buck",
-			"clippy.toml", ".clippy.toml", "deny.toml",
-			".deny.toml", "audit.toml", ".audit.toml",
+			"package.json", "pnpm-lock.yaml", "composer.json",
+			"composer.lock", "license", "notice", "license.txt",
+			"notice.txt", "rust-toolchain", "rust-toolchain.toml",
+			".buckconfig", "buck", "clippy.toml", ".clippy.toml",
+			"deny.toml", ".deny.toml", "audit.toml", ".audit.toml",
 			"rustfmt.toml", ".rustfmt.toml", "lefthook.yml",
 			"lean-toolchain", "lake-manifest.json"},
 		exacts: []string{"scripts/gate.sh"}},
 	{skill: "xenforo-connector-review",
 		prefixes: []string{"xenforo-addon/", "modules/mod_bridge/",
-			"contracts/plugin-suggestion"},
+			"modules/mod_telemetry/", "contracts/plugin-suggestion"},
 		substrs: []string{"xenforo"}},
 	{skill: "wordpress-connector-review",
 		prefixes: []string{"wp-plugin/", "modules/mod_bridge/",
-			"contracts/plugin-suggestion"},
+			"modules/mod_telemetry/", "contracts/plugin-suggestion"},
 		substrs: []string{"wordpress", "wp-", "wp_"}},
 }
 
@@ -202,10 +213,28 @@ func hasAnySuffix(s string, list []string) bool {
 	return false
 }
 
+func pathTokens(s string) []string {
+	return strings.FieldsFunc(s, func(r rune) bool {
+		return !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9')
+	})
+}
+
 func hasAnySubstr(s string, list []string) bool {
+	if len(list) == 0 {
+		return false
+	}
+	tokens := pathTokens(s)
 	for _, sub := range list {
-		if strings.Contains(s, sub) {
-			return true
+		if strings.ContainsAny(sub, "_-") {
+			if strings.Contains(s, sub) {
+				return true
+			}
+			continue
+		}
+		for _, tok := range tokens {
+			if strings.HasPrefix(tok, sub) {
+				return true
+			}
 		}
 	}
 	return false

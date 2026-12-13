@@ -11,6 +11,7 @@ import (
 )
 
 func TestVerifyPushTag(t *testing.T) {
+	t.Parallel()
 	dir, key := attackRepo(t)
 	writeAt(t, dir, "a.txt", "1\n")
 	runGit(t, dir, "add", "-A")
@@ -50,6 +51,7 @@ func TestVerifyPushTag(t *testing.T) {
 }
 
 func TestVerifyPushErrors(t *testing.T) {
+	t.Parallel()
 	dir, _ := attackRepo(t)
 	writeAt(t, dir, "a.txt", "1\n")
 	runGit(t, dir, "add", "-A")
@@ -76,6 +78,7 @@ func TestVerifyPushErrors(t *testing.T) {
 }
 
 func TestCheckWorkflowBlobError(t *testing.T) {
+	t.Parallel()
 	idx := &Index{SHAs: map[string]string{
 		".github/workflows/x.yml": "deadbeef",
 	}}
@@ -87,6 +90,7 @@ func TestCheckWorkflowBlobError(t *testing.T) {
 }
 
 func TestFullIndexErrors(t *testing.T) {
+	t.Parallel()
 	idx := &Index{
 		Paths: map[string]bool{"x": true},
 		Modes: map[string]string{"x": "100644"},
@@ -98,12 +102,14 @@ func TestFullIndexErrors(t *testing.T) {
 }
 
 func TestLoadIndexNotRepo(t *testing.T) {
+	t.Parallel()
 	if _, err := LoadIndex(t.TempDir()); err == nil {
 		t.Fatal("a non-repository must fail")
 	}
 }
 
 func TestBlobAtErrors(t *testing.T) {
+	t.Parallel()
 	if _, err := blobAt(t.TempDir(), &Index{}, "x"); err == nil {
 		t.Fatal("a missing path must fail")
 	}
@@ -114,6 +120,7 @@ func TestBlobAtErrors(t *testing.T) {
 }
 
 func TestReadBatchBad(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	runGit(t, dir, "init", "-q")
 	idx := &Index{Entries: []Entry{{Path: "x",
@@ -133,6 +140,7 @@ func TestReadBatchBad(t *testing.T) {
 }
 
 func TestCheckLicenseDeleted(t *testing.T) {
+	t.Parallel()
 	idx := &Index{Entries: []Entry{{Path: "LICENSE", Deleted: true}}}
 	r := &Report{}
 	CheckLicenseFile(idx, t.TempDir(), r)
@@ -142,6 +150,7 @@ func TestCheckLicenseDeleted(t *testing.T) {
 }
 
 func TestCheckCopiesMissing(t *testing.T) {
+	t.Parallel()
 	r := &Report{}
 	CheckCopies("", &Index{SHAs: map[string]string{}}, r)
 	if len(r.Findings) != 3 {
@@ -159,12 +168,14 @@ func TestReadKeyShort(t *testing.T) {
 }
 
 func TestIsRuleDocNonMD(t *testing.T) {
+	t.Parallel()
 	if IsRuleDoc(".opencode/skills/x/SKILL.go") {
 		t.Fatal("only Markdown is a rule doc")
 	}
 }
 
 func TestIsHookEdges(t *testing.T) {
+	t.Parallel()
 	if IsHook(".githooks/a/b") || IsHook(".githooks/x.y") ||
 		!IsHook(".githooks/x") {
 		t.Fatal("hook detection is wrong")
@@ -172,6 +183,7 @@ func TestIsHookEdges(t *testing.T) {
 }
 
 func TestCheckShebangEnvNoArg(t *testing.T) {
+	t.Parallel()
 	r := &Report{}
 	CheckShebang(Entry{Path: "x.sh",
 		Content: []byte("#!/usr/bin/env\n")}, r)
@@ -181,12 +193,14 @@ func TestCheckShebangEnvNoArg(t *testing.T) {
 }
 
 func TestVerifyRefBad(t *testing.T) {
+	t.Parallel()
 	if err := VerifyRef(t.TempDir(), "HEAD"); err == nil {
 		t.Fatal("a bad ref must fail")
 	}
 }
 
 func TestVerifyErrors(t *testing.T) {
+	t.Parallel()
 	dir := buildFixture(t)
 	idx, err := LoadIndex(dir)
 	if err != nil {
@@ -226,7 +240,7 @@ func TestVerifyErrors(t *testing.T) {
 		t.Fatal("a skill hash mismatch must fail")
 	}
 	if err := os.Remove(
-		filepath.Join(vaultOverride, "policy", "skill-pins.txt")); err != nil {
+		filepath.Join(vaultPath(dir), "policy", "skill-pins.txt")); err != nil {
 		t.Fatal(err)
 	}
 	rev := Reviews{Author: "author", Waves: []string{"w"},

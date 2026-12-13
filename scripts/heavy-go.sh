@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
-# Run one heavy Go test pass, race or integration, over the heavy scope
-# that MODE and PKGS name (spec 00 §3.9.3). It runs only on GitHub
-# Actions, never on a developer PC (ADR-0019).
+# Run one heavy Go test pass (race, integration, or flaky) over the
+# heavy scope that MODE and PKGS name (spec 00 §3.9.3). It runs only on
+# GitHub Actions, never on a developer PC (ADR-0019).
 set -euo pipefail
 
 if [ "${GITHUB_ACTIONS:-}" != "true" ]; then
@@ -16,12 +16,14 @@ export GOWORK=off
 export GO111MODULE=on
 case "${1:-}" in
   race)
-    flags=(-race) tags=() out=.cache/race.json ;;
+    flags=(-race) tags=() out=.cache/race.json count=1 ;;
   integration)
     flags=(-tags=integration) tags=(--tags integration)
-    out=.cache/integration.json ;;
+    out=.cache/integration.json count=1 ;;
+  flaky)
+    flags=(-shuffle=on) tags=() out=.cache/flaky.json count=3 ;;
   *)
-    echo "usage: heavy-go.sh race|integration" >&2
+    echo "usage: heavy-go.sh race|integration|flaky" >&2
     exit 64 ;;
 esac
 case "${MODE:-}" in
@@ -39,7 +41,7 @@ if [ "${#pk[@]}" -eq 0 ]; then
 fi
 mkdir -p .cache
 status=0
-go test -json "${flags[@]}" -count=1 -timeout=30m "${pk[@]}" \
+go test -json "${flags[@]}" -count="${count:-1}" -timeout=30m "${pk[@]}" \
   > "$out" || status=$?
 go run ./cmd/lm-gate gotest "${tags[@]}" "${only[@]}" "$out"
 exit "$status"

@@ -44,10 +44,11 @@ owner before doing anything this file does not allow.
 6. Privacy: no real domains, site names, account IDs, keys, or machine
    paths in Git. Use placeholders. See section 12.
 7. One long-lived branch: `main`. Trunk-based development. No other
-   upstream branches, no worktrees. Every commit auto-pushes. By default,
-   independent coding work runs with up to 6 parallel workers on
-   strictly disjoint files or folders under one commit coordinator
-   (ADR-0020).
+   upstream branches, no worktrees. Every commit auto-pushes.
+   Independent coding or file-editing tasks MUST run in parallel with up
+   to 6 workers on strictly disjoint files or folders under one commit
+   coordinator (ADR-0020); only single-file or tightly coupled changes
+   run sequentially.
 8. Cache: one build-cache root, `{CACHE_ROOT}`. It is `./.cache/` in
    development and the user cache folder when installed. Hard cap
    4,000,000,000 bytes (4 GB decimal), pruned after 7 days. Every
@@ -893,14 +894,18 @@ a written, time-limited waiver, and it must live in `docs/waivers/`.
   the release gate keeps releases safe (spec 00 §3.9.1, §3.9.2, E-97).
 - If an issue needs an owner decision, stop and ask in plain English.
 - Split work into small vertical slices.
-- Run independent coding work in parallel by default with up to 6
-  workers on strictly disjoint files or folders (no worktrees),
-  handing finished edits to one commit coordinator (ADR-0020).
+- Independent coding or file-editing tasks MUST run in parallel with
+  up to 6 workers on strictly disjoint files or folders (no worktrees),
+  handing finished edits to one commit coordinator (ADR-0020); only
+  single-file or tightly coupled changes run sequentially.
 - One writer per file at a time.
 - The 6 canary reviewers start first; if all pass, the needed subset of
   the other 32 starts at once on the same tree. Any edit restarts the
   canary (spec 00 §3.2).
-- Reviewers only read. They run no tests and no builds.
+- Reviewers only read (`read_file` on the review pack). They MUST NOT
+  run shell commands (`run_command`), tests, or builds; Tier 1 already
+  runs mechanical checks (`400/60/80` limits), avoiding shell-quoting
+  stalls like issue `#19`.
 - Before and after any CUDA run, alert the owner (hard law 11).
 - The 6 builder skills are attested from the locked skill hashes, not
   subagents, except that `misra-safety-rules` also runs as a reviewer
@@ -929,14 +934,24 @@ a written, time-limited waiver, and it must live in `docs/waivers/`.
 
 No review or worker subagent hangs.
 
-- Poll each running subagent at most every 5 minutes (300 seconds).
-- A completion notification is healthy; re-arm the timer.
-- After 5 minutes with no result, send one status prompt.
-- After 10 minutes with no result, stop and respawn it with the same
-  brief and the findings so far.
-- Never skip a mandatory review. Record a stall as a GitHub issue
-  labelled `stalled`.
-- The runbook is `docs/agent-watchdog.md`.
+- Arm a live coordinator timer (`schedule`, `180s`,
+  `TimerCondition: "any"`) when launching every review wave (Wave 1
+  canary and Wave 2 follow-on) and parallel coding wave.
+- A completion notification is healthy; re-arm the `180s` timer for
+  agents still running.
+- At 3 minutes (`180s`) silent: check subagent states, send one status
+  nudge via `send_message` to every still-running or waiting agent, and
+  re-arm the `180s` timer.
+- At 6 minutes (`360s`) silent: kill the stalled subagent, log it in
+  review notes and a GitHub issue labelled `stalled`
+  (`[WATCH] <run> <skill> stalled`), and respawn a fresh session on the
+  same frozen pack with a fresh `180s` timer.
+- At 10 minutes (`600s`) wave cap: if a replacement also stalls, stop
+  and escalate to the owner.
+- Reviewers use `read_file` only on the review pack and MUST NOT run
+  `run_command` (avoids shell-quoting stalls like issue `#19`).
+- Never skip a mandatory review. The runbook is
+  `docs/agent-watchdog.md`.
 
 ## 15. Definition of done
 

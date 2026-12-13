@@ -128,20 +128,42 @@ staged tree, so an edit after the build cannot change what they see.
   session; the receipt enforces this.
 - A reviewer sees the pack, its own skill, the tree hash, and the
   findings table. It never sees another reviewer's verdict or prose.
-- Reviewers read only. They run no tests and no builds.
-- A reviewer that returns no result within the watchdog time is stopped
-  and respawned. There is no silent pass.
+- Reviewers are strictly read-only: they use `read_file` only on the
+  review pack and MUST NOT run shell commands (`run_command`), tests, or
+  builds. Tier 1 already runs mechanical checks (`400/60/80` limits),
+  so skipping shell commands avoids shell-quoting stalls like issue `#19`.
+- A reviewer that returns no result within the watchdog time is nudged,
+  killed, logged, and respawned (`docs/agent-watchdog.md`). There is no
+  silent pass.
+
+## Watchdog timeline
+
+The coordinator arms a live timer (`schedule`, `180s`,
+`TimerCondition: "any"`) when launching Wave 1 (canary) and Wave 2
+(follow-on), as well as every parallel coding wave:
+
+1. **3 minutes (`180s`) silent:** check subagent states, send one status
+   nudge via `send_message` to every still-running or waiting agent, and
+   re-arm the `180s` timer.
+2. **6 minutes (`360s`) silent:** kill the stalled subagent, log it in
+   review notes and a GitHub issue labelled `stalled`
+   (`[WATCH] <run> <skill> stalled`), and respawn a fresh session on the
+   same frozen pack with a fresh `180s` timer.
+3. **10 minutes (`600s`) wave cap:** if a replacement also stalls, stop
+   and escalate to the owner.
 
 ## Author sequence
 
 1. Freeze the tree: the working tree equals the index.
 2. Run Tier 1 and Tier 2. Fix any failure and start again.
 3. Build the review pack.
-4. Start the 6 canary reviewers.
+4. Start the 6 canary reviewers (Wave 1) and arm the `180s` watchdog
+   timer.
 5. If any fails: fix in one batch, re-stage, re-pin, rerun Tier 1 and
    Tier 2, rebuild the pack, restart at step 4.
 6. If all pass: start the needed subset of the other 32 listed in
-   `needed-skills.txt` on the same tree (or all 32 on a release).
+   `needed-skills.txt` on the same tree (Wave 2, or all 32 on a
+   release) and arm the `180s` watchdog timer.
 7. Sign the receipt with every needed skill record (up to all 44 skills:
    38 reviewer PASS records and 6 pin-attested builder records; 45 and 39
    with `misra-safety-rules/review`). Stop on any FAIL.

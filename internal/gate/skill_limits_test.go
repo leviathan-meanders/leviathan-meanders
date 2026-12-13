@@ -11,6 +11,7 @@ import (
 // E-101: a change of exactly 20,000 plain paths is still checked path by
 // path; one more is not. A path of exactly 1,024 bytes is trusted.
 func TestRequiredSkillsExactLimits(t *testing.T) {
+	t.Parallel()
 	many := make([]string, maxNeedPaths)
 	for i := range many {
 		many[i] = "docs/a.md"
@@ -32,6 +33,7 @@ func TestRequiredSkillsExactLimits(t *testing.T) {
 
 // pathDoubt at the edge of each byte class.
 func TestPathDoubtByteEdges(t *testing.T) {
+	t.Parallel()
 	cases := map[string]string{
 		"docs/a\x80.md": "non-ASCII",
 		"docs/a\x7f.md": "control byte",
@@ -52,6 +54,7 @@ func TestPathDoubtByteEdges(t *testing.T) {
 
 // showPath keeps a path of 80 bytes whole and cuts one of 81.
 func TestShowPathEdge(t *testing.T) {
+	t.Parallel()
 	if got := showPath(strings.Repeat("a", 80)); strings.Contains(got,
 		"...") {
 		t.Fatalf("an 80-byte path is shown whole: %q", got)
@@ -129,6 +132,7 @@ func TestRetiredPinsMissingUptoAndGitError(t *testing.T) {
 // when the local Git settings hide submodule changes. Any error other
 // than a moved index is a real failure, not a reason to skip.
 func TestLoadIndexSubmoduleHidden(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	runGit(t, dir, "init", "-q")
 	writeAt(t, dir, "docs/a.md", "a\n")

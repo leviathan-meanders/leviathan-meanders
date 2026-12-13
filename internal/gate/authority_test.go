@@ -13,6 +13,7 @@ import (
 // flag variable, unless the line only clears it. It runs on .sh,
 // .bash, Git hooks, .yml, and .yaml files.
 func TestFlagNameRule(t *testing.T) {
+	t.Parallel()
 	runRound9(t, []round9Case{
 		{"a.sh", "export GOFLAGS=\n", ""},
 		{"a.sh", "GOFLAGS=-skip=x go test ./...\n", r9Name},
@@ -36,6 +37,7 @@ func TestFlagNameRule(t *testing.T) {
 
 // TC-58: .bash files are scanned source, never silently skipped.
 func TestBashIsScannedSource(t *testing.T) {
+	t.Parallel()
 	for _, p := range []string{"a.bash", "a.sh", ".githooks/x"} {
 		if !IsShell(p) || !IsSource(p) {
 			t.Errorf("%s must be a scanned shell source", p)
@@ -57,8 +59,9 @@ func TestBashIsScannedSource(t *testing.T) {
 // TC-118, E-43, E-44: a tracked script or workflow the owner never pinned is
 // refused, and a pinned one that changed is refused too.
 func TestUnpinnedScriptRefused(t *testing.T) {
+	t.Parallel()
 	dir := buildFixture(t)
-	pins := filepath.Join(vaultOverride, "policy", "gate-pins.txt")
+	pins := filepath.Join(vaultPath(dir), "policy", "gate-pins.txt")
 	for _, rel := range []string{"tools/run.sh", "x/y.bash",
 		"scripts/notes.txt", ".github/workflows/a.yml",
 		".github/actions/a/action.yml"} {
@@ -112,6 +115,7 @@ func appendPin(t *testing.T, pins, line string) {
 
 // TC-118: pinFinding covers each kind of path.
 func TestPinFinding(t *testing.T) {
+	t.Parallel()
 	pins := map[string]string{"internal/gate/a.go": "1",
 		"scripts/a.sh": "2"}
 	cases := []struct {
@@ -143,6 +147,7 @@ func TestPinFinding(t *testing.T) {
 // not, so one noisy pair can neither pass a slow reader nor fail a
 // fast one.
 func TestReadersAreLinear(t *testing.T) {
+	// Sequential: wall-clock ratio timing avoids parallel CPU contention.
 	cases := []struct {
 		path string
 		make func(n int) string

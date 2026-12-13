@@ -9,6 +9,7 @@ import (
 )
 
 func TestHeredocStart(t *testing.T) {
+	t.Parallel()
 	cases := map[string]string{
 		"cat <<EOF":   "EOF",
 		"cat <<-EOF":  "EOF",
@@ -23,6 +24,7 @@ func TestHeredocStart(t *testing.T) {
 }
 
 func TestBraceDelta(t *testing.T) {
+	t.Parallel()
 	if d, c := braceDelta("f() {"); d != 1 || c != 0 {
 		t.Fatalf("open: %d %d", d, c)
 	}
@@ -37,6 +39,7 @@ func TestBraceDelta(t *testing.T) {
 }
 
 func TestShellFiClose(t *testing.T) {
+	t.Parallel()
 	var b strings.Builder
 	b.WriteString("f() {\n")
 	for i := 0; i < 68; i++ {
@@ -52,6 +55,7 @@ func TestShellFiClose(t *testing.T) {
 }
 
 func TestShellHeredoc(t *testing.T) {
+	t.Parallel()
 	var b strings.Builder
 	b.WriteString("f() {\n")
 	b.WriteString("cat <<EOF\n")
@@ -70,6 +74,7 @@ func TestShellHeredoc(t *testing.T) {
 }
 
 func TestCheckAgentPaths(t *testing.T) {
+	t.Parallel()
 	dir := buildFixture(t)
 	idx, err := LoadIndex(dir)
 	if err != nil {
@@ -106,6 +111,7 @@ func TestCheckAgentPaths(t *testing.T) {
 }
 
 func TestCheckHooksBad(t *testing.T) {
+	t.Parallel()
 	dir := buildFixture(t)
 	writeAt(t, dir, ".githooks/post-checkout", "#!/bin/sh\n")
 	runGit(t, dir, "add", "-A")
@@ -121,6 +127,7 @@ func TestCheckHooksBad(t *testing.T) {
 }
 
 func TestWorkflowOKBans(t *testing.T) {
+	t.Parallel()
 	sha := strings.Repeat("a", 40)
 	good := "name: x\non: push\npermissions:\n  contents: read\n" +
 		"jobs:\n  x:\n    runs-on: ubuntu-24.04\n" +
@@ -145,6 +152,7 @@ func TestWorkflowOKBans(t *testing.T) {
 }
 
 func TestCheckNameDevcontainer(t *testing.T) {
+	t.Parallel()
 	r := &Report{}
 	CheckName(Entry{Path: ".devcontainer/devcontainer.json"}, r)
 	if r.OK() {
@@ -153,6 +161,7 @@ func TestCheckNameDevcontainer(t *testing.T) {
 }
 
 func TestVerifyTagCommitMessage(t *testing.T) {
+	t.Parallel()
 	dir, key := attackRepo(t)
 	token := "gh" + "p_" + strings.Repeat("a", 36)
 	writeAt(t, dir, "a.txt", "1\n")
@@ -178,6 +187,7 @@ func TestVerifyTagCommitMessage(t *testing.T) {
 }
 
 func TestVerifyTagOffMain(t *testing.T) {
+	t.Parallel()
 	dir, key := attackRepo(t)
 	base := strings.TrimSpace(gitOrFail(t, dir, "rev-parse", "HEAD"))
 	writeAt(t, dir, "a.txt", "1\n")
@@ -203,12 +213,13 @@ func TestVerifyTagOffMain(t *testing.T) {
 }
 
 func TestCheckAgentMissingPins(t *testing.T) {
+	t.Parallel()
 	dir := buildFixture(t)
 	idx, err := LoadIndex(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Remove(filepath.Join(vaultOverride, "policy",
+	if err := os.Remove(filepath.Join(vaultPath(dir), "policy",
 		"skill-pins.txt")); err != nil {
 		t.Fatal(err)
 	}
@@ -220,6 +231,7 @@ func TestCheckAgentMissingPins(t *testing.T) {
 }
 
 func TestBraceEscape(t *testing.T) {
+	t.Parallel()
 	if d, c := braceDelta(`echo "\"}"`); d != 0 || c != 0 {
 		t.Fatalf("escaped quote: %d %d", d, c)
 	}
@@ -229,6 +241,7 @@ func TestBraceEscape(t *testing.T) {
 }
 
 func TestDeletedEntry(t *testing.T) {
+	t.Parallel()
 	r := &Report{}
 	checkEntry(Entry{Path: "a.go", Deleted: true}, nil, r)
 	if !r.OK() {
@@ -237,6 +250,7 @@ func TestDeletedEntry(t *testing.T) {
 }
 
 func TestCheckPinsMissingFile(t *testing.T) {
+	t.Parallel()
 	dir := buildFixture(t)
 	runGit(t, dir, "rm", "-q", "--cached", "AGENTS.md")
 	idx, err := LoadIndex(dir)
@@ -251,6 +265,7 @@ func TestCheckPinsMissingFile(t *testing.T) {
 }
 
 func TestWorkflowNeedsPermissions(t *testing.T) {
+	t.Parallel()
 	sha := strings.Repeat("a", 40)
 	head := "name: x\non: push\njobs:\n  x:\n" +
 		"    runs-on: ubuntu-24.04\n    steps:\n" +
@@ -269,6 +284,7 @@ func TestWorkflowNeedsPermissions(t *testing.T) {
 }
 
 func TestWriteReceiptIncomplete(t *testing.T) {
+	t.Parallel()
 	dir := buildFixture(t)
 	idx, err := LoadIndex(dir)
 	if err != nil {
@@ -286,6 +302,7 @@ func TestWriteReceiptIncomplete(t *testing.T) {
 }
 
 func TestPushBlankInput(t *testing.T) {
+	t.Parallel()
 	dir, _ := attackRepo(t)
 	if err := VerifyPush(dir, strings.NewReader("\n\n")); err == nil {
 		t.Fatal("blank input must fail")
@@ -293,6 +310,7 @@ func TestPushBlankInput(t *testing.T) {
 }
 
 func TestPushBadRefName(t *testing.T) {
+	t.Parallel()
 	dir, _ := attackRepo(t)
 	token := "gh" + "p_" + strings.Repeat("a", 36)
 	line := "refs/tags/" + token + " " + strings.Repeat("a", 40) +
@@ -303,8 +321,9 @@ func TestPushBadRefName(t *testing.T) {
 }
 
 func TestCheckPinsOmitRequired(t *testing.T) {
+	t.Parallel()
 	dir := buildFixture(t)
-	p := filepath.Join(vaultOverride, "policy", "gate-pins.txt")
+	p := filepath.Join(vaultPath(dir), "policy", "gate-pins.txt")
 	data, err := os.ReadFile(p)
 	if err != nil {
 		t.Fatal(err)
@@ -326,6 +345,7 @@ func TestCheckPinsOmitRequired(t *testing.T) {
 }
 
 func TestTagNeedsOriginMain(t *testing.T) {
+	t.Parallel()
 	dir, key := attackRepo(t)
 	writeAt(t, dir, "a.txt", "1\n")
 	runGit(t, dir, "add", "-A")
@@ -351,6 +371,7 @@ func TestTagNeedsOriginMain(t *testing.T) {
 }
 
 func TestTagOnLocalMain(t *testing.T) {
+	t.Parallel()
 	dir, key := attackRepo(t)
 	writeAt(t, dir, "a.txt", "1\n")
 	runGit(t, dir, "add", "-A")
