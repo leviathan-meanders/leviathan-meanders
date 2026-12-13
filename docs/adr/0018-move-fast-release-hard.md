@@ -5,9 +5,10 @@ never-stops-work part of item 4 are replaced by ADR-0019 (2026-12-11),
 which runs the heavy tests on every push again and restores the
 red-`main` freeze; item 4's `Fixes #N` close, reopen on repeat, and
 the no-repository-cause re-run and owner close (E-97) stay, as does
-every other item; item 9 is amended (2026-12-11): every commit, push,
-and release needs all 42 skills (spec 00 §3.2, REQ-00-112); item 8 now
-names 36 reviewers; item 5 now needs a full nightly or hand-started
+every other item; item 9 is amended (2026-12-11; 43 skills since
+2026-12-12, L-028): every commit, push, and release needs all 43
+skills (spec 00 §3.2, REQ-00-112); item 8 now names 37 reviewers;
+item 5 now needs a full nightly or hand-started
 run on the exact commit, and a push run does not count
 Date: 2026-12-10
 Decided by: Owner
@@ -71,7 +72,8 @@ health inspection. It does not deep-clean between every plate.
    full Lean build. Not on every push.
 4. **A failed nightly run never stops work.** It opens or reopens a
    `ci-failure` issue. Agents fix open issues first at the start of
-   each session, with `Fixes #N` and a regression test, then carry on.
+   each session, with `Fixes #N` and a regression test when the change
+   is more than documentation (ADR-0019), then carry on.
    Pushing the fix closes the issue; the next nightly run reopens it
    if the job fails again (once the older-commit check is built in 4b,
    a run on an older commit only comments). A failure with no
@@ -100,7 +102,7 @@ health inspection. It does not deep-clean between every plate.
 7. **No second test machine.** No Dell, no rented VM, no self-hosted
    runner.
 8. **Reviewers only read.** They run no tests or builds. The 6
-   canaries start first; the other 30 start only after all six pass.
+   canaries start first; the other 31 start only after all six pass.
    The author gives them the fast-check
    results for the frozen tree; heavy evidence is checked at release.
    Untrusted code (a fork pull request, or a new or updated
@@ -111,8 +113,8 @@ health inspection. It does not deep-clean between every plate.
    pin rules.
 9. **Every skill hard-blocks,** including each domain skill whose area
    a change touches. Amended 2026-12-11 by the owner: every one of the
-   42 skills is mandatory on every commit, push, and release, whatever
-   the change touches (spec 00 §3.2, REQ-00-112).
+   43 skills (42 at the time) is mandatory on every commit, push, and
+   release, whatever the change touches (spec 00 §3.2, REQ-00-112).
 10. **Lean 4 joins the languages, for proofs only,** in `proofs/`.
     Lean proves an algorithm's math; Kani checks that the Rust code
     cannot panic, overflow, or read out of bounds, for the FFI entry
@@ -155,7 +157,8 @@ Spec 00 owns the exact rules (§3.1, §3.2, §3.3, §3.4, §3.5, §3.9.1,
 - ADR-0009's push trigger, commit-and-push freeze, and green-run close
   condition are withdrawn. Its other issue rules (one issue per failed
   job, reopen on repeat) stay. An issue now closes when its `Fixes #N`
-  commit with a regression test is pushed. A later failing run reopens
+  commit with a regression test (or a documentation-only fix) is
+  pushed. A later failing run reopens
   it; once the older-commit check is built (4b), only a run whose
   commit contains the fix does. An issue whose failures since it last
   opened all have no repository cause, as spec 00 §3.9.1 defines it,
@@ -163,7 +166,7 @@ Spec 00 owns the exact rules (§3.1, §3.2, §3.3, §3.4, §3.5, §3.9.1,
 - `docs/hard-block-matrix.md`: "Heavy-run failure blocks all" becomes
   "blocks the release".
 - The heavy scripts gain a refusal on the developer PC (Baby Step 4b).
-- The release gate, `lm-gate release`, is built in Baby Step 4b and
+- The release gate, `lm-gate release`, is planned for Baby Step 4b and
   runs before GoReleaser (ADR-0006 unchanged).
 
 ## Rollback

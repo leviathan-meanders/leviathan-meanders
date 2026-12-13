@@ -20,7 +20,7 @@ if [ -n "${GIT_INDEX_FILE:-}" ]; then
   fi
 fi
 unset GIT_INDEX_FILE GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR
-unset LM_VAULT LM_DENYLIST
+unset LM_VAULT LM_DENYLIST GODEBUG
 export GIT_NO_REPLACE_OBJECTS=1
 
 ROOT="$(git rev-parse --show-toplevel)" || exit 1

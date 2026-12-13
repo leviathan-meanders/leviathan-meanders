@@ -39,7 +39,7 @@ mutation_line() {
 # is called from an || list, where Bash ignores set -e, so every gh
 # call returns 1 on failure by hand.
 report_job() {
-  local job="$1" title body nums num st scope files
+  local job="$1" state="$2" title body nums num view st labels scope files
   title="[CI] Heavy job failed: $job"
   scope="${MODE:-unknown} (${REASON:-unknown})"
   files="${FILES:-none listed}"
@@ -52,8 +52,9 @@ report_job() {
     "- Commit: \`$GITHUB_SHA\`" "- Run: $run_url" \
     "- Scope: $scope" "- Changed files: $files" \
     "- Fix: push a fix to \`main\` with \`Fixes #N\` and a regression" \
-    "  test; that commit closes this issue, and a later failing run" \
-    "  reopens it. A cancelled job needs a re-run." \
+    "  test (when it changes more than documentation); that commit" \
+    "  closes this issue, and a later failing run reopens it. A" \
+    "  cancelled job needs a re-run." \
     "- Mutation reports:$(mutation_line)")
   nums=$(gh issue list --repo "$repo" --state all --limit 1000 \
     --label ci-failure --json number,title \
@@ -68,15 +69,27 @@ report_job() {
       --label ci-failure,heavy,severity:high || return 1
     return 0
   fi
-  st=$(gh issue view "$num" --repo "$repo" --json state \
-    --template "{{.state}}") || return 1
+  view=$(gh issue view "$num" --repo "$repo" --json state,labels \
+    --jq '"\(.state) \([.labels[].name | ascii_downcase] | join(","))"') \
+    || return 1
+  st="${view%% *}"
+  labels="${view#* }"
   if [ "$st" != "OPEN" ]; then
     gh issue reopen "$num" --repo "$repo" || return 1
   fi
   gh issue comment "$num" --repo "$repo" --body "$body" || return 1
+  # A new failure means the issue is no longer held for the owner.
+  # A cancel is never re-counted (E-97), so it keeps the label.
+  if [ "$state" = "failure" ]; then
+    case ",${labels,,}," in
+      *,held-for-owner,*)
+        gh issue edit "$num" --repo "$repo" \
+          --remove-label held-for-owner >/dev/null || return 1 ;;
+    esac
+  fi
 }
 
-for label in ci-failure heavy severity:high; do
+for label in ci-failure heavy severity:high held-for-owner; do
   gh label create "$label" --repo "$repo" --force >/dev/null 2>&1 ||
     true
 done
@@ -97,7 +110,7 @@ for pair in "${pairs[@]}"; do
       continue ;;
   esac
   case "${pair#*=}" in
-    failure | cancelled) report_job "$job" || status=1 ;;
+    failure | cancelled) report_job "$job" "${pair#*=}" || status=1 ;;
   esac
 done
 exit "$status"

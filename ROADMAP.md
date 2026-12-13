@@ -97,19 +97,21 @@ Goal: a working gate that can check every later step.
 ### [ ] Baby Step 4b - Finish the gate under the new rules
 
 - [x] Fix the nightly mutation run that hung (issue #16).
-- [x] Reviewers start in two waves (6 canaries, then 31; 12 then,
-      36 then, 43 now); reviewers only read and run no tests.
+- [x] Reviewers start in two waves (6 canaries, then the other 31;
+      37 reviewers in all, and all 43 skills); reviewers only read
+      and run no tests.
 - [x] Record ADR-0018 (move fast, release hard) in the rulebooks,
       spec 00, and the docs; the checks it adds are the open items
       below.
 - [x] Record ADR-0019 (heavy tests on every push; a red `main`
       freezes work again) and switch on the push trigger of
       `heavy.yml`.
-- [ ] The freeze check in the commit check, repeated in the push
+- [x] The freeze check in the commit check, repeated in the push
       check: read the GitHub state before each commit and push, refuse
       a commit on top of an unpushed one, and refuse every commit except a
-      fix while `main` is red (spec 00 §3.9.1). Until it lands,
-      agents apply it by hand.
+      fix while `main` is red (spec 00 §3.9.1, TC-102, TC-162 to
+      TC-164). Built as the `commit-msg` and `pre-push` hooks around
+      `lm-gate freeze`.
 - [ ] One-cache-root check, cache audit, and prune tests.
 - [ ] Buck2, lefthook, and GoReleaser pin checks; local-only checks.
 - [ ] Move `.githooks/` to `lefthook.yml` and `scripts/hooks/`.

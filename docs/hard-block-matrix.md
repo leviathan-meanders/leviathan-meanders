@@ -43,7 +43,7 @@ hook. `n/a` means the rule does not apply to this repository.
 | Pinned build tools (spec 00 §3.4 Build pins row) | no | no | planned | later |
 | Reproducible release | yes | yes | planned | later |
 | Open P0/P1 issues block | yes | no | no | n/a |
-| Heavy-run failure blocks all | yes | no | freezes every commit except its fix until `main` is green, and blocks the release (ADR-0019); by hand until 4b | later |
+| Heavy-run failure blocks all | yes | no | freezes every commit except its fix until `main` is green, and blocks the release (ADR-0019); built in 4b as the commit-msg and pre-push hooks | hook (release gate: later) |
 | Java/Gradle toolchain | no | yes | no | n/a |
 | Dagger or container pipeline | yes | no | no (ADR-0007) | n/a |
 

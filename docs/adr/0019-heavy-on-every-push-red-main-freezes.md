@@ -3,6 +3,8 @@
 Status: Accepted. Amended 2026-12-11 (owner): each failed job opens its
 own issue, a push tests the changed packages and their importers, and a
 release needs a full nightly or hand-started run on the exact commit.
+Amended 2026-12-12: the `held-for-owner` label and the
+no-blocking-issue fix rule (spec 00 §3.9.1).
 Date: 2026-12-11
 Decided by: Owner
 Replaces: ADR-0018 item 3 (heavy tests nightly only) and the
@@ -48,12 +50,14 @@ the taste test, even though service is slower.
    is open.**
    A run still queued or in progress counts as not passed. Spec 00
    §3.9.1 owns the exact rule, including the one issue that blocks
-   only releases: an issue held for the owner under E-97 once a heavy
-   run on the newest commit has passed.
+   only releases: an issue held for the owner under E-97, labelled
+   `held-for-owner`, once a heavy run on the newest commit has passed.
 3. **A red `main` freezes work.** While `main` is red, the only
-   commit an agent makes is a fix for the failure: it names the issue
-   (`Fixes #N`) when there is one, carries a regression test, and
-   changes nothing else.
+   commit an agent makes is a fix for the failure: it names a blocking
+   open issue (not one held for the owner) with `Fixes #N` when there
+   is one, carries a regression test when it changes more than
+   documentation (and a test path with no closing keyword when no
+   blocking issue is open), and changes nothing else.
    Every other commit waits, so each push waits for its own heavy run,
    and no commit is stacked on a local commit that is not yet pushed.
    If such a commit cannot be pushed (refused, or `main` turned red
@@ -64,10 +68,11 @@ the taste test, even though service is slower.
    that cannot read the GitHub state does not commit; it tells the
    owner. (This replaces ADR-0009 decision 6, which allowed the commit
    and blocked only the push.)
-5. **The freeze check is gate code.** It is built in Baby Step 4b with
-   tests, in the commit check (before the commit is made) and again in
-   the push check. Until then agents apply decisions 2 to 4 by hand,
-   and no machine pass is claimed.
+5. **The freeze check is gate code.** It was built in Baby Step 4b
+   with tests, in the commit-msg hook (before the commit is made) and
+   again in the push check. Until then agents applied decisions 2 to 4
+   by hand; the hooks now refuse a commit or push that the rules
+   forbid.
 
 Spec 00 owns the exact rules (§3.1, §3.9.1).
 
@@ -100,7 +105,7 @@ Spec 00 owns the exact rules (§3.1, §3.9.1).
   packages and their importers (spec 00 §3.9.3).
 - ADR-0009's status line and ADR-0018's status line name this ADR.
 - `docs/hard-block-matrix.md`: "Heavy-run failure blocks all" is a
-  hard block again (planned in the gate, by hand until 4b).
+  hard block again, built in the commit-msg and pre-push hooks.
 - ADR-0018 item 4's `Fixes #N` close, reopen on repeat, and the
   no-repository-cause re-run and owner close (E-97) stay; the freeze
   now adds the wait for a green run.

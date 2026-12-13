@@ -6,6 +6,7 @@
 # BODY may use \n for a new line. STATUS is open, fixed, or verified.
 # verified requires a full commit on main, a receipt, and a passing test.
 set -u
+unset GODEBUG
 export GIT_NO_REPLACE_OBJECTS=1
 export GIT_TERMINAL_PROMPT=0
 export GOTOOLCHAIN=auto

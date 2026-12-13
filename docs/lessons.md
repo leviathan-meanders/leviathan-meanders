@@ -1041,13 +1041,13 @@ private names, domains, tokens, or user data.
   standing instruction, with `PIN_ACTOR=agent`. The owner granted it
   in this session on 2026-12-12 for re-pins. Scope: re-pin only, one
   staged tree at a time, after Tier 2 passes. Every run is
-  journalled. The commit still needs the 42-skill receipt. Revoke
+  journalled. The commit still needs the 43-skill receipt. Revoke
   with STOP. Changed files: `scripts/pin-gate.sh`,
   `specs/00-gates.md` (§3.13, REQ-00-106).
 - Lesson: a wait that repeats gets a standing rule with scope,
   expiry, and revoke. Speed trades are written plainly (L-011).
-- Risk, stated plainly: a bad pin can reach `main` if the 42
-  reviewers also miss it. The journal and the receipt are the
+- Risk, stated plainly: a bad pin can reach `main` if the 43-skill
+  gate also misses it. The journal and the receipt are the
   backstop, not a second owner check.
 - Test: Tier 1 pin check passes only after a journalled re-pin;
   `pin-journal.txt` holds the actor line.
@@ -1109,7 +1109,7 @@ private names, domains, tokens, or user data.
   gate bumped A1A4 to A1A5 (43 skills, tree and wave on every
   record); A1A4 kept as previous gate (42 skills with tree and
   wave); A1A3 kept as the older gate (42 skills, no tree or wave);
-  VerifyRef walks all four gates. Counts updated everywhere in the
+  VerifyRef walks all four gates. Counts to update everywhere in the
   same commit: 43 skills, 37 reviewers, 31 follow-on reviewers
   (44 and 38 with the MISRA review).
 - Lesson: a new mandatory reviewer changes the gate version, the
@@ -1118,9 +1118,387 @@ private names, domains, tokens, or user data.
 - Test: `TestSkillMapCoversEverySkill` (folders equal the list),
   `TestPrevSkillsFrozen` (previous gate stays 42),
   `TestVerifyRefPrevGateReceipt` and `TestVerifyBadRecordsOlder`
-  (A1A4 chain), Tier 1 geometry, Tier 2 43-skill suite.
+  (A1A4 chain), `TestLiveSkillCounts` (the live count copies),
+  `TestLiveLessonCounts` (the lesson copies),
+  `TestLivePinCount` (the pin script), and
+  `TestSpecTestPathDefinition` (the rule text), Tier 1 geometry, Tier 2
+  43-skill suite.
 - Repeated: the count sweep repeats L-004 (one rule lives in many
-  copies) and L-023 (change every copy in the same commit).
+  copies) and L-023 (change every copy in the same commit); Canary
+  round 13 (2026-12-13) found ADR-0018 and L-026 still named
+  42/36/30, so the sweep repeated and was fixed in the same batch.
+  Round 14 added L-030 for the test and parser gaps; the count sweep
+  itself stayed correct.
 - Escalated: owner order, 2026-12-12. When a new skill joins, bump
   the gate, extend the legacy chain, and sweep every number with
   the words it counts.
+
+## L-029: The freeze was prose, and every commit auto-pushes
+
+- Date: 2026-12-12.
+- Symptom: the red-`main` freeze was a rule agents applied by hand.
+  An offline read, a stale `origin/main`, or a run still in progress
+  could let a commit stack on a base no heavy run had checked, and
+  the post-commit hook pushed it at once.
+- Cause: the rule was planned for Baby Step 4b but no gate code read
+  GitHub. The plan named the act it must stop, but not the check that
+  runs before that act (L-005).
+- Fix: `lm-gate freeze` reads the origin `owner/repo`, `origin/main`,
+  the heavy runs on it, and the open `ci-failure` issues under one
+  60 s bound. The `commit-msg` hook refuses a commit on a red `main`
+  unless the commit is the fix: it names a blocking open issue (not
+  one held for the owner) with `Fixes #N` when one is open, and
+  carries a regression test when it changes more than documentation.
+  While the newest run has passed, a fix never names a held issue,
+  because a landing commit would close it; after a repository failure
+  the held issue blocks again and the fix may name it (L-031). On a
+  failed run with no blocking issue it needs a test path, even for
+  documentation, and no closing keyword (missing and pending runs with
+  no blocking issue still refuse commits). The hook never
+  counts a deleted test, and a deletion of a non-documentation path
+  clears the documentation-only exemption. It
+  also refuses a commit stacked on an unpushed one. An issue held
+  under E-97 carries `held-for-owner` and blocks only releases. A new
+  failure removes that label in `heavy-report.sh`. The state read
+  fetches the origin push URL into a private ref, not `FETCH_HEAD`,
+  so a fork fetch URL or a concurrent fetch cannot stand in. More than
+  99 open issues fail the read closed, and the `pre-push` hook refuses
+  any remote but `origin`. The `pre-push`
+  hook repeats the read before a `main` push and refuses a non-fix
+  push while the remote is red. `gh --repo` is pinned to the origin,
+  `GH_REPO` and `GH_DEBUG` are dropped, and `GH_HOST` is pinned to
+  `github.com`, so a synced fork cannot stand in for this repository. Every read failure fails closed; every
+  GitHub read and the commit-message file is capped, and error text is
+  capped at 4 KiB and redacted. `GODEBUG` is cleared in every hook and
+  the gate launcher, and a relative `gh` is refused.
+- Lesson: a rule that reads remote state is gate code. It gets a
+  bounded read, a fail-closed path, an origin lock, and a test double,
+  or it is only a wish.
+- Test: `TestFreezeRedStatesRefuse`,
+  `TestFreezeUnreadableStateRefused`, `TestFreezeTimeoutRefused`,
+  `TestFreezeUnpushedCommitRefused`,
+  `TestFreezePushRedRefusesNonFix`, `TestFreezeFetchFailureRefused`,
+  `TestFreezeRunListErrorRefused`, `TestFreezeReadsFreshOrigin`,
+  `TestFreezeRepoLock`, `TestFreezeHeldIssueDoesNotBlockCommit`,
+  `TestFreezeHeldIssuePendingRefused`,
+  `TestFreezeHeldIssueFailedRunIsBlocking`,
+  `TestFreezeHeldIssueIsNotAFixTarget`, `TestFreezePushHeldIssueAllowed`,
+  `TestFreezeUppercaseHeldLabel`,
+  `TestFreezeClosingKeywordsAndComments`,
+  `TestFreezePushTwoCommitsRefused`, `TestFreezePushInsteadOfRefused`,
+  `TestFreezeInsteadOfSlugSplitRefused`,
+  `TestFreezePushURLMismatchRefused`,
+  `TestFreezePushNoRunAndPendingSayPush`,
+  `TestFreezeRefUniqueAndDropped`, `TestGitCappedAtAndPastLimit`,
+  `TestFreezeFixNamesSecondOpenIssue`, `TestGhReadCap`,
+  `TestHooksDropGoDebug`, `TestSafeEnvDropsGoDebug`,
+  `TestCommitMsgHookClearsGoDebug`, `TestGhReadRefusesRelativePath`,
+  `TestGhReadRefusesToolInsideWorktree`, `TestCheckToolPaths`,
+  `TestCheckEnclosingTools`,
+  `TestInsideToolCaseAndLink`, `TestInsideToolHopLimit`,
+  `TestResolvePathChainedDotDotAndDevicePrefix`,
+  `TestStripDevicePrefix`, `TestAnchorPathAndWinRoots`,
+  `TestParseSlugTraversalAndCap`, `TestParseFreezeJSONNullAndEmpty`,
+  `TestFirstLineUTF8AndCap`, `TestParseNulPathsCap`,
+  `FuzzParseSlug`, `FuzzParseFreezeJSON`, `FuzzClosingNumbers`,
+  `FuzzRedactAndFirstLine`, `FuzzToolPathParsers`,
+  `TestFreezeCLICheckToolPathsRefusal`, `TestFreezeCLINoRootFlag`,
+  `TestFreezeUsage`, `TestHeavyReportIssues`,
+  `TestClosingNumbersAll`, `TestFreezeHistoryFilesRefused`,
+  `TestFreezePushOpenIssueRefusesFeature`,
+  `TestFreezePushNoIssueRejectsClosingKeyword`,
+  `TestBroadClosingNumbersNewline`,
+  `TestRedactCreds`, `TestGhStderrRedacted`,
+  `TestCappedWriterAtAndPastLimit`, `TestFreezeDefaultTimeout`,
+  `TestReadMessageAtLimit`, `TestPushedPathsTooMany` (at and past the
+  5,000-path cap), `TestStagedPathsBrokenIndex`,
+  `TestFreezeDeletedTestCommitRefused`,
+  `TestFreezeDeletedTestPushRefused`,
+  `TestFreezeDeletedTestPlusDocsRefused`,
+  `TestFreezeDeletedTestPlusDocsPushRefused`,
+  `TestFreezeDeletedDocsKeepExemption`,
+  `TestFreezeDeletedCodePlusDocsRefused`,
+  `TestFreezeRenamedTestPushRefused`,
+  `TestFreezeFetchErrorRefused`,
+  `TestFreezeUsesPushURL`, `TestReadFreezeRefIgnoresFetchHead`,
+  `TestFreezeTooManyIssuesRefused`, `TestPrePushRefusesOtherRemote`,
+  `TestFreezeRefusesTwoPushURLs`, `TestFreezeCLISuccess`,
+  `TestFreezeRefusal`, `TestParseSlug`, `TestCheckRequired`,
+  `TestFreezeReadArgs`,
+  `TestCommitMsgHookPassesAndFails`,
+  `TestCommitMsgHookRefusals`, `TestCommitMsgHookTimeout`,
+  `TestCommitMsgHookArgs`, `TestCommitMsgHookTimeoutArgs`,
+  `TestCommitMsgHookMissingTimeout`, and
+  `TestPrePushFreezeOnlyForMain`; the fake `gh` is the test binary
+  and `origin` is a local bare repository.
+- Owner yes, 2026-12-12: the owner's written order in this session
+  approved the freeze check and its `.githooks/`, `internal/gate/`,
+  `scripts/gate.sh`, `AGENTS.md`, `CLAUDE.md`, and `GEMINI.md` edits.
+- Repeated: the first canary found stale "planned/by hand" copies in
+  ADR-0009, ADR-0019, spec 00, and `docs/hard-block-matrix.md`, plus
+  the 90 s Tier row, repeating L-004, L-005, and L-023 (a rule fixed in
+  one copy, and a check that does not run before the act it must stop);
+  R11's missing at-limit test repeats L-014; the missing Escalated line
+  repeats L-010; the missing owner-yes line repeats L-024. Canary round
+  2 found the held-issue ordering (R19), the deleted-test-plus-docs
+  exemption (R32), the fetch/push URL split and `FETCH_HEAD` race
+  (R33), the 100-issue cap (R34), and the non-origin push (R36),
+  repeating L-004, L-005, and L-023 again. Canary round 3 found the
+  held-issue target (R50), the `GODEBUG`/relative-`gh` risk (R51), the
+  unbounded fetch stderr (R52), the one-push-URL copy gap (R53), the
+  missing `--no-renames` (R54), the close-rule copy (R55), the
+  deletion wording (R56), and the missing round-3 tests (R57 to R61),
+  repeating L-004, L-005, L-014, L-023, and L-024; R62 corrects this
+  bullet. Canary round 5 found the uncapped pushed commit message
+  read, the missing `gh` stderr redaction, `safeEnv` not dropping
+  `GODEBUG`, the overbroad one-push-URL wording, and missing tests
+  for renamed tests, fetch errors, `commit-msg` clearing `GODEBUG`,
+  push-mode CLI refusal, `http://` slugs, and `.githooks/commit-msg`
+  in `requiredFiles`, plus adversarial checks for planted worktree
+  tools (`CheckToolPaths`), per-run private freeze refs, strict slug
+  characters, and all GitHub closing keywords, repeating L-004, L-014,
+  and L-023. Canary round 6 found the pending/missing-run freeze bypass
+  when a held issue exists (`blockingIssues`, `heldIssues`, and
+  `fixDecision` in `freeze_rules.go`), `gitCapped`
+  checking `cmd.Run()` before `cw.over` (dead overflow branch, L-014),
+  multi-commit push smuggling (`unpushedCount > 1`), `pushInsteadOf`
+  and `pre-push` `$2` URL checks, GitHub closing-keyword parity
+  (`owner/repo#N`, URLs, `#` comments, comma lists), missing `gh` in
+  `README.md` and spec 00 §3.11/§7 (L-004), "behind" vs "ahead of" in
+  spec 00 §3.9.1, undocumented `held-for-owner` handling in
+  `heavy-report.sh`, and missing tests for relative tool paths,
+  `freezeRefName`, descending run IDs, and push-mode wording, repeating
+  L-004, L-014, L-023, and L-024. Canary round 7 found the
+  `url.*.insteadOf` slug-split bypass, case-sensitive `held-for-owner`
+  matching in `heavy-report.sh`, and five mutant-killing test gaps
+  (`stripComments`, later replaced by `gitStripspace` and `cutScissors`,
+  `isTestPath`, `cappedWriter`, `resolveRoot("")`,
+  and 5,000 added + 1 deleted in `TestPushedPathsTooMany`), repeating
+  L-012, L-014, and L-021. Canary round 8 closed five final mutation
+  gaps (`#0` in `broadClosingNumbers`, redundant `base` slicing in
+  `isTestPath`, symlink/junction and Windows case-folding tests for
+  `insideTool`, and empty-part `parseSlug` cases), repeating L-014.
+  Canary round 9 found `resolvePath` failing open past 16 link hops
+  and missing ancestor `.git` checks in `resolveRoot("")` from a
+  subdirectory, repeating L-014 and L-021. Canary round 10 found
+  bottom-up `expandLink` collapsing `..` across unresolved links,
+  Windows `\\?\`/`\\.\` device prefixes, `CheckEnclosingTools`
+  missing resolved ancestors for linked subdirectories, empty
+  `--push --url ""`, and missing stderr/marker and non-git/vault
+  error-branch assertions, repeating L-014 and L-021. Canary round 11
+  found Windows drive-rooted, drive-relative, and NT `\??\` path
+  anchoring gaps, `--root` subdirectory ancestor checks, and four
+  boundary/loop-control mutant gaps in `freeze_tools.go` and
+  `freeze_gh.go`, repeating L-014 and L-021. Round-12 follow-on review
+  (`fuzz-parser-review`) found missing native Go `testing.F` fuzz
+  targets for freeze parsers, `.`/`..`/leading-`-` segments and missing
+  URL cap in `parseSlug`, uncapped `git(...)` URL reads, and JSON `null`
+  accepted as empty slices in `readFreezeRuns`/`readFreezeIssues`,
+  repeating L-012 and L-014. Round 13 (2026-12-13) also fixed the
+  no-closing-keyword rule, the graft, plain-HTTP, newline-closing, and
+  push-open-issue gaps; the tests are in `freeze_round13_test.go` and
+  `TestParseSlug`. Round 14 added L-030 for the pinned-blob, keyword,
+  scissors-line, and tag-metadata fixes.
+- Escalated: canary round 1, 2026-12-12. After a gate rule changes,
+  sweep every ADR, README, manual, spec, and matrix copy in the same
+  batch, run the disposable hook, test each new limit at and past its
+  edge, and record the owner's yes before the review. Round 2,
+  2026-12-12: a remote-state rule gets an origin lock, a private ref,
+  a deletion-aware test check, and a fail-closed read cap before the
+  first review. Round 3: never let a fix name a held issue, cap and
+  redact every error read, clear `GODEBUG` in every entry point, and
+  pass `--no-renames` on pushed paths. Round 5: cap every subprocess
+  output including `git log`, test every security and rename guard
+  directly, and keep tag-only push exemptions accurate in every copy.
+  Round 6: check `cw.over` before `cmd.Run()` error in every capped
+  runner, update all local tool lists when a CLI joins the gate, keep
+  pending/missing runs frozen even when held issues exist, and verify
+  both push commit count and resolved push URL `$2`. Round 7: verify
+  the resolved push URL keeps the same GitHub slug as the raw URL,
+  fold label case on both read and remove, and test every boolean
+  operator and arithmetic boundary against mutants. Rounds 8–12:
+  resolve symlinks and junctions top-down (left-to-right), normalize
+  Windows device/NT prefixes and drive-rooted paths while refusing
+  drive-relative and UNC paths, fail closed past 16 link hops, walk
+  both lexical and resolved `.git` ancestors for both implicit and
+  explicit `--root` paths, add native Go `testing.F` fuzz targets and
+  size/traversal/`null`-JSON guards for every outside-data parser, and
+  kill every boundary and loop-control mutant with exact assertions.
+- Main reviewers: `spec-compliance-review` and `adversarial-review`.
+
+## L-030: Tests that cannot fail, and parsers that read too much
+
+- Date: 2026-12-13.
+- Symptom: Canary round 14 found hook tests that ran the same bytes as
+  the worktree, singular closing keywords and a comma-newline list with
+  no test, an empty `--message` case with no test, any `# ... >8 ...`
+  line treated as Git's scissors line, and `scanTag` scanning the object
+  ID so a random SHA could look like a token.
+- Cause: the hook fixture copied the production bytes, so running the
+  worktree script passed; the closing-keyword tests covered only the
+  plural forms and a comma list on one line; the scissors check matched
+  a substring; the tag scan read metadata as message text.
+- Fix: `TestCommitMsgHookRunsPinnedBlob` and
+  `TestPrePushHookRunsPinnedBlobs` overwrite the worktree scripts and
+  prove the pinned blobs run; `TestBroadClosingNumbersKeywords` and
+  `TestFreezeClosingKeywordsAndComments` cover `Fix`, `Close`,
+  `Resolve`, and `Fixes #1,\n#8`; `TestFreezeUsage` covers
+  `freeze --message ""`; `cutScissors` (called inside `gitStripspace`)
+  matches only the exact scissors line; `scanTag` skips the object ID
+  and tagger, and `TestScanTagSkipsMetadata` covers it.
+- Lesson: a test must prove the exact value the code uses. A substring
+  match is not a marker, and a parser must not read metadata as content.
+- Test: `TestCommitMsgHookRunsPinnedBlob`,
+  `TestPrePushHookRunsPinnedBlobs`, `TestBroadClosingNumbersKeywords`,
+  `TestFreezeClosingKeywordsAndComments`, `TestFreezeUsage`,
+  `TestFreezeGreaterThanEightCommentNotScissors`, `TestFreezeCommentChar`,
+  and `TestScanTagSkipsMetadata`.
+- Repeated: the test-strength gaps repeat L-010 (a test must be able to
+  fail), L-014 (test each boundary), and L-024 (the claimed test must
+  exist); R122 is the same lesson-log gap as L-025.
+- Escalated: owner order, 2026-12-13. When a fixture copies production
+  bytes, change the worktree copy and prove the pinned value still
+  wins; when a parser looks for a marker, match the exact marker; when
+  a scanner reads a structured object, scan only the content fields.
+
+## L-031: A held label is not a permanent shield
+
+- Date: 2026-12-13.
+- Symptom: Canary round 15 found a stale `held-for-owner` label let a
+  test-only commit land after a failed run, the gate re-implemented
+  Git's comment cleanup and could disagree with Git, `ghEnv()` dropped
+  `GH_HOST` without pinning `github.com`, `internal/gate/push.go`
+  scanned commit and tag objects with uncapped `git(...)` instead of
+  `gitCapped`, and the tag scan dropped message lines that start with
+  `object ` or `tagger `.
+- Cause: the held list was computed before the newest run; the gate
+  parsed the message itself instead of using Git's cleanup; `ghEnv()`
+  relied on ambient defaults; `push.go` missed the subprocess cap used
+  in `freeze.go`; the tag scan filtered the whole body instead of the
+  header.
+- Fix: `repoFailure` makes a held issue blocking after `failure`,
+  `timed_out`, `action_required`, or `stale`; `gitStripspace` refuses
+  `core.commentChar=auto` and `core.commentString=auto` fail-closed via
+  `refuseAutoComment` (honoring `-c` via `configEnv()`), applies Git's
+  configured comment character, scissors line (`cutScissors`), and
+  whitespace cleanup, and compares the raw and cleaned scans; `ghEnv()`
+  appends `GH_HOST=github.com`; `scanTagChain`, `scanCommit`, and
+  `scanTag` use `gitCapped` with `maxPushScan` (`MaxScanBytes`);
+  `scanTag` splits the header from the message and drops only header
+  lines.
+- Lesson: a permission label must be re-checked against the newest
+  run, a parser must follow the tool's real syntax, and every external
+  command keeps the same host lock and byte cap.
+- Test: `TestFreezeHeldIssueFailedRunIsBlocking`,
+  `TestFreezeHeldIssueFailureConclusions`, `TestRepoFailure`,
+  `TestFreezeCommentChar`, `TestFreezeCommentString`,
+  `TestFreezeCommentOverride`, `TestFreezeCommentClosingAmbiguous`,
+  `TestFreezeCommentCharAutoRefused`,
+  `TestFreezeCommentStringSpaceScissors`,
+  `TestReadCommentConfigAndStripspaceErrors`,
+  `TestFreezeGreaterThanEightCommentNotScissors`,
+  `TestFreezePushVerbatimCommentLine`, `TestGhEnvPinsHost`,
+  `TestPushScanCap`, `TestScanTagNameTokenRefused`, and
+  `TestScanTagMessageHeaderWords`.
+- Repeated: the edge-case and parser gaps repeat L-014 (test each
+  boundary) and L-024 (the claimed test must match the code); missing
+  `GH_HOST=github.com` and uncapped `git(...)` in `push.go` repeat
+  L-029's origin-lock and subprocess-cap lessons.
+- Escalated: owner order, 2026-12-13. Recompute a permission from the
+  newest state; read the tool's configured syntax; pin the remote host
+  and cap every subprocess output across sibling gate files.
+
+## L-032: A Python one-liner is still Python
+
+- Date: 2026-12-13.
+- Symptom: an agent used an inline `python3` script to move Go functions
+  between files, breaking the no-Python law even though no Python file
+  was committed.
+- Cause: a bulk move looked faster with a script than with the editor.
+- Fix: the move was redone with the repository's editor tools; no Python
+  command runs in this repository, not even a one-off.
+- Lesson: the language ban covers every command, not only committed
+  files. A transient tool is still a tool the rule forbids.
+- Test: none; this is a process rule. The mechanical gate covers Python
+  files, so the owner alert is the control.
+- Repeated: first time.
+- Escalated: owner alert, 2026-12-13. An agent that reaches for a banned
+  language stops and uses the allowed editor tools instead.
+
+## L-033: Keep policy rules pure and separate from I/O
+
+- Date: 2026-12-13.
+- Symptom: `separation-of-concerns` rejected `internal/gate/freeze_rules.go`
+  at 329 lines because it mixed pure freeze policy (`freezeDecision`,
+  `fixDecision`) with `pushedPaths`/`pushedDiff`/`readMessage` I/O and
+  called `gitStripspace` inside `fixDecision`.
+- Cause: new git/file readers and subprocess cleanup landed inside the
+  policy file instead of the git/remote adapters.
+- Fix: moved remote URL helpers to `internal/gate/freeze_remote.go` and
+  git/file path and stripspace readers to `internal/gate/freeze_git.go`,
+  and split `freezeDecision` into pure `freezeStatus` and `fixDecision`
+  in `internal/gate/freeze_rules.go` (272 lines, no `root` field or I/O
+  imports).
+- Lesson: keep policy files free of `os`/`io`/`os/exec` imports and push
+  every file, git, and subprocess read into the caller shell before
+  policy evaluation.
+- Test: `TestFreezeRulesPureBoundary` and `TestFreezePolicyPure`
+  (`internal/gate/freeze_parse_test.go`).
+- Repeated: repeats L-019 (decision logic mixed with Git/file I/O in one
+  unit).
+- Escalated: canary round 27, 2026-12-13. Policy files stay under 300
+  lines with zero `os`/`io`/`os/exec` imports, enforced mechanically by
+  `TestFreezeRulesPureBoundary` before review.
+
+## L-034: Guard subprocess output writers across cmd.WaitDelay
+
+- Date: 2026-12-13.
+- Symptom: `race-conditions-review` noted that `cappedWriter` had no
+  mutex while `exec.CommandContext` with `cmd.WaitDelay` can return
+  `exec.ErrWaitDelay` if a grandchild keeps stdout/stderr open, letting
+  the `os/exec` copy goroutine write while the caller reads `over` or
+  `buf`.
+- Cause: `cappedWriter` assumed `cmd.Run()` always waited until every
+  `io.Writer` goroutine finished before the caller read its fields.
+- Fix: added `sync.Mutex` (`mu`) to `cappedWriter` in
+  `internal/gate/freeze_gh.go`, guarded `Write`, added `isOver()`,
+  `len()`, `text()`, and defensive-copy `bytes()` helpers, updated
+  callers in `freeze.go`, `freeze_gh.go`, and `freeze_git.go`, and
+  gated stderr reads behind `ctx.Err() == nil`.
+- Lesson: any custom `io.Writer` passed to `exec.CommandContext` with
+  `WaitDelay` must synchronize writes and post-`Run` reads with a mutex
+  and return copied snapshots.
+- Test: `TestCappedWriterSnapshot` (`internal/gate/freeze_parse_test.go`);
+  `race-conditions-review` on code changes.
+- Repeated: first time.
+- Escalated: none.
+
+## L-035: Go on Windows ignores SSL_CERT_FILE in gh
+
+- Date: 2026-12-13.
+- Symptom: `git commit -s` failed inside Antigravity's Windows proxy
+  with `x509: certificate signed by unknown authority` from `gh run list`,
+  even though `git fetch` and `git push` succeeded using
+  `GIT_SSL_CAINFO`.
+- Cause: Go's standard `x509.SystemCertPool` on Windows uses the
+  Windows CryptoAPI root store and ignores `SSL_CERT_FILE`, so `gh`
+  rejected the proxy's temporary CA certificate.
+- Fix: added `internal/gate/freeze_http.go` so when `SSL_CERT_FILE` is
+  set, `lm-gate` validates the PEM file (absolute regular file outside
+  the worktree and vault, at most 2 MiB), fetches the token locally with
+  `gh auth token`, and queries the GitHub REST API directly with
+  `net/http` using `SystemCertPool()` plus `SSL_CERT_FILE`, proxy
+  support, TLS 1.2+, redirect refusal, and `MaxScanBytes` caps.
+- Lesson: a CLI tool written in Go may ignore `SSL_CERT_FILE` on
+  Windows; when `SSL_CERT_FILE` is set, read the token locally and load
+  the PEM pool explicitly in Go `net/http`.
+- Test: `TestFreezeHTTPReadsRunsAndIssues`, `TestFreezeHTTPCertValidation`,
+  `TestFreezeHTTPErrorsAndCaps`, `TestFreezeHTTPBadTokensAndFailureBranches`,
+  `TestFreezeHTTPDefensivePaths`, `TestParseFreezeAPIJSONBounds`, and
+  `FuzzParseFreezeAPIJSON`.
+- Repeated: initial `freeze_http_test.go` omitted exact-limit tests for
+  `maxTokenBytes` (`4096`) and `MaxScanBytes` (`50 MB`) and error-branch
+  tests through `readFreezeAPI`, repeating `L-014` and `L-027`.
+- Escalated: canary round 29, 2026-12-13. Every new byte cap or HTTP error
+  branch ships with paired at-limit and past-limit tests and full
+  error-path tests before the first canary run.

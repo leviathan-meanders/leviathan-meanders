@@ -18,12 +18,14 @@ and delete `.githooks/`.
 
 ## Context
 
-Today three Bash files in `.githooks/` run the gate: `pre-commit` runs
-Tier 1, `post-commit` verifies the receipt and auto-pushes `main`, and
-`pre-push` verifies every commit in the push range. Each clone must set
-`core.hooksPath` by hand. Lefthook is a small, single-binary Git hook
-manager (MIT licence) that installs the hooks from one checked-in
-config file, `lefthook.yml`.
+Today four Bash files in `.githooks/` run the gate: `pre-commit` runs
+Tier 1, `post-commit` verifies the receipt and auto-pushes `main`,
+`pre-push` verifies every commit in the push range and runs the freeze
+check and Tier 2, and `commit-msg` runs the red-`main` freeze check
+before the commit is made. Each clone
+must set `core.hooksPath` by hand. Lefthook is a small, single-binary
+Git hook manager (MIT licence) that installs the hooks from one
+checked-in config file, `lefthook.yml`.
 
 Example: today each hook is a separate alarm clock you wind by hand.
 Lefthook is one clock radio with every alarm on one panel.
@@ -31,15 +33,17 @@ Lefthook is one clock radio with every alarm on one panel.
 ## Decision
 
 1. `lefthook.yml` at the repository root is the one owner of the Git
-   hooks: `pre-commit`, `post-commit`, and `pre-push`.
+   hooks: `pre-commit`, `post-commit`, `pre-push`, and `commit-msg`.
 2. `.githooks/` is deleted in the same commit that adds
    `lefthook.yml`. There is never a second hook set.
 3. Every hook command stays Bash. Logic longer than a few lines lives
    in `scripts/hooks/*.sh` under the 400/60/80 law, and `lefthook.yml`
    only calls it. No PowerShell, no other shell.
 4. The hook commands keep today's behaviour exactly: Tier 1 with the
-   GNU `timeout` guard at commit, receipt check and auto-push after
-   commit, receipt check of the whole push range at push.
+   GNU `timeout` guard at commit, the red-`main` freeze check in
+   `commit-msg`, receipt check and auto-push after commit, receipt
+   check of the whole push range, the freeze check, and the Tier 2
+   tests and coverage at push.
 5. Lefthook is pinned by release and SHA-256 and installed only from
    the official release page. Its files live under `{CACHE_ROOT}`
    (ADR-0003).

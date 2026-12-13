@@ -3,7 +3,7 @@
 # Push main and tags only when every pushed commit has a receipt.
 set -u
 unset GIT_INDEX_FILE GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR
-unset LM_VAULT LM_DENYLIST
+unset LM_VAULT LM_DENYLIST GODEBUG
 export GIT_NO_REPLACE_OBJECTS=1
 export GIT_TERMINAL_PROMPT=0
 
@@ -75,10 +75,10 @@ if ! printf 'refs/heads/main %s refs/heads/main %s\n' \
 fi
 
 echo "[auto-sync] Pushing main and tags to origin..."
-# 2220 s covers the pre-push hard stops (spec 00 section 3.1):
-# verify-push 300 s and Tier 2 1800 s, each plus a 10 s kill-after,
-# with a 100 s margin for the network.
-if timeout --kill-after=10 2220 git push --follow-tags -u origin main
+# 2300 s covers the pre-push hard stops (spec 00 section 3.1):
+# verify-push 300 s, the freeze check 70 s, and Tier 2 1800 s, each
+# plus a 10 s kill-after, with about 100 s margin for the network.
+if timeout --kill-after=10 2300 git push --follow-tags -u origin main
 then
   echo "[auto-sync] Done."
 else

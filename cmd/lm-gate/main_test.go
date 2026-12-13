@@ -319,3 +319,49 @@ func TestHeavyScopeCommand(t *testing.T) {
 		t.Errorf("run heavy-scope = %d\n%s", got, out)
 	}
 }
+
+func TestFreezeUsage(t *testing.T) {
+	dir := t.TempDir()
+	cases := [][]string{
+		{"freeze"},
+		{"freeze", "--message"},
+		{"freeze", "--push", "--url"},
+		{"freeze", "--push", "--url", ""},
+		{"freeze", "--push", "--url", " "},
+		{"freeze", "--message", "m", "--url", "x"},
+		{"freeze", "--message", "m", "--url", ""},
+		{"freeze", "--push", "--message", "x"},
+		{"freeze", "--push", "--message", ""},
+		{"freeze", "--message", ""},
+		{"freeze", "--wat"},
+	}
+	for _, args := range cases {
+		full := append([]string{"--root", dir}, args...)
+		if got := run(full); got != 64 {
+			t.Errorf("%v: got %d want 64", args, got)
+		}
+	}
+}
+
+func TestFreezeRefusal(t *testing.T) {
+	dir := t.TempDir()
+	cmd := exec.Command("git", "-C", dir, "init", "-q")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("git init: %v: %s", err, out)
+	}
+	cmd = exec.Command("git", "-C", dir, "symbolic-ref", "HEAD",
+		"refs/heads/main")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("git symbolic-ref: %v: %s", err, out)
+	}
+	msg := filepath.Join(t.TempDir(), "m")
+	if err := os.WriteFile(msg, []byte("feat: x\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := run([]string{"--root", dir, "freeze", "--message", msg}); got != 1 {
+		t.Fatalf("got %d want 1", got)
+	}
+	if got := run([]string{"--root", dir, "freeze", "--push"}); got != 1 {
+		t.Fatalf("push mode: got %d want 1", got)
+	}
+}

@@ -28,12 +28,9 @@ func run(args []string) int {
 		root = args[1]
 		args = args[2:]
 	}
-	if root == "" {
-		r, err := gate.Root()
-		if err != nil {
-			return fail(err)
-		}
-		root = r
+	root, err := resolveRoot(root)
+	if err != nil {
+		return fail(err)
 	}
 	cmd := "check"
 	if len(args) > 0 {
@@ -58,11 +55,13 @@ func run(args []string) int {
 		return heavyScope(root, args)
 	case "tree":
 		return treeHash(root)
+	case "freeze":
+		return freeze(root, args)
 	default:
 		fmt.Fprintln(os.Stderr,
 			"usage: lm-gate [--root DIR] "+
 				"check|sign|verify-head|verify-push|"+
-				"verify-commit SHA|scan|tree|"+
+				"verify-commit SHA|scan|tree|freeze|"+
 				"gotest [--tags a,b] [--only DIRS] FILE|"+
 				"heavy-scope EVENT BASE HEAD")
 		return 64
@@ -285,6 +284,100 @@ func fail(err error) int {
 	fmt.Fprintln(os.Stderr,
 		"  fix: read the error above and retry.")
 	return 1
+}
+
+func resolveRoot(root string) (string, error) {
+	if root == "" {
+		if err := gate.CheckEnclosingTools("."); err != nil {
+			return "", err
+		}
+		r, err := gate.Root()
+		if err != nil {
+			return "", err
+		}
+		root = r
+	}
+	if err := gate.CheckEnclosingTools(root); err != nil {
+		return "", err
+	}
+	return root, nil
+}
+
+// freeze checks the GitHub state before a commit or a push (spec 00
+// §3.9.1). While main is red it accepts only the fix commit.
+func freeze(root string, args []string) int {
+	push, message, pushURL, ok := parseFreezeArgs(args)
+	if !ok {
+		fmt.Fprintln(os.Stderr,
+			"usage: lm-gate freeze [--push [--url URL]] "+
+				"[--message FILE]")
+		return 64
+	}
+	err := gate.CheckFreezeWithURL(root, message, pushURL, push)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "GATE FAIL: %v\n", err)
+		if push {
+			fmt.Fprintln(os.Stderr,
+				"  fix: make main green, or push only the fix: "+
+					"Fixes #N when a blocking issue is open, a "+
+					"regression test when the change is more than "+
+					"documentation, and a test path with no closing "+
+					"keyword when no blocking issue is open.")
+		} else {
+			fmt.Fprintln(os.Stderr,
+				"  fix: make main green, or commit only the fix: "+
+					"Fixes #N when a blocking issue is open, a "+
+					"regression test when the change is more than "+
+					"documentation, and a test path with no closing "+
+					"keyword when no blocking issue is open.")
+		}
+		return 1
+	}
+	if push {
+		fmt.Println("Freeze check passed: the push is allowed, and " +
+			"main is green or this push is the fix.")
+	} else {
+		fmt.Println("Freeze check passed: main is green, or this " +
+			"commit is the fix.")
+	}
+	return 0
+}
+
+func parseFreezeArgs(args []string) (bool, string, string, bool) {
+	push, hasMessage, hasURL := false, false, false
+	message, pushURL := "", ""
+	for i := 0; i < len(args); i++ {
+		switch args[i] {
+		case "--push":
+			push = true
+		case "--message":
+			if i+1 >= len(args) {
+				return false, "", "", false
+			}
+			hasMessage = true
+			message = args[i+1]
+			i++
+		case "--url":
+			if i+1 >= len(args) {
+				return false, "", "", false
+			}
+			hasURL = true
+			pushURL = args[i+1]
+			i++
+		default:
+			return false, "", "", false
+		}
+	}
+	if push && hasMessage {
+		return false, "", "", false
+	}
+	if hasURL && strings.TrimSpace(pushURL) == "" {
+		return false, "", "", false
+	}
+	if !push && (message == "" || hasURL) {
+		return false, "", "", false
+	}
+	return push, message, pushURL, true
 }
 
 // heavyScope prints what one heavy run tests, as GitHub step output

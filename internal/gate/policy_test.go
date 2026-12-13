@@ -153,11 +153,14 @@ func TestCheckRequired(t *testing.T) {
 	if !r.OK() {
 		t.Fatalf("full set should pass: %v", r.Findings)
 	}
-	delete(idx.Paths, "LICENSE")
-	r = &Report{}
-	CheckRequired(idx, r)
-	if r.OK() {
-		t.Fatal("missing LICENSE should fail")
+	for _, p := range []string{"LICENSE", ".githooks/commit-msg"} {
+		delete(idx.Paths, p)
+		r = &Report{}
+		CheckRequired(idx, r)
+		if r.OK() {
+			t.Fatalf("missing %s should fail", p)
+		}
+		idx.Paths[p] = true
 	}
 }
 

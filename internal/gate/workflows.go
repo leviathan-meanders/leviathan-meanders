@@ -8,10 +8,11 @@ import (
 	"strings"
 )
 
-// CheckHooks allows only the three known hooks.
+// CheckHooks allows only the four known hooks.
 func CheckHooks(idx *Index, r *Report) {
 	allowed := map[string]bool{
 		"pre-commit": true, "post-commit": true, "pre-push": true,
+		"commit-msg": true,
 	}
 	for p := range idx.Paths {
 		if !strings.HasPrefix(p, ".githooks/") {

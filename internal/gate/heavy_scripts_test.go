@@ -128,6 +128,8 @@ func TestHeavyReportIssues(t *testing.T) {
 		!strings.Contains(calls, "label create heavy --repo o/r --force") ||
 		!strings.Contains(calls, "label create severity:high --repo "+
 			"o/r --force") ||
+		!strings.Contains(calls, "label create held-for-owner --repo "+
+			"o/r --force") ||
 		!strings.Contains(calls, "modules/x/a.go") ||
 		!strings.Contains(calls, "Mutation reports: none") ||
 		!strings.Contains(calls, "https://example.test/o/r/actions/runs/42") {
@@ -156,17 +158,13 @@ func testReportOneIssue(t *testing.T) {
 			"mutant coverage unknown%;") {
 		t.Fatalf("mutation report: exit %d\n%s", code, calls)
 	}
+	testReportHeldLabel(t, one)
 	calls, _, code = runHeavyScript(t, "heavy-report.sh", "gh", nil,
-		append(reportEnv, one, "REPLY_list=7", "REPLY_view=OPEN")...)
-	if code != 0 || strings.Contains(calls, "create --repo") ||
-		strings.Contains(calls, "issue reopen 7") ||
-		!strings.Contains(calls, "issue comment 7") {
-		t.Fatalf("open issue: exit %d\n%s", code, calls)
-	}
-	calls, _, code = runHeavyScript(t, "heavy-report.sh", "gh", nil,
-		append(reportEnv, one, "REPLY_list=7", "REPLY_view=CLOSED")...)
+		append(reportEnv, one, "REPLY_list=7",
+			"REPLY_view=CLOSED ci-failure")...)
 	if code != 0 || !strings.Contains(calls, "issue reopen 7") ||
 		!strings.Contains(calls, "issue comment 7") ||
+		strings.Contains(calls, "--remove-label held-for-owner") ||
 		!strings.Contains(calls, "--state all") {
 		t.Fatalf("closed issue: exit %d\n%s", code, calls)
 	}
@@ -186,6 +184,45 @@ func testReportOneIssue(t *testing.T) {
 		!strings.Contains(calls,
 			"Changed files: not listed (the scope job failed") {
 		t.Fatalf("unknown scope: exit %d\n%s", code, calls)
+	}
+}
+
+func testReportHeldLabel(t *testing.T, one string) {
+	t.Helper()
+	calls, _, code := runHeavyScript(t, "heavy-report.sh", "gh", nil,
+		append(reportEnv, one, "REPLY_list=7",
+			"REPLY_view=OPEN held-for-owner")...)
+	if code != 0 || strings.Contains(calls, "create --repo") ||
+		strings.Contains(calls, "issue reopen 7") ||
+		!strings.Contains(calls, "issue comment 7") ||
+		!strings.Contains(calls, "issue edit 7 --repo o/r "+
+			"--remove-label held-for-owner") {
+		t.Fatalf("open held issue: exit %d\n%s", code, calls)
+	}
+	calls, _, code = runHeavyScript(t, "heavy-report.sh", "gh", nil,
+		append(reportEnv, one, "REPLY_list=7",
+			"REPLY_view=OPEN ci-failure,HELD-FOR-OWNER,heavy")...)
+	if code != 0 || !strings.Contains(calls, "issue edit 7 --repo o/r "+
+		"--remove-label held-for-owner") ||
+		!strings.Contains(calls, "--json state,labels") ||
+		!strings.Contains(calls, "ascii_downcase") {
+		t.Fatalf("uppercase multi-label held issue: exit %d\n%s",
+			code, calls)
+	}
+	_, _, code = runHeavyScript(t, "heavy-report.sh", "gh", nil,
+		append(reportEnv, one, "REPLY_list=7",
+			"REPLY_view=OPEN held-for-owner", "FAIL_edit=1")...)
+	if code != 1 {
+		t.Fatalf("remove-label error must fail: exit %d, want 1", code)
+	}
+	calls, _, code = runHeavyScript(t, "heavy-report.sh", "gh", nil,
+		append(reportEnv, "RESULTS=heavy=cancelled", "REPLY_list=7",
+			"REPLY_view=OPEN held-for-owner")...)
+	if code != 0 ||
+		strings.Contains(calls, "--remove-label held-for-owner") ||
+		!strings.Contains(calls, "issue comment 7") {
+		t.Fatalf("cancel must keep the held label: exit %d\n%s",
+			code, calls)
 	}
 }
 

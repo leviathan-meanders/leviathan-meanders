@@ -251,6 +251,7 @@ func CheckLicenseFile(idx *Index, root string, r *Report) {
 var requiredFiles = []string{
 	"LICENSE", ".gitattributes", ".githooks/pre-commit",
 	".githooks/post-commit", ".githooks/pre-push",
+	".githooks/commit-msg",
 	"scripts/gate.sh", "specs/00-gates.md", "go.mod",
 	"cmd/lm-gate/main.go", "AGENTS.md", "CLAUDE.md", "GEMINI.md",
 	"internal/gate/checks.go", "internal/gate/functions.go",

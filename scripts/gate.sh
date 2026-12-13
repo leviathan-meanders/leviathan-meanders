@@ -3,7 +3,7 @@
 # Check the vault pins, then build the gate from the index.
 set -u
 unset GIT_INDEX_FILE GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR
-unset LM_VAULT LM_DENYLIST
+unset LM_VAULT LM_DENYLIST GODEBUG
 export GIT_NO_REPLACE_OBJECTS=1
 
 # WSL refusal (ADR-0010). Keep in sync with scripts/tier2.sh and

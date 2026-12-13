@@ -68,6 +68,7 @@ gate.
 | Tier | When | Scope | Target | Hard stop |
 |---|---|---|---|---|
 | 1 | Commit | Staged files plus the changed spec | 60 s | 120 s |
+| 1 (freeze) | Commit-msg and push, before the commit or push is made | The GitHub state for `main`: the newest heavy run on its newest commit, open `ci-failure` issues except one held with `held-for-owner` after a green run, unpushed local commits at commit-msg, and more than one unpushed commit at push; fails closed when the state cannot be read in 60 s | 10 s | 70 s |
 | 1 (language checks) | Commit, when a Rust, CUDA, or Lean file changes | The changed crates, CUDA files, and proofs, on a warm cache under `{CACHE_ROOT}`, with a local advisory copy (planned) | 120 s | 600 s (a cold-cache warm-up uses the Tier 2 limit, E-81) |
 | Push check | Push, before Tier 2 | Receipts of every pushed commit (`verify-push`) | 60 s | 300 s |
 | 2 | Push | Whole repository | 15 min | 30 min (Tier 2 alone; the push check has its own row) |
@@ -238,8 +239,8 @@ could change or cut a commit's parents, the change is not known
 (TC-169, E-103). Every Git call the gate makes runs with replace refs
 and the commit-graph file turned off, because either could make Git
 see other objects or other parents. A grafts or shallow file makes
-the receipt-format baseline count no commit as old, and the push
-check refuses to run until the file is removed. Submodule pointer
+the receipt-format baseline count no commit as old, and the commit
+check and the push check refuse to run until the file is removed. Submodule pointer
 changes are listed even when a local setting would hide them (E-105).
 An amended commit is checked at commit and again at push against its
 real parent (E-104). The commit check sees only the new edit, so an
@@ -603,9 +604,12 @@ rules below still run on the pinned configs, as defence in depth.
 Go or Rust tools clears inherited tool settings first.
 
 - Go runs set `GOFLAGS=`, `GOENV=off`, `GOWORK=off`, and
-  `GO111MODULE=on` before any `go` command. `scripts/gate.sh`,
-  `scripts/tier2.sh`, `scripts/ci-check.sh`, and
-  `scripts/review-sync.sh` do this today. The CI, Heavy, and Security
+  `GO111MODULE=on` before any `go` command, and hooks and launchers
+  unset `GODEBUG` so a dot-relative lookup is refused; an absolute
+  tool inside the worktree or vault is refused by `CheckToolPaths`
+  (§3.11). `scripts/gate.sh`,
+  `scripts/tier2.sh`, `scripts/ci-check.sh`, `scripts/review-pack.sh`,
+  `scripts/review-sync.sh`, and `.githooks/*` do this today. The CI, Heavy, and Security
   workflows set `GOENV`, `GOWORK`, and `GO111MODULE` the same way at
   workflow level. `GOFLAGS` is never set to a value; a step may clear
   it, so the Test step clears it with `export GOFLAGS=`, and a fresh
@@ -1121,17 +1125,19 @@ fast").
   its own time limit, a network or download error, a SHA-256,
   signature, or pin mismatch, a TLS or certificate error, and an
   advisory finding are repository causes, fixed with a `Fixes #N`
-  commit and a regression test. A no-repository-cause failure is still
+  commit and a regression test when the change is more than
+  documentation. A no-repository-cause failure is still
   a failure. When an agent sees one, it comments with the log line,
   dispatches one re-run of that job on the same commit, tells the
   owner, and waits for the re-run; `main` is red meanwhile. A lost
   runner can hide our own bug (a job that starves its runner of memory, CPU, or disk shows as
-  a lost runner). So the agent searches for a repository cause, and
-  fixes it with a `Fixes #N` commit and a regression test, if the
-  re-run loses its runner again, if the same job lost its runner
+  a lost runner). So the agent searches for a repository cause when
+  the re-run loses its runner again, when the same job lost its runner
   another time in the last 30 days (on this issue in any opening, the
-  owner's closes included), or if the log points at memory, CPU, or
-  disk exhaustion. If it finds no cause, it tells the owner, and the
+  owner's closes included), or when the log points at memory, CPU, or
+  disk exhaustion. It fixes the cause with a `Fixes #N` commit and a
+  regression test when the change is more than documentation. If it
+  finds no cause, it tells the owner, and the
   failure stays one with no repository cause, so the owner closes its
   issue (below); the search and the owner alert meet the fix-first
   rule. `main` stays red until a heavy run on its newest commit
@@ -1149,25 +1155,29 @@ fast").
 - `main` is green only when the latest heavy run on the newest
   commit of `main` has finished and passed, and no `ci-failure`
   issue is open, apart from an issue held for the owner: one whose failures since it
-  last opened all have no repository cause, once a heavy run on the
-  newest commit has passed. That issue blocks only releases. In every
+  last opened all have no repository cause, carries the `held-for-owner`
+  label, and has a heavy run on the newest commit that has passed. That
+  issue blocks only releases. In every
   other state `main` is red; a run still queued or in progress counts
   as not passed (ADR-0019).
 - The freeze: while `main` is red, the only commit an agent makes is
   a fix for an open `ci-failure` issue, or for a failed heavy run on
-  `main` that has no issue yet. The commit names the issue
-  (`Fixes #N`) when there is one, carries a regression test, and
-  changes nothing else. Every other commit waits until `main` is
-  green, so each push waits for its own heavy run (about 30 minutes
-  today). While it waits, the agent may read and plan but makes no
-  commit (TC-102, TC-162).
+  `main` that has no issue yet. The commit names a blocking open issue
+  (`Fixes #N`) when there is one, carries a regression test when it
+  changes more than documentation (and a test path with no closing
+  keyword when no blocking issue is open), and changes nothing else.
+  Every other commit waits until
+  `main` is green, so each push waits for its own heavy run (about 30
+  minutes today). While it waits, the agent may read and plan but
+  makes no commit (TC-102, TC-162).
 - Before each commit the agent reads the state with `gh run list` and
   `gh issue list`. Every commit auto-pushes, so if the state cannot
   be read (offline, no `gh`, an error, or a read that hangs past
   60 s), the agent does not commit; it tells the owner (TC-163).
 - The state read is about GitHub's `main`, so before each commit the
-  agent also fetches and checks that its local `main` holds no
-  unpushed commit (`git rev-list origin/main..main` is empty). If one
+  agent also checks that its local `main` holds no unpushed commit
+  (the commit-msg hook counts the commits on `HEAD` ahead of the
+  fetched origin push ref). If one
   is waiting (for example a push that failed or timed out), the agent
   pushes it first and waits for its heavy run; it never stacks a new
   commit on an unchecked one (TC-164). If the waiting commit cannot be
@@ -1187,18 +1197,102 @@ fast").
   because it stays queued, the agent tells the owner once, naming the
   run and its state; it dispatches nothing and makes no commit, and
   `main` stays red.
-- The freeze check is planned in the gate's commit check (Tier 1,
-  before the commit is made) and repeated in the push check (Baby
-  Step 4b). Until then agents apply these rules by hand, and no
-  machine pass is claimed.
+- The freeze check is built in the commit check as the `commit-msg`
+  hook (`lm-gate freeze --message FILE`), before the commit is made, and
+  repeated in the push check as `lm-gate freeze --push` (Baby Step
+  4b). The commit-msg hook reads the state, refuses a commit on a red
+  `main` unless the commit is the fix, and refuses every commit
+  stacked on an unpushed one. A fix names a blocking open
+  `ci-failure` issue (not one held for the owner, unless the newest
+  run failed; see below) with `Fixes #N` when
+  one is open; a fix for a failed run before its issue exists needs no
+  `Fixes` line. A fix for a failed run with no blocking issue must
+  include a test path, even for a documentation-only change; a test
+  path ends in `_test.go`, `_test.rs`, `_test.cu`, or `.feature`, or
+  sits under `test/`, `tests/`, or `testdata/`, but never under
+  `docs/` and never a documentation path; a documentation path ends
+  in `.md`, `.txt`, `.rst`, or `.adoc`; a fix that names
+  an open issue carries a regression test when it changes anything
+  other than documentation. An issue the
+  owner holds open under E-97 carries the `held-for-owner` label after
+  a heavy run on the newest commit has passed; it blocks only
+  releases, so the gate does not count it as red. If the newest run
+  ends in `failure`, `timed_out`, `action_required`, or `stale`, the
+  held issue blocks again and the fix may name it.
+  `scripts/heavy-report.sh`
+  creates the `held-for-owner` label and removes `held-for-owner` when
+  a job fails again so the issue becomes blocking. A commit or push
+  never names a held issue with a closing keyword and reference
+  (`Fixes #N`, `Closes owner/repo#N`, or a full issue URL) while the
+  newest run has passed, because a landing commit would close it;
+  after a failure the issue blocks again and may be named; a fix for a
+  failed run with no blocking issue
+  needs a test path and no closing keyword (missing, queued,
+  and in-progress runs with no blocking issue still refuse commits).
+  The commit message is read through `git stripspace`, so Git's
+  configured comment character, scissors line, and whitespace cleanup
+  apply, including `-c` overrides. Setting `core.commentChar` or
+  `core.commentString` to `auto` is refused fail-closed, because
+  `git commit` chooses the comment character dynamically from the message
+  buffer while `git stripspace` does not. A closing keyword on a comment line
+  is ambiguous, because Git may strip it, so the commit is refused;
+  put `Fixes #N` on a plain line.
+  A pushed tag's name and message are scanned for secrets and the
+  deny-list; the object ID and tagger metadata are not.
+  The push check reads
+  the state before the push and refuses a non-fix push while the
+  remote `main` is red, and refuses pushing more than one unpushed
+  commit at a time (`remote..HEAD > 1`) so each commit waits for its
+  own heavy run; a single waiting commit leaves the
+  machine through `pre-push`, so one unpushed commit is allowed there.
+  The state read fetches the origin push URL into a unique private ref
+  under `refs/lm-freeze/` (dropped after the read) and reads only that
+  ref, so a fork named by the fetch URL or a concurrent fetch cannot
+  substitute another `main`. A deletion of a non-documentation path
+  clears the documentation-only exemption, and a deleted test never
+  counts as a test. Origin must have exactly one push URL, no
+  `url.*.pushInsteadOf` rewrite, and no `url.*.insteadOf` rewrite that
+  changes the GitHub `owner/repo` slug: the freeze check refuses a
+  commit or a `main` push when it has none, several, a `pushInsteadOf`
+  rewrite, or a slug-changing `insteadOf` rewrite, and `pre-push`
+  passes the resolved push URL (`$2`) to
+  `lm-gate freeze --push --url URL` to confirm it matches origin's
+  single resolved push URL (a tag-only
+  push skips the freeze).
+  More than 99 open
+  `ci-failure` issues fail the read closed. A
+  read that fails or takes longer than 60 s refuses the commit or push
+  (TC-163). A commit or push on a branch other than `main` is refused.
+  A new repository with no `origin/main` is created with an initial
+  `main` commit on GitHub and cloned, outside the freeze. The pre-push
+  hook refuses any remote other than `origin`. The origin push URL must
+  be HTTPS, SSH, or `git@`; the SSH forms include `ssh.github.com` and
+  ports 22 and 443; plain HTTP is refused. Every GitHub read is pinned
+  to origin's `owner/repo`; `GH_REPO` and `GH_DEBUG` are dropped, and
+  `GH_HOST` is pinned to `github.com`. When `SSL_CERT_FILE` is set in
+  the environment, `lm-gate` validates the certificate file (non-empty
+  absolute regular file outside the worktree and vault, at most 2 MiB,
+  valid PEM), obtains the bearer token locally via `gh auth token`, and
+  reads `heavy.yml` runs (`per_page=50`) and open `ci-failure` issues
+  (`per_page=100`, pull requests filtered out) from
+  `https://api.github.com` over Go `net/http` (honoring proxy
+  variables, requiring TLS 1.2+, refusing redirects, and capping
+  responses at 50 MB) instead of calling `gh run list` or
+  `gh issue list`, because Go on Windows ignores `SSL_CERT_FILE` in
+  `gh`. A local
+  `info/grafts` or `shallow` file refuses the commit and the push,
+  because the history is not known (E-103).
 - Fix first: at the start of each session, an agent reads the open
   `ci-failure` issues and fixes them before any other work. An issue
   that opens while an agent has unfinished edits is fixed first: the
   fix commit holds only the fix, and the unfinished edits are kept,
   not lost, and not committed with it (E-74). This is the one timing
   rule for "fix every known issue on sight" when the issue is a
-  heavy-run failure. The fix commit says `Fixes #N` and carries a
-  regression test, so pushing it closes the issue; `main` stays red
+  heavy-run failure. The fix commit says `Fixes #N` when a blocking
+  issue is open, carries a regression test when it changes more than
+  documentation, and includes a test path when no blocking issue is
+  open, so
+  pushing it closes the issue; `main` stays red
   until the heavy run on the fix passes.
 - The heavy run on the fix push checks the fix. If the job fails
   again, its issue reopens (above), so a wrong fix cannot hide. A failing run
@@ -1392,7 +1486,10 @@ table:
   "[CI] Heavy job failed: report"; that fallback issue carries only
   `ci-failure`. The freeze (§3.9.1) is unchanged:
   any open issue keeps `main` red, apart from an issue held for the
-  owner after a green heavy run, which blocks only releases (E-97).
+  owner (labelled `held-for-owner`) after a green heavy run, which
+  blocks only releases (E-97). `scripts/heavy-report.sh` creates the
+  `held-for-owner` label and removes it when that job fails again so
+  the issue becomes blocking.
 - The race and integration passes run through `scripts/heavy-go.sh`,
   which refuses to run outside GitHub Actions or without a scope mode.
   The benchmark and fuzz passes run through `scripts/heavy-bench.sh` and
@@ -1417,9 +1514,16 @@ gate. No agent may grant or extend one.
 ### 3.11 Cross-platform and fail-closed
 
 The gate runs in Git Bash on Windows and Bash on Linux, never in WSL
-(ADR-0010). On the developer PC it uses Bash, Git, Go 1.27.5, the text
+(ADR-0010). On the developer PC it uses Bash, Git, Go 1.27.5, GitHub
+CLI (`gh`), the text
 tools that section 7 names, `icacls` on Windows, and the checked-in
-tools. Once `engine_rust/`, `engine_cuda/`, or `proofs/` exists, it
+tools. `lm-gate` refuses a relative `git` or `gh` path or one located
+inside the worktree or vault (`CheckToolPaths` and
+`CheckEnclosingTools`, which also scans every enclosing `.git`
+ancestor and the link-resolved path). The gate trusts the user's
+`PATH` for an absolute `git`, `gh`, and build `go`; it pins its own
+source and scripts, not the toolchain. Once `engine_rust/`,
+`engine_cuda/`, or `proofs/` exists, it
 also uses the pinned tools those folders need: the toolchain that
 `rust-toolchain.toml` pins and the tools of the §3.4 Build pins row.
 Spec 01 owns the full tool list for those folders, including how the
@@ -1442,7 +1546,8 @@ the output.
 ### 3.12 Tier status
 
 Tier 1 (commit) implements every row in 3.4 marked Tier 1, the platform
-check in 3.11, the Tier 1 part of the spec gate in 3.8, and the signed
+check in 3.11, the Tier 1 part of the spec gate in 3.8, the red-`main`
+freeze check in 3.9.1, and the signed
 receipt in 3.3. The receipt is bound to every path, mode, and blob in
 the tree, and checked before commit and before push. A missing or
 invalid receipt exits with code 2 and blocks the commit. The pre-commit
@@ -1623,7 +1728,7 @@ journalled, and the commit still needs the 43-skill receipt).
 | TC-99 | Add `skip` or `only` to `lefthook.yml`, or track `lefthook-local.yml` | Blocked when built (4b) | 1 |
 | TC-100 | Put the public `owner/repo` slug in a file other than `README.md` | Blocked when built (4b) | 1 |
 | TC-101 | Fail one heavy job on `main` | One `ci-failure` issue for that job, reopened if closed (§3.9.3) | 3 |
-| TC-102 | Commit and push a feature while a blocking `ci-failure` issue is open (not one held for the owner under E-97), and once while the heavy run on the newest commit has failed | The agent does not commit (the gate refuses it when built, 4b); the only commit allowed is a fix with `Fixes #N` and a regression test; the release stays blocked | 1 |
+| TC-102 | Commit and push a feature while a blocking `ci-failure` issue is open (not one held for the owner under E-97), and once while the heavy run on the newest commit has failed | The commit-msg hook refuses the commit; the only commit allowed is a fix with `Fixes #N` naming the blocking open issue and a regression test when it changes more than documentation; a failed run with no blocking issue accepts only a fix with a test path and no closing keyword; the release stays blocked | 1 |
 | TC-103 | Commit `Fixes #N` for an open `ci-failure` issue with a regression test; the heavy run on the fix fails the same job | The commit passes and closes the issue; the repeat failure reopens it | 1 |
 | TC-104 | Start a release while the GitHub state cannot be read, and once with a GitHub read that hangs | The gate prints "release blocked" with the reason and exits within its 300 s hard stop; it never waits, when built (4b) | Release |
 | TC-105 | Remove the Rust engine while a CUDA job runs | Typed error and Repair action; no fallback, when built | 3 |
@@ -1648,10 +1753,13 @@ journalled, and the commit still needs the 43-skill receipt).
 | TC-124 | Ask `scripts/cpu-plan.sh` for 1, 2, and all-cores threads per job, with `OMP_NUM_THREADS` and `OMP_THREAD_LIMIT` set; then for 0, `08`, `x`, `-1`, `2.5`, an empty value, a five-digit value, a 20-digit value, and one more than the cores; then give it a core count that is empty, zero, not a number, or too long; then change the heavy workflow's mutation step, or add a line that names Gremlins to any workflow | The plan prints cores divided by threads per job, counted from the machine and not from the two variables, so jobs x threads never exceeds the cores; each bad value or bad core count is refused with exit 3 and no output; the mutation step is pinned byte for byte by a test, takes `--workers`, `--map-workers`, and `--test-cpu` from `cpu-plan.sh`, exports `GOMAXPROCS`, and stops after 75 minutes (`timeout-minutes: 75`) inside its 90-minute job, so a stuck run fails loudly and the job still reports; any changed step, second run, or other line that names Gremlins in a `.yml` or `.yaml` workflow fails the test | 2 |
 | TC-125 | Start a release while a `ci-failure` issue is open | Release blocked; the reason names the issue, when built (4b) | Release |
 | TC-160 | Start a release on a green commit while the latest heavy run on the newest commit of `main` failed, even with no `ci-failure` issue open; once while the newest commit has no heavy run yet | Release blocked; the reason names the failed run, when built (4b) | Release |
-| TC-161 | A heavy job fails because the runner was lost; once a job hits its own time limit; once the re-run loses its runner again; once the same job loses its runner again 10 days after the owner closed the issue; once the owner cancels the same job twice in 30 days; once one job's issue holds a lost runner and a real defect | Lost runner alone: one re-run, the owner is told, the agent waits for the re-run and, once it passes, keeps working without closing the issue, which then blocks only releases; lost runner again on the re-run, or again within 30 days though the owner closed the earlier one: the agent searches for a repository cause (for example memory exhaustion) and fixes it with `Fixes #N` and a regression test, or, if none is found, tells the owner and leaves the issue for the owner to close, and `main` stays red until a heavy run on the newest commit passes; the owner cancels the same job twice in 30 days: never re-counted, the owner closes the issue; time limit: fixed as a repository defect with `Fixes #N` and a regression test; mixed: the `Fixes #N` push closes the issue, and a release stays blocked until the latest heavy run on the newest commit of `main` passes | 0 |
-| TC-162 | Push a commit, then try a next commit that is not a fix before the heavy run on the pushed commit has finished; once more after it passes | Before it finishes: the agent makes no such commit and may only read and plan; after it passes: the next commit is allowed; by hand until the gate check is built (4b) | 1 |
-| TC-163 | Try to commit while `gh` cannot read GitHub: offline, an error, or a read that hangs past 60 s | The agent does not commit and tells the owner; by hand until the gate check is built (4b) | 1 |
-| TC-164 | Leave a commit unpushed (the push failed or timed out) while GitHub shows `main` green, then try a new commit; once more after `main` has turned red and the waiting commit is not the fix | Green: the agent pushes the waiting commit first and waits for its heavy run, and the new commit is not made on top of it until that run passes; red: the agent does not push it, makes no commit, keeps the work, and tells the owner (E-99); by hand until the gate check is built (4b) | 1 |
+| TC-161 | A heavy job fails because the runner was lost; once a job hits its own time limit; once the re-run loses its runner again; once the same job loses its runner again 10 days after the owner closed the issue; once the owner cancels the same job twice in 30 days; once one job's issue holds a lost runner and a real defect | Lost runner alone: one re-run, the owner is told, the agent waits for the re-run and, once it passes, the owner marks the issue `held-for-owner` and the agent keeps working without closing it, so it then blocks only releases; lost runner again on the re-run, or again within 30 days though the owner closed the earlier one: the agent searches for a repository cause (for example memory exhaustion) and fixes it with `Fixes #N` and a regression test when it changes more than documentation, or, if none is found, tells the owner and leaves the issue for the owner to close, and `main` stays red until a heavy run on the newest commit passes; the owner cancels the same job twice in 30 days: never re-counted, the owner closes the issue; time limit: fixed as a repository defect with `Fixes #N` and a regression test when it changes more than documentation; mixed: the `Fixes #N` push closes the issue, and a release stays blocked until the latest heavy run on the newest commit of `main` passes | 0 |
+| TC-162 | Push a commit, then try a next commit that is not a fix before the heavy run on the pushed commit has finished; once more after it passes | Before it finishes: the commit-msg hook refuses the commit and the agent may only read and plan; after it passes: the next commit is allowed | 1 |
+| TC-163 | Try to commit while `gh` cannot read GitHub: offline, an error, or a read that hangs past 60 s | The commit-msg hook refuses the commit and prints the unreadable state; the agent tells the owner | 1 |
+| TC-164 | Leave a commit unpushed (the push failed or timed out) while GitHub shows `main` green, then try a new commit; once more after `main` has turned red and the waiting commit is not the fix; and once with a two-URL origin, a `pushInsteadOf`, a slug-changing `insteadOf`, a plain-HTTP origin, and a `pre-push` remote other than `origin` | Green: the commit-msg hook refuses the new commit until the waiting commit is pushed; the push check allows it, then its heavy run must pass; red: the push check refuses the non-fix push, the agent makes no commit, keeps the work, and tells the owner (E-99); each origin-lock case is refused and names the rule | 1 |
+| TC-184 | Run `lm-gate freeze` with a graft or shallow file, more than 99 open issues, a relative or planted `gh` or `git`, and two reads | A graft or shallow file, 100 open issues, or a relative or planted tool refuses the commit and the push; each read uses a unique private ref and drops it; 99 open issues pass | 1 |
+| TC-185 | Run a held issue through `failure`, `timed_out`, `action_required`, and `stale` on the newest run | The held issue blocks again, a test-only fix is refused, and `Fixes #N` naming it passes | 1 |
+| TC-186 | Push a tag whose name or message contains a token, and a tag whose message line starts `object ` or `tagger ` | The push is refused; the object ID and tagger header are not scanned | 1 |
 | TC-126 | Start a release on a commit whose Tier 3 run, CI run, or Security run has one failed, skipped, cancelled, or missing check job (for example a red `vuln` job); once with a missing or stale CUDA evidence record; and once on a green run whose `report` job is skipped | Blocked, naming the job or the record, in the first two; the green run with `report` skipped passes; when built (4b) | Release |
 | TC-127 | Start a release when a commit since the last release lacks a valid receipt, or its receipt lacks one of the 43 skills | Release blocked, naming the commit, when built (4b) | Release |
 | TC-128 | Stage a file under `engine_cuda/` that trips a `clang-tidy` check in the pinned profile, and once a file that breaks a MISRA rule no machine check covers | The first is blocked at commit, naming the mapped MISRA rule, the file, and the line; the second is failed by `misra-safety-rules` running as an independent reviewer; when built | 1 |
@@ -1664,7 +1772,7 @@ journalled, and the commit still needs the 43-skill receipt).
 | TC-135 | Run a CUDA test, a compute-sanitizer run, or a kernel benchmark on the local GPU | The owner gets an alert before (what, why, about how long, VRAM) and after (the result); the agent does not wait for a yes | 0 |
 | TC-136 | Add a 15% slowdown in the first of three commits made in one day | The heavy-run guard, comparing with the last green heavy-run commit, fails and names the commit range, when built (4b) | 3 |
 | TC-137 | Start the reviewers for a trusted change without Tier 1 and Tier 2 results, or with results for another tree hash | Each reviewer returns `VERDICT: FAIL` | 0 |
-| TC-138 | Commit a Rust change with the local advisory database 2 days old and the network up; 8 days old and no network; 3 days old and no network | The first fetches a fresh copy and passes; the second is blocked, naming the fetch command; the third: the advisory check passes offline with a warning, but the commit itself is not made, because the freeze cannot read GitHub (E-09, TC-163); when built | 1 |
+| TC-138 | Commit a Rust change with the local advisory database 2 days old and the network up; 8 days old and no network; 3 days old and no network | The first fetches a fresh copy and passes; the second is blocked, naming the fetch command; the third: the advisory check passes offline with a warning, but the commit itself is not made, because the freeze cannot read GitHub (E-09, TC-163) and the commit-msg hook refuses it | 1 |
 | TC-139 | A fork pull request arrives before the untrusted-input procedure is built, adding `.githooks/post-index-change` and a `build.rs` that writes a file | It is closed with a note; nothing of it is fetched into the working tree or run on the developer PC; nothing is written there | 0 |
 | TC-140 | Run the fast checks for a review with an unstaged edit or an untracked `.go` file, and once with a file that changes during the run | The author does not use the results, because they do not match the frozen tree; the Tier 2 script refuses the run, names the file, and labels its results with the tree hash it tested, when built (4b) | 0 |
 | TC-141 | Commit a Rust change after a fresh clone, once with the network up and once offline; then prune the pinned Rust toolchain and commit again, online and offline, and once killing the restore mid-unpack | Online: `cargo fetch --locked` and one warm-up build run first under the 30-minute limit, then the check passes; offline: blocked, naming `cargo fetch --locked`  (or `rustup toolchain install` for a missing toolchain); after the kill: the leftover folder is deleted and the restore runs again; when built | 1 |
@@ -1696,7 +1804,7 @@ journalled, and the commit still needs the 43-skill receipt).
 | TC-172 | Pin a new version of a skill file, then re-check commits whose receipts name the old version: with no history line, a line without `upto=`, the `upto=` commit itself, a commit after it (also with `refs/remotes/origin/main` moved onto it), a commit before it, and with a grafts file | Only the `upto=` commit and the commits before it pass; the others are refused as not owner-approved; `pin-gate.sh` writes a history line, with `upto=` set to `HEAD`, only when a skill pin changes and `HEAD` exists | 2 |
 | TC-173 | Run `lm-gate heavy-scope push BASE HEAD` on pushes that change a Markdown file outside every package, one package with no importers, a package that others import (also through a test file), a data file inside a package, a file below a package folder, a new package, the root package, and a chain of importers three deep | Scoped: no package for the Markdown file; otherwise the changed package and every package that imports it, sorted; every changed file is listed; `gotest --only` expects only those packages' tests | 2 |
 | TC-174 | Run the same command on pushes that change `.github/`, `scripts/`, `.opencode/`, `internal/gate/`, `cmd/lm-gate/`, a rulebook, `go.mod`, `go.sum`, `go.work`, `lefthook.yml`, `.githooks/`, `specs/00-gates.md`, the same paths in another letter case (`Scripts/a.sh`, `claude.md`), a file that is neither Go nor Markdown, a doubtful path, a link, a submodule, and a removed package; then for a nightly run, a run started by hand, a push with no passed heavy run, a last tested commit that cannot be read, one outside the pushed commit's history, a shallow history, and 20,001 changed paths (exactly 20,000 are still read one by one) | Each gives the full run over every package, with a reason naming the first path, the event, or the base problem; 20,001 paths give the path-count reason, "the changed paths cannot be checked one by one" | 2 |
-| TC-175 | Run `scripts/heavy-report.sh` with a stand-in `gh` for two failed jobs, an open issue, a closed issue, two issues with one title, an odd job name, and outside GitHub Actions; run `scripts/heavy-go.sh` with a stand-in `go` for a scoped, a full, and an empty scope, a missing mode, a bad pass name, and outside GitHub Actions | One issue per failed job, titled "[CI] Heavy job failed: JOB", naming the commit, run, scope, and changed files; a repeat comments on the open issue or reopens the closed one; a failed `gh` call (list, create, view, reopen, comment), two issues with one title, and an odd job name make the script fail, so the plain fallback issue step runs; outside GitHub Actions, and for a bad pass name or a missing mode, the scripts fail and call nothing | 2 |
+| TC-175 | Run `scripts/heavy-report.sh` with a stand-in `gh` for two failed jobs, an open issue, a closed issue, an issue labelled `held-for-owner` that fails again, a failing `gh issue edit`, two issues with one title, an odd job name, and outside GitHub Actions; run `scripts/heavy-go.sh` with a stand-in `go` for a scoped, a full, and an empty scope, a missing mode, a bad pass name, and outside GitHub Actions | One issue per failed job, titled "[CI] Heavy job failed: JOB", naming the commit, run, scope, and changed files; a repeat comments on the open issue or reopens the closed one; a failing job removes `held-for-owner` so the issue blocks again, and the label calls are made; a failed `gh` call (list, create, view, reopen, comment, edit), two issues with one title, and an odd job name make the script fail, so the plain fallback issue step runs; outside GitHub Actions, and for a bad pass name or a missing mode, the scripts fail and call nothing | 2 |
 | TC-176 | Start the release gate on a commit whose only passed heavy run was a push run | Release blocked: it needs a nightly run or a run started by hand on that commit, when built (4b) | Release |
 | TC-177 | Fail one canary reviewer, then sign a receipt with only the six canary records | The other 31 never start; the receipt is refused for the 37 missing records | 0 |
 | TC-178 | Return a BLOCK finding with no file, a NOTE finding, and a `VERDICT: PASS` with no evidence | The BLOCK is returned for evidence; the NOTE does not block; the bare verdict is refused | 0 |
@@ -1721,8 +1829,8 @@ receipt records the review run and session IDs so a human can audit it.
 | E-06 | Very large file | Reject before reading it whole |
 | E-07 | Missing cache folder | Create it, then measure |
 | E-08 | Missing vault or key | Fail closed |
-| E-09 | Offline machine | Gate runs local checks only; the freeze cannot read GitHub, so no commit is made (§3.9.1, TC-163); by hand until the gate check is built (4b) |
-| E-10 | Detached HEAD | Skip auto-push, keep the gate |
+| E-09 | Offline machine | The other gate checks run locally; the freeze cannot read GitHub, so the commit-msg hook refuses the commit (§3.9.1, TC-163) and the agent tells the owner |
+| E-10 | Detached HEAD | Skip auto-push; the freeze refuses a commit unless it is on `main` (spec 00 §3.9.1) |
 | E-11 | Rebase or merge in progress | Skip auto-push, keep the gate |
 | E-12 | Tag push | Gate checks the tag chain and every commit back to the baseline |
 | E-13 | Fork PR | CI non-secret only; until the untrusted-input procedure exists (§3.2) it is closed with a note; after that, the maintainer re-runs the gate locally |
@@ -1809,13 +1917,13 @@ receipt records the review run and session IDs so a human can audit it.
 | E-94 | The local CUDA run starts while the working tree or index differs from HEAD | No record is written for HEAD unless the run shows it tested exactly HEAD's content; the release gate accepts only a record whose commit ID and tree hash match the release commit |
 | E-95 | A CUDA kernel gets slower, which the GitHub benchmark guard cannot see because GitHub has no GPU; or a kernel has no baseline yet | The local CUDA run compares each kernel's p50 and p95 with the last released commit's CUDA record (before the first release, the last passing CUDA record); more than 10% worse is a failure and writes no passing record; a kernel with no baseline number passes this check, its numbers become its first baseline, and the release report names it |
 | E-96 | A CPU benchmark has no number at the compared commit: no green heavy run yet, a last release made before it existed, or a benchmark added since | No comparison; its numbers become its first baseline; the recorded result and the release report name it; never a silent skip (planned, 4b) |
-| E-97 | A heavy job fails with no repository cause, as §3.9.1 defines it | One re-run of that job on the same commit; the agent tells the owner and waits for the re-run, because `main` is red until a heavy run on the newest commit passes; for a lost runner only, if the re-run loses its runner again, the same job lost its runner another time in the last 30 days (any opening of the issue), or the log points at memory, CPU, or disk exhaustion, the agent searches for a repository cause and fixes it with `Fixes #N` and a regression test; with no cause found it tells the owner, and the failure stays one with no repository cause, so the owner closes the issue; a cancel or a GitHub service error is never re-counted; an agent never closes an issue for it, so an issue holding only such failures since it last opened stays open, and releases stay blocked, until the owner closes it; once a heavy run on the newest commit has passed, that issue blocks only releases, not commits; a `Fixes #N` for another failure on the same issue still closes it, and so does the E-88 re-close that restores such a close, and §3.9.2 (every check job on the exact commit and the latest heavy run on the newest commit of `main`) still blocks a release; every other failure is a repository cause (§3.9.1) |
+| E-97 | A heavy job fails with no repository cause, as §3.9.1 defines it | One re-run of that job on the same commit; the agent tells the owner and waits for the re-run, because `main` is red until a heavy run on the newest commit passes; for a lost runner only, if the re-run loses its runner again, the same job lost its runner another time in the last 30 days (any opening of the issue), or the log points at memory, CPU, or disk exhaustion, the agent searches for a repository cause and fixes it with `Fixes #N` and a regression test when the change is more than documentation; with no cause found it tells the owner, and the failure stays one with no repository cause, so the owner closes the issue; a cancel or a GitHub service error is never re-counted; an agent never closes an issue for it, so an issue holding only such failures since it last opened stays open, and releases stay blocked, until the owner closes it; once the owner marks it `held-for-owner` after a heavy run on the newest commit has passed (the gate reads that label), it blocks only releases, not commits; a `Fixes #N` for another failure on the same issue still closes it, and so does the E-88 re-close that restores such a close, and §3.9.2 (every check job on the exact commit and the latest heavy run on the newest commit of `main`) still blocks a release; every other failure is a repository cause (§3.9.1) |
 | E-98 | No heavy run exists (none queued, waiting, in progress, or finished) for the newest commit of `main` 15 minutes after its push | The agent dispatches one run, once, and tells the owner; a run waiting behind another is not missing; if the dispatched run has not appeared 15 minutes later, nothing more is dispatched and the owner is told again; a run that exists but has not finished by the Tier 3 hard stop after the push gets one owner alert naming it, and nothing is dispatched; `main` stays red meanwhile |
-| E-99 | An unpushed commit cannot be pushed: Tier 2 or the push check refuses it, or `main` turned red and it is not the fix | The agent does not push it, makes no new commit, keeps the work, and tells the owner, who decides what happens to the commit; by hand until the gate check is built (4b) |
+| E-99 | An unpushed commit cannot be pushed: Tier 2 or the push check refuses it, or `main` turned red and it is not the fix | The pre-push hook refuses it (verify-push, the freeze step, or Tier 2), the agent makes no new commit, keeps the work, and tells the owner, who decides what happens to the commit |
 | E-100 | A changed path differs from `engine_cuda/` only in letter case, such as `Engine_CUDA/k.cu` | It needs the MISRA review too, because Windows reads both as one folder |
 | E-101 | A changed path cannot be trusted (for example `ENGINE~1/k.cu`, a Windows short name for `engine_cuda/`), a change has more than 20,000 paths, or its paths are not known | The 43 and the MISRA review are needed; past 20,000 the paths are not checked one by one, so the check stays bounded |
 | E-102 | A tag push re-checks every commit since the receipt baseline, and the older ones carry receipts from an older gate version | A commit at or before the receipt-format baseline is checked by its own older rule: A1A4 needs all 42 records with tree and wave, A1A3 needs all 42 records with the older need set and may omit both the tree and the wave or carry both, never only one, and A1A2 or earlier needs the 18; a later commit with such a receipt is stale and is signed again; a missing or bad baseline counts no commit as old |
-| E-103 | A local `info/grafts` or `shallow` file exists, or a commit-graph file claims other parents, so Git may read other or fewer parents for a commit | The pushed commit's change is treated as not known (the 43 and the MISRA review are needed), the receipt-format baseline counts no commit as old, and the push is refused until the file is removed; every Git call the gate makes runs with the commit-graph file off |
+| E-103 | A local `info/grafts` or `shallow` file exists, or a commit-graph file claims other parents, so Git may read other or fewer parents for a commit | The pushed commit's change is treated as not known (the 43 and the MISRA review are needed), the receipt-format baseline counts no commit as old, and the commit and the push are refused until the file is removed; every Git call the gate makes runs with the commit-graph file off |
 | E-104 | `git commit --amend` adds a small edit to an unpushed commit that changed `engine_cuda/` | The commit check sees only the edit; the push check compares with the real parent, needs the MISRA review, and refuses a receipt without it |
 | E-105 | A local `diff.ignoreSubmodules` setting or a `.gitmodules` `ignore` line would hide a submodule pointer change | The gate asks Git to list every submodule change, so the path still counts |
 | E-106 | The owner approves a new version of a skill file after commits that used the old version were made | A later tag push re-checks those commits with the retired hash from the history list; a commit made after the re-pin with the old version is refused, even if a local tracking ref is moved onto it; a line whose `upto=` commit is gone counts for nothing and blocks no push |
@@ -1938,7 +2046,8 @@ Given the fuzz job of the heavy run on the newest commit of `main`
 failed and issue `#N` is open with the `ci-failure` label,
 When an agent wants to commit a new feature,
 Then it does not commit the feature; it fixes `#N` first with a
-`Fixes #N` commit and a regression test, waits until the heavy run on
+`Fixes #N` commit and a regression test when it changes more than
+documentation, waits until the heavy run on
 that fix passes, and only then commits the feature; every release is
 blocked while `#N` is open, and the issue reopens if the run on the
 fix fails the same job.
@@ -2031,7 +2140,8 @@ And a push that changes `scripts/tier2.sh` runs everything.
 - HMAC-SHA256, SHA-256 tree hashes, and JSON receipts use standard
   algorithms. No third-party gate framework is copied.
 - The tools the gate invokes are separate programs. It does not link
-  or redistribute them: `git` (GPL-2.0), `go` (BSD-3-Clause), `bash`,
+  or redistribute them: `git` (GPL-2.0), `go` (BSD-3-Clause), `gh`
+  (GitHub CLI, MIT), `bash`,
   GNU `sed`, `gawk`, `grep`, and `diff` (each GPL-3.0), GNU
   coreutils such as `sort`, `mktemp`, `stat`, `date`, `timeout`,
   `nproc`, and `env` (GPL-3.0), plus `icacls` on Windows. The heavy
@@ -2095,7 +2205,7 @@ And a push that changes `scripts/tier2.sh` runs everything.
 | REQ-00-012 | Markdown has no size limit | TC-11 | E-06 |
 | REQ-00-013 | One cache root, at most 4,000,000,000 bytes and 200,000 entries | TC-12, TC-90, TC-91 | E-07, E-31 |
 | REQ-00-014 | Files older than 7 days are pruned from the one cache root | TC-13 | E-07 |
-| REQ-00-015 | No secrets or private paths | TC-14 | E-01 |
+| REQ-00-015 | No secrets or private paths | TC-14, TC-186 | E-01 |
 | REQ-00-016 | No real domain or site name | TC-15 | E-01 |
 | REQ-00-017 | Apache-2.0 license and headers | TC-16 | E-01 |
 | REQ-00-018 | No GPL, AGPL, SSPL, or CC-BY-NC | TC-17 | E-01 |
@@ -2176,7 +2286,7 @@ And a push that changes `scripts/tier2.sh` runs everything.
 | REQ-00-093 | Lefthook has no bypass keys | TC-99 | E-10 |
 | REQ-00-094 | The public repository slug appears only in `README.md` | TC-100 | E-01 |
 | REQ-00-095 | Each failed heavy job opens or reopens its own `ci-failure` issue; a run on a commit older than the fix never reopens it | TC-101, TC-148, TC-175 | E-33, E-88 |
-| REQ-00-096 | A red `main` freezes work: until the heavy run on the newest commit of `main` has passed and no blocking `ci-failure` issue is open, an agent commits only a fix with a regression test, an unreadable GitHub state means no commit, and no commit is stacked on an unpushed one; agents fix open `ci-failure` issues first | TC-102, TC-103, TC-161, TC-162, TC-163, TC-164 | E-74, E-97, E-98, E-99 |
+| REQ-00-096 | A red `main` freezes work: until the heavy run on the newest commit of `main` has passed and no blocking `ci-failure` issue is open, an agent commits only a fix with `Fixes #N` when a blocking issue is open, a regression test when it changes more than documentation, and a test path with no closing keyword when no blocking issue is open; an unreadable GitHub state means no commit, and no commit is stacked on an unpushed one; agents fix open `ci-failure` issues first | TC-102, TC-103, TC-161, TC-162, TC-163, TC-164, TC-184, TC-185 | E-74, E-97, E-98, E-99, E-103 |
 | REQ-00-097 | The release reads the GitHub state; an unreadable state blocks the release | TC-104 | E-32 |
 | REQ-00-098 | The gate, the installed app, and the prune workflow use the same root and the same values | TC-90, TC-91 | E-07, E-31 |
 | REQ-00-099 | No build, test, or gate run in WSL; children start with `"$BASH"` | TC-106, TC-107 | E-35 |

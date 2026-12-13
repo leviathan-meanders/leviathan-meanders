@@ -139,7 +139,8 @@ func scanTagChain(root, sha string, m *denyMatcher) error {
 		if err := scanTag(root, cur, m); err != nil {
 			return err
 		}
-		body, err := git(root, "cat-file", "-p", cur)
+		body, err := gitCapped(root, maxPushScan, "cat-file", "-p",
+			cur)
 		if err != nil {
 			return err
 		}
@@ -201,8 +202,12 @@ func verifyRange(root, localSHA, remoteSHA string,
 	return nil
 }
 
+// maxPushScan bounds a pushed message or tag body.
+var maxPushScan = MaxScanBytes
+
 func scanCommit(root, sha string, m *denyMatcher) error {
-	msg, err := git(root, "log", "-1", "--format=%B", sha)
+	msg, err := gitCapped(root, maxPushScan, "log", "-1",
+		"--format=%B", sha)
 	if err != nil {
 		return err
 	}
@@ -217,11 +222,25 @@ func scanTag(root, ref string, m *denyMatcher) error {
 	if strings.TrimSpace(kind) != "tag" {
 		return nil
 	}
-	body, err := git(root, "cat-file", "-p", ref)
+	body, err := gitCapped(root, maxPushScan, "cat-file", "-p", ref)
 	if err != nil {
 		return err
 	}
-	return scanMessage("a tag message", body, m)
+	// The object ID and tagger lines are header metadata, and a random
+	// object ID can look like a token. Scan the tag name and the full
+	// message, including message lines that start with "object" or
+	// "tagger".
+	head, msg, _ := strings.Cut(body, "\n\n")
+	var lines []string
+	for _, line := range strings.Split(head, "\n") {
+		if strings.HasPrefix(line, "object ") ||
+			strings.HasPrefix(line, "tagger ") {
+			continue
+		}
+		lines = append(lines, line)
+	}
+	lines = append(lines, msg)
+	return scanMessage("a tag message", strings.Join(lines, "\n"), m)
 }
 
 func scanMessage(what, body string, m *denyMatcher) error {

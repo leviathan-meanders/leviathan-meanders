@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 func FuzzParseRaw(f *testing.F) {
@@ -105,5 +106,115 @@ func FuzzGoFileTests(f *testing.F) {
 		}
 		ctx := build.Default
 		_, _ = goFileTests(&ctx, dir, "a_test.go")
+	})
+}
+
+func FuzzParseSlug(f *testing.F) {
+	f.Add("https://github.com/owner/repo.git")
+	f.Add("git@github.com:owner/repo.git")
+	f.Add("https://github.com/owner/..")
+	f.Add("https://github.com/-owner/repo")
+	f.Add("https://github.com/o/" + strings.Repeat("r", maxURLBytes+5))
+	f.Fuzz(func(t *testing.T, raw string) {
+		slug, err := parseSlug(raw)
+		if err != nil {
+			return
+		}
+		parts := strings.Split(slug, "/")
+		if len(raw) > maxURLBytes || len(parts) != 2 {
+			t.Fatalf("bad slug %q from len %d", slug, len(raw))
+		}
+		for _, p := range parts {
+			if p == "" || p == "." || p == ".." ||
+				strings.HasPrefix(p, "-") {
+				t.Fatalf("unsafe slug part %q in %q", p, slug)
+			}
+		}
+	})
+}
+
+func FuzzParseFreezeJSON(f *testing.F) {
+	f.Add([]byte(`[]`))
+	f.Add([]byte(`null`))
+	f.Add([]byte(`[{"databaseId":1,"headSha":"abc","status":"completed"}]`))
+	f.Add([]byte(`[{"number":7,"title":"[CI] x","state":"OPEN"}]`))
+	f.Add([]byte(`{"bad":`))
+	f.Fuzz(func(t *testing.T, raw []byte) {
+		if runs, err := parseFreezeRuns(raw); err == nil && runs == nil {
+			t.Fatal("parseFreezeRuns returned nil slice without error")
+		}
+		issues, err := parseFreezeIssues(raw)
+		if err == nil && (issues == nil || len(issues) >= 100) {
+			t.Fatalf("bad issues result: %d", len(issues))
+		}
+	})
+}
+
+func FuzzClosingNumbers(f *testing.F) {
+	f.Add("fix: x\n\nFixes #7\n", "o/r")
+	f.Add("# Fixes #7\n# ------------------------ >8 -\nFixes #8\n", "o/r")
+	f.Add("Closes o/r#12, https://github.com/o/r/issues/13\n", "o/r")
+	f.Add("Fixes #0 #1234567890\n", "o/r")
+	f.Fuzz(func(t *testing.T, msg, slug string) {
+		_ = cutScissors(msg, "#")
+		for _, n := range closingNumbers(msg, slug) {
+			if n <= 0 {
+				t.Fatalf("non-positive strict issue %d", n)
+			}
+		}
+		for _, n := range broadClosingNumbers(msg, slug) {
+			if n <= 0 {
+				t.Fatalf("non-positive broad issue %d", n)
+			}
+		}
+	})
+}
+
+func FuzzRedactAndFirstLine(f *testing.F) {
+	f.Add("fatal: https://user:tok@github.com/o/r.git\nsecond line")
+	f.Add(strings.Repeat("a", 239) + "é")
+	f.Add(strings.Repeat("\x80", 250))
+	f.Fuzz(func(t *testing.T, raw string) {
+		_ = redactCreds(raw)
+		got := firstLine(raw)
+		if len(got) > 240 || strings.Contains(got, "\n") {
+			t.Fatalf("bad firstLine len=%d", len(got))
+		}
+		if utf8.ValidString(raw) && !utf8.ValidString(got) {
+			t.Fatalf("firstLine split UTF-8: %q", got)
+		}
+	})
+}
+
+func FuzzToolPathParsers(f *testing.F) {
+	f.Add(`\\?\C:\repo\bin`, `C:\out`)
+	f.Add(`\??\Volume{1}\repo`, `C:\out`)
+	f.Add(`C:repo`, `C:\out`)
+	f.Add(`\repo\bin`, `D:\out`)
+	f.Add(`/usr/bin/git`, `/out`)
+	f.Fuzz(func(t *testing.T, p, cur string) {
+		_, _ = stripDevicePrefix(p)
+		_, _, _, _ = anchorPath(p, cur, `\`, true)
+		_, _, _, _ = anchorPath(p, cur, `/`, false)
+		_ = splitPathParts(p, true)
+		_ = splitPathParts(p, false)
+		_, _ = parseNulPaths(p, 16)
+	})
+}
+
+func FuzzParseFreezeAPIJSON(f *testing.F) {
+	f.Add([]byte(`{"workflow_runs":[]}`))
+	f.Add([]byte(`{"workflow_runs":null}`))
+	f.Add([]byte(`[{"number":7,"title":"[CI] x","state":"open"}]`))
+	f.Add([]byte(`[{"number":8,"state":"open","pull_request":{}}]`))
+	f.Add([]byte(`null`))
+	f.Fuzz(func(t *testing.T, raw []byte) {
+		if runs, err := parseAPIRuns(raw); err == nil && runs == nil {
+			t.Fatal("parseAPIRuns returned nil slice without error")
+		}
+		issues, err := parseAPIIssues(raw)
+		if err == nil && (issues == nil || len(issues) >= 100) {
+			t.Fatalf("bad API issues result: %d", len(issues))
+		}
 	})
 }

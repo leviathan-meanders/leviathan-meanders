@@ -3,11 +3,16 @@
 # Verify every ref on stdin before a push leaves the machine.
 set -u
 unset GIT_INDEX_FILE GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR
-unset LM_VAULT LM_DENYLIST
+unset LM_VAULT LM_DENYLIST GODEBUG
 export GIT_NO_REPLACE_OBJECTS=1
 export GIT_TERMINAL_PROMPT=0
 
 ROOT="$(git rev-parse --show-toplevel)" || exit 1
+if [ "${1:-}" != "origin" ] || [ -z "${2:-}" ]; then
+  echo "GATE FAIL: only the origin remote may be pushed." >&2
+  echo "  fix: push origin main." >&2
+  exit 1
+fi
 VAULT="$(cd "$ROOT/.." && pwd)/leviathan-meanders-vault"
 PINS="$VAULT/policy/gate-pins.txt"
 TMP="${TMPDIR:-/tmp}"
@@ -61,7 +66,8 @@ if ! timeout --version 2>/dev/null | grep -q "GNU"; then
   exit 1
 fi
 # Hard stops from the spec 00 tier table (section 3.1): verify-push
-# 300 s, then Tier 2 30 minutes (its target is 15 minutes).
+# 300 s, freeze 70 s, then Tier 2 30 minutes (its target is 15).
+# The commit-msg hook uses the same 70 s freeze stop.
 run_limited() {
   limit="$1" name="$2"
   shift 2
@@ -75,6 +81,12 @@ run_limited() {
 }
 printf "%s\n" "$REFS" |
   run_limited 300 "verify-push" "$BASH" "$SCRIPT" verify-push || exit 1
+if printf "%s\n" "$REFS" |
+  awk '$1 == "refs/heads/main" { found = 1 } END { exit !found }'
+then
+  run_limited 70 "freeze" "$BASH" "$SCRIPT" freeze --push \
+    --url "${2:-}" || exit 1
+fi
 run_limited 1800 "Tier 2" "$BASH" "$T2" || exit 1
 # Tier 2 ran on the live checkout. If a file changed or HEAD moved
 # while it ran, it did not test the pushed commit.

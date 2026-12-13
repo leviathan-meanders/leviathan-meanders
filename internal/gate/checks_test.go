@@ -193,7 +193,8 @@ func buildFixture(t *testing.T) string {
 	runGit(t, dir, "add", "-A")
 	for _, p := range []string{
 		".githooks/pre-commit", ".githooks/post-commit",
-		".githooks/pre-push", "scripts/gate.sh",
+		".githooks/pre-push", ".githooks/commit-msg",
+		"scripts/gate.sh",
 	} {
 		runGit(t, dir, "update-index", "--chmod=+x", p)
 	}
@@ -223,6 +224,7 @@ func fixtureFiles(spdx, sh string) map[string]string {
 		".githooks/pre-commit":  sh + "exit 0\n",
 		".githooks/post-commit": sh + "exit 0\n",
 		".githooks/pre-push":    sh + "exit 0\n",
+		".githooks/commit-msg":  sh + "exit 0\n",
 		"scripts/gate.sh":       sh + "exit 0\n",
 		"cmd/lm-gate/main.go":   spdx + "package main\n",
 	}

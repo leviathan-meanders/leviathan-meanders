@@ -705,6 +705,7 @@ At commit, the gate passes:
 - No secrets, real domains, or private names.
 - Apache-2.0 headers where required.
 - No suppressions, skipped tests, or `--no-verify` tokens.
+- The red-`main` freeze check (spec 00 §3.9.1).
 - The 43 required skills at PASS, with 37 distinct reviewer sessions,
   or 38 with the MISRA review (section 11.1).
 - When their folders exist (planned): Rust fmt, clippy, deny, and
@@ -791,7 +792,11 @@ a written, time-limited waiver, and it must live in `docs/waivers/`.
 ## 13. Git and GitHub
 
 - One branch: `main`. Trunk-based development. No other upstream
-  branches, no worktrees, no PR merged through the GitHub UI.
+  branches, no worktrees, no PR merged through the GitHub UI. Only the
+  `origin` remote may be pushed; the pre-push hook refuses any other.
+  Origin must have exactly one push URL: the freeze check refuses a
+  commit or a `main` push when it has none or several, because Git
+  pushes to every one (a tag-only push skips the freeze).
 - This repo uses Git SHA-256. Object IDs are 64 hex characters.
 - Commit messages use Conventional Commits, subject 72 characters or
   less.
@@ -802,8 +807,10 @@ a written, time-limited waiver, and it must live in `docs/waivers/`.
   `--no-verify`.
 - Pull with rebase before work: `git pull --rebase`.
 - Enable hooks once per clone:
-  `git config core.hooksPath .githooks`. When Baby Step 4b lands,
-  lefthook replaces this: `lefthook install`, with the pinned binary
+  `git config core.hooksPath .githooks`. Sign in to `gh` once with
+  `gh auth login`, because the freeze check reads GitHub. When Baby
+  Step 4b lands, lefthook replaces this: `lefthook install`, with the
+  pinned binary
   (ADR-0005). `LEFTHOOK=0` is a hook bypass and is banned like
   `--no-verify`.
 
@@ -835,8 +842,12 @@ a written, time-limited waiver, and it must live in `docs/waivers/`.
   heavy run on its newest commit has finished and passed and no blocking
   `ci-failure` issue is open; a run still queued or in progress counts
   as not passed. While `main` is red, the only commit an agent makes
-  is a fix for the failure, with `Fixes #N` when there is an issue
-  and a regression test, and nothing else. Every other commit waits,
+  is a fix for the failure, with `Fixes #N` naming a blocking open
+  issue (not one held for the owner) when there is one, a regression
+  test when the fix changes more than documentation (and a test path
+  with no closing keyword when no blocking issue is open), and nothing
+  else. The test-path and documentation rules are defined in spec 00
+  §3.9.1. Every other commit waits,
   so each push waits for its own heavy run. While it waits, an agent
   may read and plan but makes no commit. Before each commit an agent
   reads the GitHub state and checks that its local `main` has no
@@ -847,20 +858,27 @@ a written, time-limited waiver, and it must live in `docs/waivers/`.
   reopens one `ci-failure` issue per failed job, named after the job.
   Pushing the fix closes that issue, and the issue reopens if the
   heavy run on the fix fails the same job.
-  The freeze check is planned for the gate in Baby Step 4b; until
-  then agents apply it by hand. A red `main` blocks every official
-  release. Spec 00 §3.9.1 owns the exact rules. See ADR-0019, which
-  replaces part of ADR-0018 and restores the ADR-0009 freeze.
+  The freeze check is built in the commit-msg and pre-push hooks
+  (Baby Step 4b). It refuses a commit on a red `main` unless the
+  commit is the fix, refuses a commit stacked on an unpushed one,
+  and fails closed when it cannot read the GitHub state. Until it
+  existed, agents applied it by hand. A red `main` blocks every
+  official release. Spec 00 §3.9.1 owns the exact rules. See
+  ADR-0019, which replaces part of ADR-0018 and restores the
+  ADR-0009 freeze.
 - Fix every known issue on sight. Do not defer, waive, or leave a known
   defect open.
-- Close an issue only with a commit and a passing regression test.
+- Close an issue only with a commit and a passing regression test; a
+  documentation-only fix that names the issue with `Fixes #N` needs no
+  test (spec 00 §3.9.1).
   Re-closing an issue that a heavy run on an older commit reopened,
   with a comment naming the fix commit and the run commit, restores
   the close made by the fix commit and is allowed (spec 00 §3.9.1).
   An issue whose failures since it last opened all have no repository
   cause, as spec 00 §3.9.1 defines it, is closed only by the owner; an
-  agent re-runs the job once and tells the owner; once a heavy run on
-  the newest commit has passed, the issue blocks only releases. A
+  agent re-runs the job once and tells the owner; after a heavy run on
+  the newest commit has passed, the owner marks the issue
+  `held-for-owner`, and it then blocks only releases. A
   lost runner that spec 00 §3.9.1 makes an agent search for a cause
   stays in this group when no cause is found. A `Fixes #N` for another
   failure on the same issue, or the re-close above, still closes it;

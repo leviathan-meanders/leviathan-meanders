@@ -9,7 +9,7 @@ set -euo pipefail
   echo "usage: review-pack.sh TIER1_FILE TIER2_FILE" >&2
   exit 64
 }
-unset GIT_DIR GIT_INDEX_FILE GIT_WORK_TREE GIT_COMMON_DIR
+unset GIT_DIR GIT_INDEX_FILE GIT_WORK_TREE GIT_COMMON_DIR GODEBUG
 export GIT_NO_REPLACE_OBJECTS=1
 export GOTOOLCHAIN=auto
 export GOPROXY=off

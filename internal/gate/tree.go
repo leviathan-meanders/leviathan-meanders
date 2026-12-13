@@ -200,6 +200,7 @@ func safeEnv() []string {
 		"GIT_CONFIG": true, "GIT_EXEC_PATH": true,
 		"GIT_ATTR_SOURCE": true, "GIT_TEMPLATE_DIR": true,
 		"GIT_EXTERNAL_DIFF": true, "GIT_GRAFT_FILE": true,
+		"GODEBUG": true,
 	}
 	var env []string
 	for _, kv := range os.Environ() {

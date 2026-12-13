@@ -38,8 +38,8 @@ The badges above update on their own. "CI failures" counts open
 `ci-failure` issues; no official release is made until it is zero.
 `main` is red while the heavy run on its newest commit has not passed,
 or while a `ci-failure` issue is open (apart from one held for the
-owner, spec 00 §3.9.1). While it is red, agents commit nothing but the
-fix ([ADR-0019](docs/adr/0019-heavy-on-every-push-red-main-freezes.md),
+owner and labelled `held-for-owner`, spec 00 §3.9.1). While it is red,
+agents commit nothing but the fix ([ADR-0019](docs/adr/0019-heavy-on-every-push-red-main-freezes.md),
 which restores the ADR-0009 freeze).
 
 ## How it works
@@ -79,7 +79,8 @@ PowerShell.
 
 ## Build from source
 
-You need Go 1.27.5, Git, Bash, and GNU coreutils (`timeout`). Type
+You need Go 1.27.5, Git, Bash, GNU coreutils (`timeout`), and GitHub
+CLI (`gh`, signed in for commits and pushes). Type
 the commands in a **Git Bash** window on Windows, or a normal shell on
 Linux. Do not use cmd, PowerShell, or WSL: there a bare `bash` can
 start WSL, which is banned
@@ -89,12 +90,15 @@ Clone the repository from its GitHub page, then:
 
 ```bash
 cd leviathan-meanders
+git config core.hooksPath .githooks
 ./scripts/tier2.sh
 ./scripts/gate.sh
 ```
 
 `tier2.sh` runs vet, the tests, and the 95% coverage check, and keeps
-every Go cache inside `./.cache/`.
+every Go cache inside `./.cache/`. The `git config` line enables the
+hooks once per clone. The hooks need `gh auth login` once, because the
+red-`main` freeze check reads GitHub before each commit and push.
 
 To commit, stage everything with `git add -A`, then run a plain
 `git commit -s`. The gate refuses `git commit -a`, `git commit -o`,
@@ -114,15 +118,16 @@ All build caches go to one folder, `./.cache/`, capped at
 
 Every commit runs the local gate: the raw Git index, UTF-8 and LF,
 file types, file and line sizes, paths, secrets, the private
-deny-list, spec headings, and a signed review receipt with a PASS from
-all 43 skills, plus `misra-safety-rules/review` for CUDA code, a
-changed link or submodule, a doubtful path, or an unknown change
+deny-list, spec headings, the red-`main` freeze check, and a signed
+review receipt with a PASS from all 43 skills, plus
+`misra-safety-rules/review` for CUDA code, a changed link or submodule,
+a doubtful path, or an unknown change
 ([spec 00 §3.2](specs/00-gates.md)). On GitHub:
 
 | Workflow | When | What |
 |---|---|---|
 | `ci.yml` | Every push and pull request | Build, format, vet, tests on Ubuntu and Windows |
-| `heavy.yml` | Every push to `main`, nightly, and on demand | Scoped to the changed packages on a push; everything on a full nightly or hand-started run, which a release needs. Race tests, coverage, mutation, fuzzing, integration, and E2E once the UI exists; each failed job opens an issue and freezes work until it is fixed, unless it is held for the owner under E-97, and blocks releases |
+| `heavy.yml` | Every push to `main`, nightly, and on demand | Scoped to the changed packages on a push; everything on a full nightly or hand-started run, which a release needs. Race tests, coverage, mutation, fuzzing, integration, and E2E once the UI exists; each failed job opens an issue and freezes work until it is fixed, unless it is held for the owner and labelled `held-for-owner` under E-97, and blocks releases |
 | `security.yml` | Push and schedule | CodeQL and `govulncheck` |
 | `scorecard.yml` | Schedule | OpenSSF Scorecard |
 

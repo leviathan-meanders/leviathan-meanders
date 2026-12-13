@@ -183,8 +183,11 @@ names the missing skill. The release check will refuse in the same way
 The project checks every change at its tier before the next one starts:
 
 - Every save runs the quick checks: file rules, encoding, size,
-  secrets, pins, and the signed review receipt. It does not run unit
-  tests.
+  secrets, pins, the signed review receipt, and the red-`main` freeze
+  check (`main` is the project's one branch; red means the newest heavy
+  run has not passed, or a blocking `ci-failure` issue is open; it
+  reads GitHub with `gh` and refuses offline saves). It does not run
+  unit tests.
 - Every upload runs the unit tests and coverage on your PC. Today they
   take a few minutes, under the 15-minute limit (spec 00 3.1).
 - Every night, GitHub runs everything heavy (a few hours, inside the
@@ -231,7 +234,8 @@ If a heavy test fails on GitHub, each failed job opens its own issue
 labelled `ci-failure`. Work stops: the agents save nothing except the
 fix, and wait until GitHub's heavy run on the fix has passed. Fix and
 close every open issue; `main` stays red while any is open, apart from
-an issue held for you after a green run, which blocks only releases.
+an issue held for you and labelled `held-for-owner` after a green run,
+which blocks only releases.
 Then work carries on. No official release is made while an issue is open, so a
 broken version never reaches your install. The README shows the
 number of open failures.
@@ -240,11 +244,14 @@ Sometimes a heavy-test failure is not the project's fault: GitHub
 lost its test machine, GitHub had an outage, or someone cancelled the
 run. Then the agent re-runs that job once, notes the error on the
 issue, tells you, and waits; work carries on once the re-run
-passes. A lost machine can hide a project bug (a job that uses up all
+passes and you mark the issue `held-for-owner` (open the issue, click
+Labels, type `held-for-owner`, and click it; or close it). A lost
+machine can hide a project bug (a job that uses up all
 the memory), so if the machine is lost again on the re-run or within
 30 days, or the log shows the job ran out of memory, CPU, or disk,
 the agent looks for the bug and fixes it. If it finds none, it tells
-you, and work stays stopped until a heavy run passes: you decide
+you, and work stays stopped until a heavy run passes and you mark the
+issue `held-for-owner` (the same Labels steps; or close it): you decide
 whether to start a new heavy run on GitHub or wait for the nightly
 one. To start one, open the repository on GitHub, click Actions,
 choose Heavy, and click Run workflow, or ask the agent to run

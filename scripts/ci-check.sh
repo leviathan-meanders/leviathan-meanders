@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # Build the gate from the checkout and run the public checks.
 set -u
-unset GIT_INDEX_FILE GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR
+unset GIT_INDEX_FILE GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GODEBUG
 export GIT_NO_REPLACE_OBJECTS=1
 
 # WSL refusal (ADR-0010). Keep in sync with scripts/gate.sh and
