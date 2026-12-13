@@ -44,7 +44,10 @@ owner before doing anything this file does not allow.
 6. Privacy: no real domains, site names, account IDs, keys, or machine
    paths in Git. Use placeholders. See section 12.
 7. One long-lived branch: `main`. Trunk-based development. No other
-   upstream branches, no worktrees. Every commit auto-pushes.
+   upstream branches, no worktrees. Every commit auto-pushes. By default,
+   independent coding work runs with up to 6 parallel workers on
+   strictly disjoint files or folders under one commit coordinator
+   (ADR-0020).
 8. Cache: one build-cache root, `{CACHE_ROOT}`. It is `./.cache/` in
    development and the user cache folder when installed. Hard cap
    4,000,000,000 bytes (4 GB decimal), pruned after 7 days. Every
@@ -58,19 +61,16 @@ owner before doing anything this file does not allow.
    stops from the tray or the `lm` command. When stopped, it uses 0%
    CPU, RAM, and VRAM.
 10. No suppressions and no hook bypass. See section 10.
-11. Where tests run (ADR-0018, ADR-0019): fast checks (the commit
-    gate, unit tests, and coverage) may run on the developer PC. Heavy
-    runs never run on the developer PC: mutation, fuzzing, race tests,
-    benchmarks, integration, E2E, Kani, and Miri. They run on GitHub on
-    every push to `main`, nightly, and on demand, and a red `main`
-    freezes work (section 14). A push runs the changed packages and
-    their importers; a scoped push that changes no Go package and no
-    full-run file skips mutation, fuzzing, race, benchmarks, and
-    integration.
-    Nightly, on-demand, and release runs test everything (spec 00
-    §3.9.3). The one exception is CUDA: GPU tests,
-    compute-sanitizer runs, and kernel benchmarks, which need the
-    local RTX 3050.
+11. Where tests run (ADR-0018, ADR-0019, ADR-0020): fast checks (the
+    commit gate, unit tests, and coverage) may run on the developer PC
+    and run on every push (`ci.yml`, `security.yml`). Heavy runs never
+    run on the developer PC: mutation, fuzzing, race tests, benchmarks,
+    integration, E2E, Kani, and Miri. They run on GitHub nightly
+    (`schedule`) and on demand/release (`workflow_dispatch`, spec 00
+    §3.9.3), and a red `main` freezes work (section 14). Nightly,
+    on-demand, and release runs test everything. The one exception is
+    CUDA: GPU tests, compute-sanitizer runs, and kernel benchmarks,
+    which need the local RTX 3050.
     **Before each CUDA run, an agent alerts the owner** with what it
     tests, why, about how long it takes, and how much VRAM it uses.
     **After it, the agent reports the result.** This is an alert
@@ -560,7 +560,10 @@ No code without a spec. No spec without a gate. The order is fixed:
 11. `specs/10-install-and-lifecycle.md` — Windows installer, Linux
     packages, start, stop, update, uninstall, data preservation.
 
-After the specs: contracts, ADRs, runbooks, and traceability.
+After the specs: contracts, ADRs, runbooks, traceability, and **Baby
+Step 5b** (decompose every v1 build baby step from start to finish into
+ordered, dependency-linked GitHub Issues labelled `v1-build`, never
+`ci-failure`, before Baby Step 6 starts; ADR-0020).
 
 ### 10.1 The spec template
 
@@ -724,14 +727,14 @@ seconds, and its budget is the spec 00 §3.1 Tier 2 row):
 - 100% of tests pass.
 - Coverage at least 95% statement coverage.
 
-At the heavy job (on GitHub on every push to `main`, nightly, and on
-demand; CUDA locally), the gate also passes. A push runs the scope in
-spec 00 §3.9.3 over the changed packages and their importers; a scoped
-push that changes no Go package and no full-run file skips mutation,
-race, fuzzing, benchmarks, and integration, and says so. Nightly, on-demand, and
-release runs test everything.
+At the heavy job (on GitHub nightly and on demand/release via
+`heavy.yml`; CUDA locally; ADR-0020), the gate also passes across
+the full repository:
 
-- Mutation score at least 95%.
+- Mutation score at least 95%: `gremlins` for Go, `cargo-mutants` for
+  Rust (`engine_rust/`), and `@stryker-mutator/core` (Stryker) for
+  TypeScript (`ui/`, planned once `ui/` exists). CUDA uses local
+  RTX 3050 MC/DC coverage and `compute-sanitizer`.
 - Race detector and fuzzing.
 - E2E when the UI exists; integration when the build tag exists (planned).
 - Benchmarks on hot paths; the 10% guard runs in a full run.
@@ -753,7 +756,7 @@ job, Miri, Kani, every Lean proof, MISRA, and the local CUDA evidence
 must pass on the exact commit being released, no `ci-failure` issue
 may be open, a full nightly or hand-started heavy run must have passed
 on that exact commit (a push run does not count), and the latest heavy
-run on the newest commit of `main` must have passed. A
+run on `main` must have passed (section 14). A
 skipped, cancelled, or missing check job is a failure (the
 failure-report job, which runs only on failure, is not a check job).
 If GitHub cannot be read, the release is blocked and the gate exits;
@@ -844,33 +847,33 @@ a written, time-limited waiver, and it must live in `docs/waivers/`.
   `gate`, and `review`, and the lesson log `docs/lessons.md` for the
   files you will touch.
 - **A red `main` freezes work.** `main` is green only when the latest
-  heavy run on its newest commit has finished and passed and no blocking
+  heavy run on `main` has finished and passed and no blocking
   `ci-failure` issue is open; a run still queued or in progress counts
-  as not passed. While `main` is red, the only commit an agent makes
+  as not passed (ADR-0020). While `main` is red, the only commit an agent makes
   is a fix for the failure, with `Fixes #N` naming a blocking open
   issue (not one held for the owner) when there is one, a regression
   test when the fix changes more than documentation (and a test path
   with no closing keyword when no blocking issue is open), and nothing
   else. The test-path and documentation rules are defined in spec 00
-  §3.9.1. Every other commit waits,
-  so each push waits for its own heavy run. While it waits, an agent
-  may read and plan but makes no commit. Before each commit an agent
-  reads the GitHub state and checks that its local `main` has no
+  §3.9.1. Routine pushes run `ci.yml` and `security.yml` without waiting
+  on a per-push heavy run; when `main` turns red, an agent may read
+  and plan but makes no commit other than the fix. Before each commit an
+  agent reads the GitHub state and checks that its local `main` has no
   unpushed commit; if it cannot read the state, or an unpushed commit
   cannot be pushed, it does not commit and tells the owner. Fix open
   `ci-failure` issues before any other work; unfinished edits are
   kept and never committed with the fix. A failed run opens or
   reopens one `ci-failure` issue per failed job, named after the job.
-  Pushing the fix closes that issue, and the issue reopens if the
-  heavy run on the fix fails the same job.
+  Pushing the fix closes that issue, and the issue reopens if a
+  nightly or hand-started heavy run on or after the fix fails the same job.
   The freeze check is built in the commit-msg and pre-push hooks
   (Baby Step 4b). It refuses a commit on a red `main` unless the
   commit is the fix, refuses a commit stacked on an unpushed one,
   and fails closed when it cannot read the GitHub state. Until it
   existed, agents applied it by hand. A red `main` blocks every
   official release. Spec 00 §3.9.1 owns the exact rules. See
-  ADR-0019, which replaces part of ADR-0018 and restores the
-  ADR-0009 freeze.
+  ADR-0019 and ADR-0020, which keep the ADR-0009 red-`main` freeze while
+  moving Tier 3 heavy checks to nightly and release.
 - Fix every known issue on sight. Do not defer, waive, or leave a known
   defect open.
 - Close an issue only with a commit and a passing regression test; a
@@ -881,8 +884,8 @@ a written, time-limited waiver, and it must live in `docs/waivers/`.
   the close made by the fix commit and is allowed (spec 00 §3.9.1).
   An issue whose failures since it last opened all have no repository
   cause, as spec 00 §3.9.1 defines it, is closed only by the owner; an
-  agent re-runs the job once and tells the owner; after a heavy run on
-  the newest commit has passed, the owner marks the issue
+  agent re-runs the job once and tells the owner; after a nightly or
+  hand-started heavy run on `main` has passed, the owner marks the issue
   `held-for-owner`, and it then blocks only releases. A
   lost runner that spec 00 §3.9.1 makes an agent search for a cause
   stays in this group when no cause is found. A `Fixes #N` for another
@@ -890,6 +893,9 @@ a written, time-limited waiver, and it must live in `docs/waivers/`.
   the release gate keeps releases safe (spec 00 §3.9.1, §3.9.2, E-97).
 - If an issue needs an owner decision, stop and ask in plain English.
 - Split work into small vertical slices.
+- Run independent coding work in parallel by default with up to 6
+  workers on strictly disjoint files or folders (no worktrees),
+  handing finished edits to one commit coordinator (ADR-0020).
 - One writer per file at a time.
 - The 6 canary reviewers start first; if all pass, the needed subset of
   the other 32 starts at once on the same tree. Any edit restarts the

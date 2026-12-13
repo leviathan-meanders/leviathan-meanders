@@ -1,10 +1,10 @@
 # ADR-0019: Heavy tests on every push; a red `main` freezes work
 
-Status: Accepted. Amended 2026-12-11 (owner): each failed job opens its
-own issue, a push tests the changed packages and their importers, and a
-release needs a full nightly or hand-started run on the exact commit.
-Amended 2026-12-12: the `held-for-owner` label and the
-no-blocking-issue fix rule (spec 00 §3.9.1).
+Status: Superseded in part by ADR-0020 (2026-12-13): Tier 3 heavy tests
+no longer run on every push (they run nightly and at release), while the
+red-`main` freeze and `held-for-owner` rules remain enforced against the
+latest heavy run on `main` and open blocking `ci-failure` issues.
+Originally accepted 2026-12-11 and amended 2026-12-11 and 2026-12-12.
 Date: 2026-12-11
 Decided by: Owner
 Replaces: ADR-0018 item 3 (heavy tests nightly only) and the

@@ -36,11 +36,10 @@ engine code yet. What exists today:
 
 The badges above update on their own. "CI failures" counts open
 `ci-failure` issues; no official release is made until it is zero.
-`main` is red while the heavy run on its newest commit has not passed,
+`main` is red while the latest heavy run on `main` has not passed,
 or while a `ci-failure` issue is open (apart from one held for the
 owner and labelled `held-for-owner`, spec 00 §3.9.1). While it is red,
-agents commit nothing but the fix ([ADR-0019](docs/adr/0019-heavy-on-every-push-red-main-freezes.md),
-which restores the ADR-0009 freeze).
+agents commit nothing but the fix ([ADR-0020](docs/adr/0020-nightly-heavy-ts-mutation-parallel-workers-and-v1-issues.md)).
 
 ## How it works
 
@@ -128,7 +127,7 @@ submodule, a doubtful path, or an unknown change
 | Workflow | When | What |
 |---|---|---|
 | `ci.yml` | Every push and pull request | Build, format, vet, tests on Ubuntu and Windows |
-| `heavy.yml` | Every push to `main`, nightly, and on demand | Scoped to the changed packages on a push; everything on a full nightly or hand-started run, which a release needs. Race tests, coverage, mutation, fuzzing, integration, and E2E once the UI exists; each failed job opens an issue and freezes work until it is fixed, unless it is held for the owner and labelled `held-for-owner` under E-97, and blocks releases |
+| `heavy.yml` | Nightly and on demand (required for release) | Full Tier 3 suite: Go/Rust/TypeScript (`@stryker-mutator/core`) mutation, race tests, coverage, fuzzing, integration, benchmarks, and E2E once the UI exists; each failed job opens an issue and freezes work until fixed (unless held under E-97) |
 | `security.yml` | Push and schedule | CodeQL and `govulncheck` |
 | `scorecard.yml` | Schedule | OpenSSF Scorecard |
 

@@ -13,24 +13,29 @@ import (
 // freezeRepo makes a main branch with a bare origin and one commit.
 func freezeRepo(t *testing.T) string {
 	t.Helper()
+	tplRem, tplRepo, tplURL := freezeTemplate(t)
 	base := t.TempDir()
 	remote := filepath.Join(base, "origin.git")
 	dir := filepath.Join(base, "repo")
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := copyTree(tplRem, remote); err != nil {
 		t.Fatal(err)
 	}
-	runGit(t, base, "init", "--bare", "-q", remote)
-	runGit(t, dir, "init", "-q")
-	runGit(t, dir, "symbolic-ref", "HEAD", "refs/heads/main")
-	runGit(t, dir, "config", "user.email", "t@example.invalid")
-	runGit(t, dir, "config", "user.name", "t")
-	runGit(t, dir, "config", "core.autocrlf", "false")
-	writeAt(t, dir, "base.txt", "x\n")
-	runGit(t, dir, "add", "base.txt")
-	runGit(t, dir, "commit", "-q", "-m", "root")
-	runGit(t, dir, "remote", "add", "origin", remote)
-	runGit(t, dir, "push", "-q", "-u", "origin", "main")
-	runGit(t, remote, "symbolic-ref", "HEAD", "refs/heads/main")
+	if err := copyTree(tplRepo, dir); err != nil {
+		t.Fatal(err)
+	}
+	cfg := filepath.Join(dir, ".git", "config")
+	raw, err := os.ReadFile(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldText := string(raw)
+	if !strings.Contains(oldText, tplURL) {
+		t.Fatalf("template remote URL %q missing in config", tplURL)
+	}
+	next := strings.ReplaceAll(oldText, tplURL, filepath.ToSlash(remote))
+	if err := os.WriteFile(cfg, []byte(next), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	return dir
 }
 
@@ -109,8 +114,6 @@ func TestFreezeRedStatesRefuse(t *testing.T) {
 		{"pending", runJSON(sha, "in_progress", ""), "in_progress"},
 		{"queued", runJSON(sha, "queued", ""), "queued"},
 		{"failed", runJSON(sha, "completed", "failure"), "regression test"},
-		{"other commit", runJSON(strings.Repeat(
-			"a", 64), "completed", "success"), "no heavy run"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

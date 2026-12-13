@@ -35,8 +35,8 @@ func checkUnpushed(unpushed int, push bool) error {
 	}
 	if push && unpushed > 1 {
 		return fmt.Errorf("local main has %d unpushed commits; "+
-			"push one commit at a time so each waits for its "+
-			"heavy run", unpushed)
+			"push one commit at a time so each is checked before "+
+			"the next", unpushed)
 	}
 	return nil
 }
@@ -55,8 +55,8 @@ func runVerdict(remote string, run *ghRun, blocking []ghIssue,
 		act = "push"
 	}
 	if run == nil {
-		why := fmt.Sprintf("there is no heavy run on the newest "+
-			"commit of main (%s)", shortSHA(remote))
+		why := fmt.Sprintf("there is no heavy run on main (%s)",
+			shortSHA(remote))
 		if len(blocking) > 0 {
 			return freezeVerdict{why: why, blocking: blocking}, nil
 		}
@@ -72,8 +72,12 @@ func runVerdict(remote string, run *ghRun, blocking []ghIssue,
 		}
 		return freezeVerdict{why: why, blocking: blocking}, nil
 	case run.Conclusion != "success":
+		failedAt := run.HeadSHA
+		if failedAt == "" {
+			failedAt = remote
+		}
 		why := fmt.Sprintf("the heavy run on main (%s) failed",
-			shortSHA(remote))
+			shortSHA(failedAt))
 		return freezeVerdict{why: why, blocking: blocking}, nil
 	case len(blocking) > 0:
 		why := fmt.Sprintf("%d ci-failure issue(s) are open",
@@ -178,14 +182,11 @@ func hasTestPath(changed []string) bool {
 	return false
 }
 
-// newestRun picks the newest heavy run for the newest commit of main.
+// newestRun picks the newest heavy run on main.
 func newestRun(st freezeState) *ghRun {
 	var best *ghRun
 	for i := range st.Runs {
 		r := &st.Runs[i]
-		if r.HeadSHA != st.Remote {
-			continue
-		}
 		if best == nil || r.DatabaseID >= best.DatabaseID {
 			best = r
 		}
@@ -268,5 +269,5 @@ func shortSHA(sha string) string {
 // never saw (TC-164).
 func unpushedError(n int) error {
 	return fmt.Errorf("local main has %d unpushed commit(s); "+
-		"push them and wait for the heavy run before the next commit", n)
+		"push them before the next commit", n)
 }

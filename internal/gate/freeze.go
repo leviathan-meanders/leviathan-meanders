@@ -46,8 +46,8 @@ type ghLabel struct {
 
 // heldLabel marks an issue the owner holds open under E-97: its
 // failures since it last opened all have no repository cause, and a
-// heavy run on the newest commit has passed. It blocks releases, not
-// commits.
+// nightly or hand-started heavy run on main has passed. It blocks
+// releases, not commits.
 const heldLabel = "held-for-owner"
 
 // freezeState is what one GitHub state read learned.

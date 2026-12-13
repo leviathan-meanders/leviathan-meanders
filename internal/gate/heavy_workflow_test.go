@@ -172,3 +172,57 @@ func TestHeavyWorkflowReport(t *testing.T) {
 		}
 	}
 }
+
+// onBlock returns the lines of the top-level "on:" trigger section.
+func onBlock(text string) string {
+	lines := strings.Split(text, "\n")
+	var out []string
+	in := false
+	for _, ln := range lines {
+		if ln == "on:" {
+			in = true
+			out = append(out, ln)
+			continue
+		}
+		if in && ln != "" && !strings.HasPrefix(ln, " ") &&
+			!strings.HasPrefix(ln, "#") {
+			break
+		}
+		if in {
+			out = append(out, ln)
+		}
+	}
+	return strings.Join(out, "\n")
+}
+
+// REQ-00-096, REQ-00-116, ADR-0020: heavy.yml triggers only nightly
+// and on demand (never on push), and ci.yml runs fast Go unit tests
+// without -race under a 25-minute job and 18-minute test timeout.
+func TestHeavyWorkflowTriggersAndCITimeout(t *testing.T) {
+	on := onBlock(workflowText(t))
+	for _, want := range []string{"schedule:", "workflow_dispatch:"} {
+		if !strings.Contains(on, want) {
+			t.Errorf("heavy.yml on: block lacks %q:\n%s", want, on)
+		}
+	}
+	if strings.Contains(on, "\n  push:") {
+		t.Errorf("heavy.yml on: block must not trigger on push:\n%s", on)
+	}
+	p := filepath.Join("..", "..", ".github", "workflows", "ci.yml")
+	raw, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	testJob := jobBlock(string(raw), "test")
+	for _, want := range []string{
+		"timeout-minutes: 25",
+		"go test -json -count=1 -timeout=18m ./...",
+	} {
+		if !strings.Contains(testJob, want) {
+			t.Errorf("ci.yml test job lacks %q", want)
+		}
+	}
+	if strings.Contains(testJob, "-race") {
+		t.Error("ci.yml test job must not run -race on every push")
+	}
+}

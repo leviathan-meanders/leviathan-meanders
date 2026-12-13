@@ -175,23 +175,18 @@ func TestAttackUnsignedAncestor(t *testing.T) {
 
 func attackRepo(t *testing.T) (string, []byte) {
 	t.Helper()
+	tplRepo, tplVlt := attackTemplate(t)
 	dir := t.TempDir()
 	vault := t.TempDir()
+	if err := copyTree(tplRepo, dir); err != nil {
+		t.Fatal(err)
+	}
+	if err := copyTree(tplVlt, vault); err != nil {
+		t.Fatal(err)
+	}
+	secureKey(t, filepath.Join(vault, "policy", "gate.key"))
 	useVault(t, vault)
-	key := []byte(strings.Repeat("k", 32))
-	writeAt(t, vault, "policy/gate.key", string(key))
-	writeAt(t, vault, "policy/denylist.txt", "private.example\n")
-	runGit(t, dir, "init", "-q")
-	runGit(t, dir, "config", "user.email", "t@example.com")
-	runGit(t, dir, "config", "user.name", "t")
-	runGit(t, dir, "commit", "-q", "--allow-empty", "-m", "base")
-	runGit(t, dir, "update-ref", "refs/remotes/origin/main", "HEAD")
-	runGit(t, dir, "update-ref", "refs/heads/main", "HEAD")
-	writeAt(t, vault, "policy/receipt-baseline.txt",
-		strings.TrimSpace(gitOrFail(t, dir, "rev-parse", "HEAD")))
-	addSkills(t, dir)
-	writeSkillPins(t, vault, dir)
-	return dir, key
+	return dir, []byte(strings.Repeat("k", 32))
 }
 
 func gitOrFail(t *testing.T, dir string, args ...string) string {

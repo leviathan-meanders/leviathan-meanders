@@ -1629,3 +1629,41 @@ private names, domains, tokens, or user data.
 - Escalated: owner order, 2026-12-13; 1-day `REQ-00-119` waiver granted
   2026-12-13 in `docs/waivers/2026-12-13-a1a6-canary-waiver.md` (expires
   2026-12-14).
+
+## L-040: Move Tier 3 heavy tests to nightly and release, fix CI Windows timeout, and codify parallel workers and v1 issues
+
+- Date: 2026-12-13.
+- Symptom: Commit `67f668c` CI `test (windows-latest)` failed at `600.1s`
+  hitting Go's default 10-minute `-timeout` under `-race`, and every
+  routine push waited 45+ minutes for `heavy.yml` mutation runs.
+- Cause: `.github/workflows/ci.yml:92` ran `go test -json -race ./...`
+  without `-timeout`, `.github/workflows/heavy.yml` triggered on every
+  `push: main`, and `newestRun` (`internal/gate/freeze_rules.go`)
+  rejected heavy runs whose `HeadSHA != st.Remote`.
+- Fix: Moved `-race` out of `ci.yml` (adding `-count=1 -timeout=18m`
+  and `timeout-minutes: 25`), removed `push:` from `heavy.yml` so all
+  Tier 3 heavy checks run on `schedule` (nightly) and `workflow_dispatch`
+  (release), updated `newestRun` and `runVerdict` in `freeze_rules.go`
+  to check the latest heavy run on `main`, and recorded `ADR-0020` adding
+  `@stryker-mutator/core` (`>= 95%`) for TypeScript mutation, max-6
+  parallel disjoint coding workers (no worktrees, single commit
+  coordinator) as default, Baby Step 5b (`v1-build` GitHub Issues
+  after Specs `00` to `10`), and test-only fixture template caching
+  (`internal/gate/tpl_cache_test.go`) eliminating redundant `git.exe`
+  spawns so Windows Tier 2 finishes well under timeout. Owner order
+  (`2026-12-13`) authorizes edits to `.github/workflows/`,
+  `scripts/tier2.sh`, `internal/gate/`, `specs/00-gates.md`, `AGENTS.md`,
+  `CLAUDE.md`, and `GEMINI.md`.
+- Lesson: Keep push CI fast (Tier 1 + Tier 2 without `-race`), run all
+  slow Tier 3 heavy checks (mutation across Go, Rust, and TypeScript,
+  race, fuzz, integration, E2E, benchmarks) nightly and at release, and
+  enforce the red-`main` freeze on the latest heavy run on `main` plus
+  open `ci-failure` issues.
+- Test: `TestFreezePassedEarlierCommitAllowsCommit`,
+  `TestFreezeEarlierCommitPure`, `TestFreezePolicyPure`,
+  `TestHeavyWorkflowTriggersAndCITimeout`, and
+  `TestCopyTreeAndTemplateCache`.
+- Repeated: repeats L-004, L-023, L-024, L-029, and L-038 (sweep every
+  rulebook/spec/manual copy after rule changes, cite proving regression
+  tests, and CI/workflow timeout tuning across Go test runs).
+- Escalated: owner order, 2026-12-13 (`ADR-0020`).

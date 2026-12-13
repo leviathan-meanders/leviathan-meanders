@@ -5,10 +5,10 @@ Meanders and Leviathan. A rule that blocks in only one repo is marked
 with its source and is not part of the intersection.
 
 Status: `gate` means the local gate enforces it today. `push` means
-Tier 2 at push. `nightly` means the heavy GitHub job: scoped to the
-changed packages and their importers on a push, and full nightly, on
-demand, and at release. `ci` means a
-GitHub Actions workflow. `later` means the rule is specified and the
+Tier 2 at push. `nightly` means the full Tier 3 heavy GitHub job,
+which runs nightly (`schedule`) and on demand/release (`workflow_dispatch`,
+ADR-0020). `ci` means a GitHub Actions workflow.
+`later` means the rule is specified and the
 code does not exist yet. `policy` means an owner or remote branch
 protection rule, not a local machine check. `hook` means a local Git
 hook. `n/a` means the rule does not apply to this repository.
@@ -18,7 +18,7 @@ hook. `n/a` means the rule does not apply to this repository.
 | 100% tests pass | yes | yes | yes | push |
 | No skipped or disabled tests | yes | yes | yes | gate |
 | Coverage at least 95% | yes | yes | yes | push |
-| Mutation at least 95% | 90% | 95% | 95% | nightly (scoped on push) |
+| Mutation at least 95% | 90% | 95% | 95% | nightly |
 | Zero warnings | yes | yes | `go vet` | push |
 | Zero suppressions | yes | yes | yes | gate |
 | No secrets or private domains | yes | yes | yes | gate |
@@ -27,11 +27,11 @@ hook. `n/a` means the rule does not apply to this repository.
 | SBOM | yes | yes | planned | later |
 | Known-vulnerability scan | yes | yes | `govulncheck` | ci |
 | Code security scan | yes | yes | CodeQL | ci |
-| Benchmarks on hot paths | yes | yes | matcher only | nightly (the 10% guard runs in full runs only; a scoped push runs each package once) |
+| Benchmarks on hot paths | yes | yes | matcher only | nightly (10% guard in full nightly/release runs) |
 | One branch, no force-push | yes | yes | yes | policy |
 | No hook bypass | yes | yes | yes | policy |
 | Deterministic builds | yes | yes | planned | later |
-| Rust safety evidence (clippy, deny, audit, fuzz, mutants, Miri, Kani) | no | no | planned: fast checks at commit, heavy on every push to `main` and nightly, all at release (ADR-0018, ADR-0019) | later |
+| Rust safety evidence (clippy, deny, audit, fuzz, mutants, Miri, Kani) | no | no | planned: fast checks at commit, heavy checks nightly and at release (ADR-0018, ADR-0020) | later |
 | MISRA C++:2023 (rule-mapped clang-tidy profile plus the misra-safety-rules review) | no | yes | planned: every commit that changes CUDA code, a changed link or submodule, a doubtful path, or an unknown change (ADR-0018) | later |
 | Lean 4 proofs build with no gaps | no | no | planned: commit and release (ADR-0018) | later |
 | Official release needs every test, skill, and proof green | no | no | planned: `lm-gate release` before GoReleaser (4b), after a full nightly or hand-started run on the exact commit; packaging after spec 10 (ADR-0018) | later |
@@ -43,23 +43,26 @@ hook. `n/a` means the rule does not apply to this repository.
 | Pinned build tools (spec 00 §3.4 Build pins row) | no | no | planned | later |
 | Reproducible release | yes | yes | planned | later |
 | Open P0/P1 issues block | yes | no | no | n/a |
-| Heavy-run failure blocks all | yes | no | freezes every commit except its fix until `main` is green, and blocks the release (ADR-0019); built in 4b as the commit-msg and pre-push hooks | hook (release gate: later) |
+| Heavy-run failure blocks all | yes | no | freezes every commit except its fix until `main` is green (latest nightly/manual heavy run passed + no blocking issue), and blocks releases (ADR-0020); built in 4b as the commit-msg and pre-push hooks | hook (release gate: later) |
 | Java/Gradle toolchain | no | yes | no | n/a |
 | Dagger or container pipeline | yes | no | no (ADR-0007) | n/a |
 
 ## Notes
 
 - Mutation: Meanders uses 90%, Leviathan 95%. The stricter 95% wins for
-  the intersection. Gremlins enforces it for Go; cargo-mutants for Rust
-  (ADR-0001). CUDA uses compute-sanitizer, kernel tests, and MC/DC
-  because no mutation tool instruments device code. There is no C++
-  CPU code to mutate.
+  the intersection. `gremlins` enforces it for Go; `cargo-mutants`
+  for Rust (ADR-0001); `@stryker-mutator/core` (Stryker) for
+  TypeScript once `ui/` exists (ADR-0020). CUDA uses compute-sanitizer,
+  kernel tests, and MC/DC because no mutation tool instruments device
+  code. There is no C++ CPU code to mutate.
 - The open-issue block is Meanders-only, so it is not in the
   intersection. The heavy-run block was Meanders-only too, but the owner
   adopted it on 2026-12-10 as the red-`main` freeze (ADR-0009), then
   narrowed it the same day to a release block (ADR-0018), and
-  restored the freeze on 2026-12-11 (ADR-0019). GitHub
-  issues are still our review ledger.
+  restored the freeze on 2026-12-11 (ADR-0019), and updated on
+  2026-12-13 (ADR-0020) to run all Tier 3 heavy tests nightly and at
+  release while keeping the freeze on the latest heavy run on `main`.
+  GitHub issues are still our review ledger.
 - Deterministic builds, SBOM, and the dependency whitelist become hard
   blocks when the release pipeline lands. They are listed here so they
   are not forgotten.

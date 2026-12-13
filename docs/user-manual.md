@@ -191,49 +191,42 @@ The project checks every change at its tier before the next one starts:
   unit tests.
 - Every upload runs the unit tests and coverage on your PC. Today they
   take a few minutes, under the 15-minute limit (spec 00 3.1).
-- Every night, GitHub runs everything heavy (a few hours, inside the
-  4-hour limit, spec 00 3.1):
-  mutation tests, fuzzing, race tests, benchmarks, integration, E2E
-  once the screens exist, and, once the engine exists, Kani (which
-  proves the key parts of the
-  Rust engine cannot crash on bad input) and Lean 4 proofs (which prove
-  the maths behind the scores is right).
-- After every upload, GitHub runs the heavy tests too, but only on the
-  parts of the code changed since the last heavy run that passed, plus
-  every part that uses them. A docs-only upload outside the gate spec
-  skips them; the unit tests still run on Linux and Windows. An upload
-  that changes the gate, the workflows, the scripts, the hooks, the
-  skills, the rulebooks, the gate spec, `go.mod`, `go.sum`, `go.work`,
-  `lefthook.yml`, `.githooks/`, or `cmd/lm-gate/` tests everything. E2E
-  is the exception: once the screens exist, it runs on every upload. A
-  package folder the workflow cannot pass safely, or a Go file whose
-  imports cannot be read, fails the scope instead of running less. For
-  example, fixing a typo in a spec other than the gate spec takes
-  minutes, not half an hour.
+- Every normal upload runs fast checks on GitHub (`ci.yml` and
+  `security.yml`): format, vet, build, unit tests on Linux and Windows,
+  and CodeQL + `govulncheck`. Routine uploads do not wait 30 minutes
+  for heavy jobs.
+- Every night (`schedule`) and on demand/release (`workflow_dispatch`,
+  ADR-0020), GitHub runs all Tier 3 heavy checks (a few hours, inside
+  the 4-hour limit, spec 00 3.1): mutation testing (95% across Go, Rust,
+  and TypeScript once their packages/screens exist), race tests,
+  fuzzing, integration tests, benchmarks, E2E once screens exist, and
+  Kani + Lean 4 once the engine exists.
 - An official release needs a full nightly run, or one you start by
-  hand, on that exact version. A push run does not count.
+  hand, on that exact version.
 - If a heavy job fails, it opens one issue for that job, naming the
-  version, run, scope, and changed files when known. If the scope job
-  itself failed, the issue says to read its log.
+  version, run, scope, and changed files when known.
 - Heavy tests never run on your PC. The one exception is the graphics
   card (GPU) work: GPU tests, GPU memory checks, and GPU speed tests
   need your RTX 3050, so an agent tells you before one starts (what,
   why, how long, how much video memory) and tells you the result
   after. It does not wait for your yes.
-- The next change waits until GitHub's heavy run on the last one has
-  passed. If it fails, nothing else is saved until it is fixed.
+- Normal work proceeds as long as the latest heavy run on `main` passed
+  and no blocking `ci-failure` issue is open. If the nightly or manual
+  heavy run fails, `main` freezes and nothing else is saved until it is
+  fixed.
 - An official release is blocked until every single check and
   reviewer has passed on that exact version.
 
-Example: a restaurant tastes every changed dish before the next one is
-cooked, tastes every dish at the nightly inspection, and opens a new
-branch only after a full inspection.
+Example: fast metal detectors check every bag going through security
+(every upload), while the full X-ray and audit sweep checks the whole
+building overnight and before launch (nightly and release).
 
 ## When the project is "red"
 
 If a heavy test fails on GitHub, each failed job opens its own issue
 labelled `ci-failure`. Work stops: the agents save nothing except the
-fix, and wait until GitHub's heavy run on the fix has passed. Fix and
+fix, and wait until a nightly or hand-started heavy run on or after the
+fix has passed. Fix and
 close every open issue; `main` stays red while any is open, apart from
 an issue held for you and labelled `held-for-owner` after a green run,
 which blocks only releases.
@@ -263,15 +256,16 @@ Example: if the oven breaks during an inspection, the chef re-runs
 the test on another oven, but the manager signs off the report.
 
 Every heavy run, the nightly one included, counts as "not passed"
-until it finishes, so work also pauses for a few hours each night
-while the nightly run checks the newest version, inside the 4-hour
-limit (spec 00 3.1).
+until it finishes, inside the 4-hour limit (spec 00 3.1). While a
+nightly or manual heavy run is running or failed, commits wait until it
+passes (or is fixed).
 
 Three more cases come to you while work is stopped:
 
-- GitHub never starts the heavy run for an upload. The agent starts
-  one by hand, once, and tells you; if that one does not appear
-  either, it tells you again and waits for you.
+- No heavy run exists on `main`, or a nightly or hand-started heavy run
+  does not appear within 15 minutes. The agent starts one by hand,
+  once, and tells you; if that one does not appear either, it tells you
+  again and waits for you.
 - The heavy run sits in GitHub's queue for hours. The agent tells you
   once, names the run, and keeps waiting.
 - A saved change could not be uploaded because a check refused it,

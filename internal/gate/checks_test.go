@@ -169,46 +169,17 @@ func TestCheckCopies(t *testing.T) {
 
 func buildFixture(t *testing.T) string {
 	t.Helper()
+	tplRepo, tplVlt := fixtureTemplate(t)
 	dir := t.TempDir()
 	vault := t.TempDir()
-	useVault(t, vault)
-	writeAt(t, vault, "policy/gate.key", strings.Repeat("k", 32))
-	runGit(t, dir, "init", "-q")
-	runGit(t, dir, "config", "user.email", "t@example.com")
-	runGit(t, dir, "config", "user.name", "t")
-	spdx := "// SPDX-License-Identifier: Apache-2.0\n"
-	sh := "#!/usr/bin/env bash\n" +
-		"# SPDX-License-Identifier: Apache-2.0\n"
-	files := fixtureFiles(spdx, sh)
-	for rel, body := range files {
-		p := writeAt(t, dir, rel, body)
-		if strings.HasPrefix(rel, ".githooks/") ||
-			rel == "scripts/gate.sh" {
-			if err := os.Chmod(p, 0o755); err != nil {
-				t.Fatal(err)
-			}
-		}
-	}
-	addSkills(t, dir)
-	runGit(t, dir, "add", "-A")
-	for _, p := range []string{
-		".githooks/pre-commit", ".githooks/post-commit",
-		".githooks/pre-push", ".githooks/commit-msg",
-		"scripts/gate.sh",
-	} {
-		runGit(t, dir, "update-index", "--chmod=+x", p)
-	}
-	idx, err := LoadIndex(dir)
-	if err != nil {
+	if err := copyTree(tplRepo, dir); err != nil {
 		t.Fatal(err)
 	}
-	pins := ""
-	for _, p := range requiredFiles {
-		pins += idx.SHAs[p] + "  " + p + "\n"
+	if err := copyTree(tplVlt, vault); err != nil {
+		t.Fatal(err)
 	}
-	writeAt(t, vault, "policy/gate-pins.txt", pins)
-	writeAt(t, vault, "policy/denylist.txt", "private.example\n")
-	writeSkillPins(t, vault, dir)
+	secureKey(t, filepath.Join(vault, "policy", "gate.key"))
+	useVault(t, vault)
 	return dir
 }
 

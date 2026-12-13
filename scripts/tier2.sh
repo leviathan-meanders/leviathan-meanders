@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
 # Tier 2: vet, tests, and 95% coverage for the gate package.
-# Race tests run in Tier 3 (ci.yml and heavy.yml).
+# Race tests run in Tier 3 (heavy.yml).
 set -u
 unset GIT_INDEX_FILE GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GODEBUG
 export GIT_NO_REPLACE_OBJECTS=1

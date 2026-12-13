@@ -1,10 +1,8 @@
 name: Heavy
 on:
-  # Every push to main runs the heavy tests; a red main freezes work
-  # (ADR-0019, spec 00 §3.9.1).
-  push:
-    branches:
-      - main
+  # Nightly and manual/release runs execute all Tier 3 heavy checks;
+  # pushes stay fast on CI and Security, and a red main freezes work
+  # (ADR-0020, spec 00 §3.9.1, §3.9.3).
   schedule:
     - cron: '0 3 * * *'
   workflow_dispatch:
@@ -19,10 +17,9 @@ concurrency:
   group: heavy-${{ github.ref }}
   cancel-in-progress: false
 jobs:
-  # A push tests the changed Go packages and every package that imports
-  # them; nightly, on demand, and a change to the gate, workflows,
-  # scripts, skills, rulebooks, or go.mod test everything (owner,
-  # 2026-12-11; spec 00 §3.9.3).
+  # Nightly and hand-started runs test everything (full mode);
+  # ScopeHeavy returns full for schedule and workflow_dispatch
+  # (spec 00 §3.9.3, ADR-0020).
   scope:
     runs-on: ubuntu-24.04
     timeout-minutes: 10

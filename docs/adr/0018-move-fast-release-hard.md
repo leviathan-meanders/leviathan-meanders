@@ -1,17 +1,18 @@
 # ADR-0018: Move fast, release hard
 
 Status: Accepted; item 3 (heavy tests nightly only) and the
-never-stops-work part of item 4 are replaced by ADR-0019 (2026-12-11),
-which runs the heavy tests on every push again and restores the
-red-`main` freeze; item 4's `Fixes #N` close, reopen on repeat, and
-the no-repository-cause re-run and owner close (E-97) stay, as does
-every other item; item 9 is amended (2026-12-13, L-039): commits and
-pushes use the Medium path-scoped profile across 44 skills (38 reviewers:
-6 canaries + needed subset of the other 32), while releases and
-fail-closed changes require all 44 skills (spec 00 §3.2, REQ-00-112);
-item 8 now names 38 reviewers;
-item 5 now needs a full nightly or hand-started
-run on the exact commit, and a push run does not count
+never-stops-work part of item 4 were replaced by ADR-0019 (2026-12-11),
+then superseded by ADR-0020 (2026-12-13) which runs all Tier 3 heavy
+tests on nightly and release while keeping the red-`main` freeze on
+the latest heavy run on `main`, and adds `@stryker-mutator/core` for
+TypeScript mutation testing; item 4's `Fixes #N` close, reopen on
+repeat, and the no-repository-cause re-run and owner close (E-97) stay,
+as does every other item; item 9 is amended (2026-12-13, L-039): commits
+and pushes use the Medium path-scoped profile across 44 skills (38
+reviewers: 6 canaries + needed subset of the other 32), while releases
+and fail-closed changes require all 44 skills (spec 00 §3.2,
+REQ-00-112); item 8 now names 38 reviewers; item 5 needs a full nightly
+or hand-started run on the exact commit, and a push run does not count
 Date: 2026-12-10
 Decided by: Owner
 Numbering: ADR numbers 0012 to 0017 are reserved for planned

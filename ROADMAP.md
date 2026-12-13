@@ -117,12 +117,17 @@ Goal: a working gate that can check every later step.
 - [ ] Move `.githooks/` to `lefthook.yml` and `scripts/hooks/`.
 - [ ] Claude plugin pin list; plugin hooks blocked unless pinned.
 - [ ] README-only slug check.
-- [x] Heavy runs on a push test the changed packages and their
-      importers since the newest passed heavy run; the gate,
-      workflows, scripts, hooks, skills, rulebooks, go.mod, go.sum,
-      go.work, lefthook.yml, .githooks/, specs/00-gates.md, and nightly
-      runs test everything; one issue per failed heavy job, reopened on
-      repeat (owner, 2026-12-11; spec 00 §3.9.3).
+- [x] Move Go Tier 3 heavy checks (`gremlins` mutation, race, fuzz,
+      integration, benchmarks) and Playwright E2E to nightly and
+      demand/release runs (`heavy.yml`), codify Rust `cargo-mutants`
+      and TypeScript `@stryker-mutator/core` (95%) for when
+      `engine_rust/` and `ui/` exist, fix `ci.yml` Windows 600s timeout
+      (race moved to `heavy.yml`), update `lm-gate freeze` to check the
+      latest heavy run on `main`, and adopt max-6 parallel disjoint
+      workers plus `Baby Step 5b` v1 GitHub Issues (ADR-0020).
+- [x] Heavy runs test the whole repo nightly and on demand/release;
+      one issue per failed heavy job, reopened on repeat (spec 00
+      §3.9.3, ADR-0020).
 - [ ] The release gate reads a nightly or hand-started heavy run on
       the release commit, never a push run (spec 00 §3.9.2, E-109;
       with `lm-gate release`).
@@ -133,8 +138,8 @@ Goal: a working gate that can check every later step.
       and new third-party dependencies are refused.
 - [ ] The release gate, `lm-gate release`, before GoReleaser: every
       check green on the exact commit, no open `ci-failure` issue,
-            a passing heavy run on the newest commit of `main`
-      (spec 00 §3.9.2).
+      a passing latest heavy run on `main` (and a full nightly or
+      hand-started run on the exact commit, spec 00 §3.9.2).
 - [x] Commits and pushes use the Medium path-scoped profile across 44
       skills (`6` builders, `6` core canaries, plus area reviewers whose
       files changed, and `wordpress-connector-review` added); releases
@@ -294,6 +299,24 @@ notes, requirement IDs, and no open questions. One spec per step.
 Done when: all 11 specs exist, with no duplicates, overlaps,
 contradictions, or open questions.
 
+## [ ] Baby Step 5b - Decompose v1 build into GitHub Issues
+
+Goal: turn every version-1 build baby step from start to finish into an
+ordered, dependency-linked GitHub Issues backlog before writing v1 code.
+
+- [ ] Break Specs `01` through `10` (all nine Go modules, Rust CPU hot
+      paths, CUDA C++23 kernels, Lean proofs, Angular UI, Windows/Linux
+      installer, Claude plugin, WordPress plugin, XenForo add-on) into
+      small, single-slice GitHub Issues labelled `v1-build` (never
+      `ci-failure`, so they do not trigger the freeze; ADR-0020).
+- [ ] Give each issue its `REQ-*` IDs, disjoint file/folder lease (so
+      up to 6 workers can build in parallel without conflicts), test
+      cases, and definition of done.
+- [ ] Land each completed issue in order with `Fixes #N` and tests.
+
+Done when: every v1 build step exists as a traced `v1-build` GitHub
+Issue ready for parallel disjoint execution in Baby Step 6.
+
 ## [ ] Baby Step 6 - Build the installed web app
 
 Goal: a working product, one vertical slice at a time.
@@ -342,7 +365,8 @@ safe to delete.
 
 - Done: Baby Steps 1, 2, 3, and 4a.
 - Now: Baby Step 4b (gate), then 4c (inventories), then 4d (import and
-  tier the old gates), then specs 01 to 10.
+  tier the old gates), then specs 01 to 10 (5), then 5b (v1 GitHub
+  Issues), then build v1 (6) before deleting old repos (7).
 - Old repos: read-only. Every old spec, ADR, test, and skill is mapped
   in Baby Step 4c; the 11 new specs replace that set, not copy it.
 - License: Apache-2.0.
@@ -365,9 +389,9 @@ safe to delete.
 7. One `main` branch, trunk-based, advisory PRs only.
 8. 16 GB RAM, 8 GB app cap, 6 GB VRAM, 45 GB disk.
 9. One cache root, 4 GB, 7-day prune, vault outside Git.
-      A red `main` freezes work: only the fix is committed until the
-   heavy run on the newest commit passes; it also blocks releases
-   (ADR-0019).
+      All Tier 3 heavy checks run nightly and at release (ADR-0020);
+   a red `main` freezes work until the latest heavy run passes and no
+   blocking `ci-failure` issue is open.
 10. Go host + Gin + MCP, Rust engine, CUDA C++23, Buck2, lefthook,
     GoReleaser, XGBoost, NATS, Temporal, PostgreSQL 19 + AGE +
     pgvector, Angular 22, ECharts.

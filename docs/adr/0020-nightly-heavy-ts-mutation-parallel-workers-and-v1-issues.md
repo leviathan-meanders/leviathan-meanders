@@ -1,0 +1,35 @@
+# ADR-0020: Nightly and release Tier 3, TypeScript mutation, parallel disjoint workers, and v1 GitHub Issues
+
+Status: Accepted
+Date: 2026-12-13
+Decided by: Owner
+Replaces: `ADR-0019` push trigger for `.github/workflows/heavy.yml` and the requirement that `lm-gate freeze` match the exact `HEAD` commit on every routine push. Keeps the red-`main` freeze, `held-for-owner`, `Fixes #N` close rules, and release gate from `ADR-0018` and `ADR-0019`.
+
+## Context
+
+Running all Tier 3 heavy tests on every push to `main` (including 30-to-60-minute Go `gremlins` mutation runs and Windows `-race` tests inside push CI) regularly caused 10m to 60m timeouts on routine commits (`#17`, `#18`, and `67f668c` CI Windows at 600.1s). Meanwhile, the project also needs:
+
+- mutation testing across Go, Rust, and TypeScript (plus local RTX 3050 MC/DC coverage and `compute-sanitizer` for C++23 CUDA),
+- fast parallel progress by coding agents on `main` without violating the no-worktrees rule, and
+- a granular GitHub Issues backlog for every version-1 build step once Specs `00` to `10` are approved.
+
+## Decision
+
+1. **Tier 3 heavy tests run on nightly (`schedule`) and release (`workflow_dispatch`) only:**
+   - Remove the `push:` trigger from `.github/workflows/heavy.yml`. Every push to `main` runs Tier 1 checks locally, Tier 2 checks (unit tests + 95% coverage) locally and in `.github/workflows/ci.yml` (without `-race` in push CI), plus `.github/workflows/security.yml` and `scorecard.yml`.
+   - All Tier 3 heavy tests (Go/Rust/TypeScript mutation, race, fuzz, integration, E2E, benchmarks, Kani/Miri, plus imported heavy gates in Baby Step 4d) run nightly (`schedule`) and on manual/release runs (`workflow_dispatch`). CUDA kernel tests, `compute-sanitizer`, MC/DC, and kernel benchmarks still run locally on the developer RTX 3050 before release.
+2. **Red-`main` freeze stays active against the latest heavy run on `main`:**
+   - `lm-gate freeze` checks open blocking `ci-failure` issues and the latest `heavy.yml` run on `main` (highest run ID, even when `main` has newer fast commits since last night's run).
+   - If the latest nightly or manual heavy run failed or any blocking `ci-failure` issue is open, `main` freezes: only a commit fixing the failure (with `Fixes #N` when a blocking issue is open, and a regression test for non-doc fixes) is allowed, followed by a manual `workflow_dispatch` or nightly run to turn `main` green again.
+   - `lm-gate release` (planned, Baby Step 4b) still requires a full passing nightly or hand-started heavy run on the exact release commit.
+3. **Mutation coverage covers Go, Rust, and TypeScript (`>= 95%`):**
+   - Go uses `gremlins`; Rust (`engine_rust/`) uses `cargo-mutants`; TypeScript (`ui/`) uses `@stryker-mutator/core` (Stryker, once `ui/` exists). C++23 CUDA uses DO-178C-aligned MC/DC coverage locally on the RTX 3050.
+4. **Max-6 parallel disjoint coding workers (default):**
+   - Agents default to parallelizing independent work with up to 6 coding workers at once on `main`, with **no Git worktrees and no extra upstream branches**.
+   - Every parallel worker receives strictly disjoint file or folder leases (no two workers may touch the same file or shared rulebooks/specs/`go.mod`). Only the single commit coordinator runs `git add`, `scripts/pin-gate.sh`, Tier 1/Tier 2, review packs, signing, and `git commit` one frozen tree at a time.
+5. **Baby Step 5b (decompose v1 build into GitHub Issues):**
+   - After Baby Step 5 (`specs/01` through `10` approved) and before Baby Step 6 builds version 1, break every v1 build baby step from start to finish into ordered, dependency-linked GitHub Issues labelled `v1-build` (never `ci-failure`, so they do not trigger the freeze). Old source repos (`../_merge_sources/`) are deleted only in Baby Step 7 after v1 is verified end to end.
+
+## Example
+
+Every push to `main` works like an airport metal detector (Tier 1 + Tier 2 + Security, fast in minutes). Every night and before every release, the full Tier 3 heavy inspection runs across the whole repo; if a nightly mutation test catches a bug, it opens a `ci-failure` issue and locks `main` first thing in the morning until an agent ships the fix. Up to 6 carpenters can work in separate rooms at once, while one foreman locks the door to inspect and ship each finished crate.

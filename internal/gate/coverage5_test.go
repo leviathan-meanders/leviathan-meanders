@@ -3,9 +3,6 @@ package gate
 
 import (
 	"os"
-	"os/exec"
-	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 )
@@ -33,8 +30,11 @@ func TestFakeReadBatch(t *testing.T) {
 
 func buildFakeGit(t *testing.T) string {
 	t.Helper()
-	dir := t.TempDir()
-	src := `package main
+	return fakeGitTemplate(t)
+}
+
+func fakeGitSource() string {
+	return `package main
 import ("fmt"; "io"; "os")
 func main() {
   io.Copy(io.Discard, os.Stdin)
@@ -65,20 +65,6 @@ func main() {
   }
 }
 `
-	p := filepath.Join(dir, "main.go")
-	if err := os.WriteFile(p, []byte(src), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	name := "git"
-	if runtime.GOOS == "windows" {
-		name = "git.exe"
-	}
-	out := filepath.Join(dir, name)
-	cmd := exec.Command("go", "build", "-o", out, p)
-	if b, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("fake git: %v: %s", err, b)
-	}
-	return dir
 }
 
 func TestCheckSecretsPatterns(t *testing.T) {

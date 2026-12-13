@@ -3,6 +3,7 @@ package gate
 
 import (
 	"bytes"
+	"fmt"
 	"go/parser"
 	"go/token"
 	"os"
@@ -237,6 +238,75 @@ func TestFreezePolicyPure(t *testing.T) {
 		nil, false, v.why); err != nil {
 		t.Fatalf("valid pure fix rejected: %v", err)
 	}
+}
+
+func TestFreezeEarlierCommitPure(t *testing.T) {
+	sha := strings.Repeat("a", 40)
+	other := strings.Repeat("b", 40)
+	earlierGreen := freezeState{
+		Remote: sha, Repo: "o/r", Branch: "main",
+		Runs: []ghRun{{DatabaseID: 5, HeadSHA: other,
+			Status: "completed", Conclusion: "success"}},
+	}
+	if gv, gerr := freezeStatus(earlierGreen, "feat: x\n",
+		false); gerr != nil || gv.why != "" {
+		t.Fatalf("earlier passed run must allow: v=%+v err=%v", gv, gerr)
+	}
+	earlierFail := freezeState{
+		Remote: sha, Repo: "o/r", Branch: "main",
+		Runs: []ghRun{{DatabaseID: 6, HeadSHA: other,
+			Status: "completed", Conclusion: "failure"}},
+	}
+	fv, ferr := freezeStatus(earlierFail, "feat: x\n", false)
+	if ferr != nil || !strings.Contains(fv.why, other[:12]) {
+		t.Fatalf("earlier failed run must freeze naming SHA: v=%+v err=%v",
+			fv, ferr)
+	}
+	noSHA := freezeState{
+		Remote: sha, Repo: "o/r", Branch: "main",
+		Runs: []ghRun{{DatabaseID: 7, HeadSHA: "",
+			Status: "completed", Conclusion: "failure"}},
+	}
+	nv, nerr := freezeStatus(noSHA, "feat: x\n", false)
+	if nerr != nil || !strings.Contains(nv.why, sha[:12]) {
+		t.Fatalf("empty HeadSHA fallback must use remote SHA: %+v %v",
+			nv, nerr)
+	}
+	active := freezeState{
+		Remote: sha, Repo: "o/r", Branch: "main",
+		Runs: []ghRun{
+			{DatabaseID: 5, HeadSHA: sha, Status: "completed",
+				Conclusion: "success"},
+			{DatabaseID: 6, HeadSHA: other, Status: "in_progress"},
+		},
+	}
+	_, aerr := freezeStatus(active, "feat: x\n", false)
+	if aerr == nil || !strings.Contains(aerr.Error(), "in_progress") {
+		t.Fatalf("newer in_progress run must freeze: err=%v", aerr)
+	}
+}
+
+func TestFreezePassedEarlierCommitAllowsCommit(t *testing.T) {
+	dir := freezeRepo(t)
+	sha := originSHA(t, dir)
+	other := strings.Repeat("b", 64)
+	olderPass := fmt.Sprintf(`[{"databaseId":1,"headSha":%q,`+
+		`"status":"completed","conclusion":"failure"},`+
+		`{"databaseId":2,"headSha":%q,"status":"completed",`+
+		`"conclusion":"success"}]`, sha, other)
+	fakeGHState(t, olderPass, "[]")
+	if err := CheckFreeze(dir, messageFile(t, "feat: x\n"), false); err != nil {
+		t.Fatalf("newer passed run must allow commit: %v", err)
+	}
+	if err := CheckFreeze(dir, "", true); err != nil {
+		t.Fatalf("newer passed run must allow push: %v", err)
+	}
+	olderFail := fmt.Sprintf(`[{"databaseId":1,"headSha":%q,`+
+		`"status":"completed","conclusion":"success"},`+
+		`{"databaseId":2,"headSha":%q,"status":"completed",`+
+		`"conclusion":"failure"}]`, sha, other)
+	fakeGHState(t, olderFail, "[]")
+	wantFreezeFail(t, dir, "feat: x\n", other[:12])
 }
 
 func TestCappedWriterSnapshot(t *testing.T) {

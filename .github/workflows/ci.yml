@@ -57,7 +57,7 @@ jobs:
           - ubuntu-24.04
           - windows-latest
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    timeout-minutes: 25
     steps:
       # actions/checkout cannot fetch a SHA-256 repository, so plain git
       # fetches the exact commit under test (spec 00 E-66).
@@ -89,7 +89,8 @@ jobs:
           export GOFLAGS=
           mkdir -p .cache
           status=0
-          go test -json -race ./... > .cache/test.json || status=$?
+          go test -json -count=1 -timeout=18m ./... > .cache/test.json ||
+            status=$?
           go run ./cmd/lm-gate gotest .cache/test.json
           exit "$status"
       - name: Build

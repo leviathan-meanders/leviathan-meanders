@@ -7,13 +7,12 @@ import (
 	"strings"
 )
 
-// The heavy run on a push tests the Go packages the push changed and
-// every package that imports them; nightly, on demand, and for a change
-// to the gate, the workflows, the scripts, the skills, the rulebooks,
-// or go.mod, it tests everything (owner, 2026-12-11; spec 00 §3.9.3).
-// Example: a push that edits docs/a.md tests no package; one that
-// edits modules/x/a.go tests modules/x and its importers; one that
-// edits scripts/a.sh tests everything.
+// Under ADR-0020, heavy.yml runs nightly and on demand in full mode;
+// lm-gate heavy-scope keeps its push calculation for regression checks
+// (TC-173, TC-174; owner, 2026-12-13; spec 00 §3.9.3).
+// Example: in push simulation, docs/a.md tests no package;
+// modules/x/a.go tests modules/x and its importers; scripts/a.sh tests
+// everything.
 
 // HeavyScope says what one heavy run tests.
 type HeavyScope struct {

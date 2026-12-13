@@ -27,7 +27,9 @@ func TestMain(m *testing.M) {
 		fmt.Fprintf(os.Stderr, "got %v\n", err)
 		os.Exit(1)
 	}
-	os.Exit(m.Run())
+	code := m.Run()
+	cleanupTemplates()
+	os.Exit(code)
 }
 
 func fakeGHToken() int {
