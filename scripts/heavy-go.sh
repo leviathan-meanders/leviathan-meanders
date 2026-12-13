@@ -39,6 +39,7 @@ if [ "${#pk[@]}" -eq 0 ]; then
 fi
 mkdir -p .cache
 status=0
-go test -json "${flags[@]}" -count=1 "${pk[@]}" > "$out" || status=$?
+go test -json "${flags[@]}" -count=1 -timeout=30m "${pk[@]}" \
+  > "$out" || status=$?
 go run ./cmd/lm-gate gotest "${tags[@]}" "${only[@]}" "$out"
 exit "$status"

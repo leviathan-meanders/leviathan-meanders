@@ -1549,3 +1549,26 @@ private names, domains, tokens, or user data.
   (`internal/gate/freeze_main_test.go`).
 - Repeated: first time.
 - Escalated: none.
+
+## L-038: Match heavy-go.sh and windows job timeouts to -race runtime
+
+- Date: 2026-12-13.
+- Symptom: `windows` `Race` in Heavy run `49105330425` timed out at
+  `600.120s` while `Tier 2` took `11m53s` and passed at `97.1%` coverage,
+  keeping Issue `#18` open.
+- Cause: `scripts/heavy-go.sh` omitted `-timeout` so `go test -race`
+  used Go's 10-minute default, and the `windows` job's
+  `timeout-minutes: 30` budget in `.github/workflows/heavy.yml` was too
+  tight for both `Tier 2` and `-race`.
+- Fix: added `-timeout=30m` to `scripts/heavy-go.sh` and raised the
+  `windows` job `timeout-minutes` to `60` in `.github/workflows/heavy.yml`.
+  Authorized under the owner's standing red-`main` fix instruction
+  (`Fixes #18`).
+- Lesson: pass an explicit `-timeout` to `go test` in CI scripts matching
+  the job budget, and check GitHub Actions `conclusion == "success"`
+  directly rather than relying on `freeze --push` when `HEAD` itself
+  carries `Fixes #N`.
+- Test: `TestHeavyGoScope` (`internal/gate/heavy_scripts_test.go`) and
+  `TestHeavyWorkflowJobs` (`internal/gate/heavy_workflow_test.go`).
+- Repeated: first time.
+- Escalated: none.

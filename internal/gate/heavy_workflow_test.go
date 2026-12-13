@@ -140,6 +140,10 @@ func TestHeavyWorkflowJobs(t *testing.T) {
 		"scripts/heavy-fuzz.sh") {
 		t.Error("the fuzz job does not call the fuzz script")
 	}
+	if !strings.Contains(jobBlock(text, "windows"),
+		"timeout-minutes: 60") {
+		t.Error("the windows job lacks timeout-minutes: 60")
+	}
 }
 
 // TC-175: the report job carries every job result, runs on a failure

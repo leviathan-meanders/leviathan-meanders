@@ -344,15 +344,16 @@ func TestHeavyGoScope(t *testing.T) {
 	calls, _, code := runHeavyScript(t, "heavy-go.sh", "go",
 		[]string{"race"}, on, "MODE=scoped", "PKGS=./a ./b")
 	if code != 0 || !strings.Contains(calls,
-		"test -json -race -count=1 ./a ./b\n") || !strings.Contains(calls,
-		"run ./cmd/lm-gate gotest --only ./a ./b .cache/race.json") ||
+		"test -json -race -count=1 -timeout=30m ./a ./b\n") ||
+		!strings.Contains(calls,
+			"run ./cmd/lm-gate gotest --only ./a ./b .cache/race.json") ||
 		!strings.Contains(calls, "ARG:<./a ./b>") {
 		t.Fatalf("scoped race: exit %d\n%s", code, calls)
 	}
 	calls, _, code = runHeavyScript(t, "heavy-go.sh", "go",
 		[]string{"integration"}, on, "MODE=full", "PKGS=./a")
 	if code != 0 || !strings.Contains(calls,
-		"test -json -tags=integration -count=1 ./...") ||
+		"test -json -tags=integration -count=1 -timeout=30m ./...") ||
 		!strings.Contains(calls, "gotest --tags integration "+
 			".cache/integration.json") {
 		t.Fatalf("full integration: exit %d\n%s", code, calls)

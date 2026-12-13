@@ -217,7 +217,7 @@ jobs:
   windows:
     needs: scope
     runs-on: windows-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
     env:
       MODE: ${{ needs.scope.outputs.mode }}
       PKGS: ${{ needs.scope.outputs.packages }}
