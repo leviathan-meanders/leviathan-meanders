@@ -86,8 +86,12 @@ have_commit() {
   ggit cat-file -e "$1^{commit}" 2>/dev/null && return 0
   ggit fetch -q --no-tags origin main 2>/dev/null || true
   ggit cat-file -e "$1^{commit}" 2>/dev/null && return 0
-  ggit fetch -q --no-tags origin "$1" 2>/dev/null || return 1
-  ggit cat-file -e "$1^{commit}" 2>/dev/null
+  if ggit fetch -q --no-tags origin "$1" 2>/dev/null &&
+    ggit cat-file -e "$1^{commit}" 2>/dev/null; then
+    return 0
+  fi
+  echo "HEAVY FAIL: closing commit $1 not found on origin." >&2
+  return 1
 }
 
 # should_reopen checks whether the closing commit of $1 is an ancestor

@@ -9,7 +9,9 @@ import (
 	"strings"
 )
 
-// FullIndex loads every blob in the index for a full-tree check.
+// FullIndex loads every blob in the index for a full-tree check. It
+// keeps the staged change list, so rules that judge what changed
+// (CheckUntrusted) still see it.
 func FullIndex(root string, idx *Index) (*Index, error) {
 	entries := make([]Entry, 0, len(idx.Paths))
 	for p := range idx.Paths {
@@ -34,10 +36,12 @@ func FullIndex(root string, idx *Index) (*Index, error) {
 		return nil, err
 	}
 	return &Index{
-		Entries: tmp.Entries,
-		Paths:   idx.Paths,
-		Modes:   idx.Modes,
-		SHAs:    idx.SHAs,
+		Entries:  tmp.Entries,
+		Paths:    idx.Paths,
+		Modes:    idx.Modes,
+		SHAs:     idx.SHAs,
+		Changed:  idx.Changed,
+		oldLinks: idx.oldLinks,
 	}, nil
 }
 

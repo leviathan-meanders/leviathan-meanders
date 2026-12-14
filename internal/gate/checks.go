@@ -7,10 +7,12 @@ import (
 	"strings"
 )
 
-// Options controls an optional public CI run or a full-tree run.
+// Options controls an optional public CI run, a full-tree run, or a
+// no-compile run over an untrusted candidate (spec 00 §3.2.1).
 type Options struct {
-	CI   bool
-	Full bool
+	CI        bool
+	Full      bool
+	NoCompile bool
 }
 
 // CheckAll runs the Tier 1 checks over the staged changes.
@@ -41,6 +43,10 @@ func Check(root string, idx *Index, r *Report, o Options) {
 	}
 	r.Sensitive = func(p string) bool {
 		return sensitivePath(p) || (m != nil && m.match(p))
+	}
+	if o.NoCompile {
+		checkNoCompile(root, idx, r, m, o)
+		return
 	}
 	CheckRequired(idx, r)
 	CheckCopies(root, idx, r)

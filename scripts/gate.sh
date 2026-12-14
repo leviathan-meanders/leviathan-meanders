@@ -4,6 +4,7 @@
 set -u
 unset GIT_INDEX_FILE GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR
 unset LM_VAULT LM_DENYLIST GODEBUG
+unset GIT_LITERAL_PATHSPECS GIT_GLOB_PATHSPECS GIT_NOGLOB_PATHSPECS
 export GIT_NO_REPLACE_OBJECTS=1
 
 # WSL refusal (ADR-0010). Keep in sync with scripts/tier2.sh and
@@ -15,7 +16,20 @@ if [ -n "${WSL_DISTRO_NAME:-}" ] || [ -n "${WSL_INTEROP:-}" ] ||
   exit 1
 fi
 
+fail() {
+  echo "GATE FAIL: $1" >&2
+  echo "  fix: $2" >&2
+  exit 1
+}
+
 ROOT="$(git rev-parse --show-toplevel)" || exit 1
+# A tracked cache folder could plant a Go toolchain, a build cache,
+# or a module cache that the build below would trust. Refuse it
+# before anything is written there or built. icase catches .CACHE.
+TRACKED="$(git -C "$ROOT" ls-files -- ':(icase).cache')" || exit 1
+[ -z "$TRACKED" ] || fail "the cache folder .cache is tracked in Git" \
+  "remove it from the index with git rm -r --cached .cache"
+
 CACHE="$ROOT/.cache"
 mkdir -p "$CACHE/tmp" || exit 1
 export TMPDIR="$CACHE/tmp"
@@ -31,12 +45,6 @@ EXE=""
 case "$(uname -s)" in
   MINGW*|MSYS*|CYGWIN*) EXE=".exe" ;;
 esac
-
-fail() {
-  echo "GATE FAIL: $1" >&2
-  echo "  fix: $2" >&2
-  exit 1
-}
 
 [ -f "$PINS" ] || fail "the gate pins are missing" \
   "restore the vault pins"

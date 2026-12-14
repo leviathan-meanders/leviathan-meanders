@@ -3,6 +3,7 @@ package gate
 
 import (
 	"bytes"
+	"errors"
 	"regexp"
 	"slices"
 	"strings"
@@ -60,7 +61,7 @@ func discoverSlugs(root string, idx *Index) []string {
 		}
 	}
 	if root != "" {
-		if url, err := pushURL(root); err == nil {
+		if url, err := slugPushURL(root); err == nil {
 			if slug, err := parseSlug(url); err == nil {
 				owner, repo, ok := strings.Cut(slug, "/")
 				if ok {
@@ -211,4 +212,16 @@ func isURLBreak(c byte) bool {
 		return true
 	}
 	return false
+}
+
+// slugPushURL returns the trusted origin push URL. Under --git-dir it
+// is the one read before the switch, never the scratch repo config.
+func slugPushURL(root string) (string, error) {
+	if objectGitDir != "" {
+		if trustedPushURL == "" {
+			return "", errors.New("no trusted origin push URL")
+		}
+		return trustedPushURL, nil
+	}
+	return pushURL(root)
 }

@@ -154,8 +154,9 @@ func assertE88Reopened(t *testing.T, name, dir, sha,
 	}
 }
 
-// TC-175, E-88: closed issues reopen only when GITHUB_SHA descends from
-// the closing commit, or when closed without a commit (E-33).
+// TC-148, TC-175, E-88: closed issues reopen only when GITHUB_SHA
+// descends from the closing commit, or when closed without a commit
+// (E-33).
 func TestHeavyReportE88Ancestry(t *testing.T) {
 	t.Parallel()
 	r := makeE88Repo(t)
@@ -237,6 +238,11 @@ func TestHeavyReportE88FailClosed(t *testing.T) {
 	assertE88Fails(t, "missing-close", r.clone, r.old,
 		"REPLY_view=CLOSED",
 		"REPLY_api="+e88API(strings.Repeat("d", 64)))
+	_, out, _ := runE88Report(t, r.clone, r.old, "REPLY_view=CLOSED",
+		"REPLY_api="+e88API(strings.Repeat("d", 64)))
+	if !strings.Contains(out, "not found on origin") {
+		t.Errorf("missing close commit not named:\n%s", out)
+	}
 	assertE88Fails(t, "missing-head", r.clone,
 		strings.Repeat("e", 64), "REPLY_view=CLOSED",
 		"REPLY_api="+e88API(r.fix))

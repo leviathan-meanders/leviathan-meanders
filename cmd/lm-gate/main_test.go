@@ -227,6 +227,17 @@ func captureStdout(t *testing.T, f func() int) (string, int) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Read while f runs: a long report would fill the pipe and block
+	// f forever if the read waited until f returned.
+	type result struct {
+		out []byte
+		err error
+	}
+	done := make(chan result, 1)
+	go func() {
+		b, err := io.ReadAll(r)
+		done <- result{b, err}
+	}()
 	old := os.Stdout
 	os.Stdout = w
 	code := f()
@@ -234,7 +245,8 @@ func captureStdout(t *testing.T, f func() int) (string, int) {
 	if err := w.Close(); err != nil {
 		t.Fatal(err)
 	}
-	out, err := io.ReadAll(r)
+	res := <-done
+	out, err := res.out, res.err
 	if err != nil {
 		t.Fatal(err)
 	}

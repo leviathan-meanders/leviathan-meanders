@@ -138,9 +138,21 @@ Goal: a working gate that can check every later step.
       with `lm-gate release`).
 - [x] Reopen a heavy issue only from a run whose commit contains the
       fix (spec 00 E-88).
-- [ ] The untrusted-input review procedure with `lm-gate check
-      --no-compile` (spec 00 §3.2). Until it lands, fork pull requests
-      and new third-party dependencies are refused.
+- The untrusted-input review procedure (spec 00 §3.2.1, ADR-0021,
+  `docs/runbooks/untrusted-input.md`), in three slices:
+  - [x] Slice 1: `lm-gate check --no-compile` reads a candidate from
+        Git objects in a bare scratch repository and runs only the
+        mechanical, pin, deny-list, and untrusted checks; a fork may
+        never change a gate-pinned path; `security-review` and
+        `adversarial-review` gain the untrusted-pack brief (Brick E2b,
+        L-046).
+  - [ ] Slice 2: the fork pull request steps (`fetch-pr`,
+        `ci-evidence`, `pack`, `adopt`, `close-note`, `clean`). Until
+        it lands, fork pull requests are closed with a note.
+  - [ ] Slice 3: the dependency path (`fetch-dep`, the hand-started
+        GitHub `dep-probe` job, `CheckDeps`, and the vault
+        `policy/dep-pins.txt`); Lean dependencies are pinned by hand.
+        Until it lands, new third-party dependencies are refused.
 - [ ] The release gate, `lm-gate release`, before GoReleaser: every
       check green on the exact commit, no open `ci-failure` issue,
       a passing latest heavy run on `main` (and a full nightly or
@@ -244,8 +256,8 @@ Meanders `docs/spec/15-quality-gates.md`, and the gate ADRs (for
 example 0049, 0069, 0085, 0098, 0100, and 0104). The next step starts
 here. The old repos are read data only; no text is copied word for
 word. Every new tool is pinned by version and SHA-256. A new
-third-party Go dependency waits for the untrusted-input procedure
-(spec 00 §3.2).
+third-party Go dependency waits for slice 3 of the untrusted-input
+procedure (spec 00 §3.2.1).
 
 - [ ] Write the spec 00 rows first: one requirement ID, test case, and
       edge case per imported gate; name the tier that runs it and what

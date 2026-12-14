@@ -335,8 +335,13 @@ func readBatchHeader(r *bufio.Reader) (string, int64, error) {
 // gitArgs puts the safe options before every Git call. Replace refs
 // and the commit-graph file are never read: both can make Git see
 // other objects or other parents than the commits hold (spec 00 E-103).
+// When objectGitDir is set, Git reads that bare candidate repository
+// instead of root (objects.go).
 func gitArgs(root string, args []string) []string {
 	out := append([]string{}, gitSafe...)
+	if objectGitDir != "" {
+		return append(append(out, "--git-dir="+objectGitDir), args...)
+	}
 	return append(append(out, "-C", root), args...)
 }
 

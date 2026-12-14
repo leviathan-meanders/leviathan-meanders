@@ -62,7 +62,9 @@ func run(args []string) int {
 	default:
 		fmt.Fprintln(os.Stderr,
 			"usage: lm-gate [--root DIR] "+
-				"check|sign|verify-head|verify-push|"+
+				"check [--ci | --no-compile [--git-dir DIR "+
+				"--base REV --head REV] [--report FILE]]|"+
+				"sign|verify-head|verify-push|"+
 				"verify-commit SHA|scan|tree|"+
 				"needed [--full]|freeze|"+
 				"gotest [--tags a,b] [--only DIRS] FILE|"+
@@ -72,13 +74,16 @@ func run(args []string) int {
 }
 
 func check(root string, args []string) int {
+	if hasArg(args, "--no-compile") {
+		return checkNoCompile(root, args)
+	}
 	ci := false
 	for _, a := range args {
 		if a == "--ci" {
 			ci = true
 			continue
 		}
-		fmt.Fprintln(os.Stderr, "usage: lm-gate check [--ci]")
+		fmt.Fprintln(os.Stderr, checkUsage)
 		return 64
 	}
 	idx, err := gate.LoadIndex(root)

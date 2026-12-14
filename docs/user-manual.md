@@ -369,6 +369,39 @@ Troubleshooting:
   because no file changed. `commit-msg`, `post-commit`, and `pre-push`
   still run, and the push check still checks its receipt.
 
+## Fork pull requests and new libraries (untrusted input)
+
+A pull request from someone else's fork, or a change that adds a new
+third-party library, is "untrusted input". Its code could run hidden
+programs the moment it is built or tested. So none of it runs on your
+PC until all 44 skills have reviewed it and you have said yes in
+writing.
+
+Everyday example: a parcel from a stranger stays in a locked box in
+the garage. Inspectors X-ray it there. It comes into the kitchen only
+after every inspector signs and you agree.
+
+What works today:
+
+- `lm-gate check --no-compile` (through `"$BASH" scripts/gate.sh check
+  --no-compile`) checks a candidate straight from Git objects. It runs
+  only the file, pin, and deny-list checks, and never `go`, `cargo`,
+  `lake`, `pnpm`, or a hook. Exit 0 means "clean enough to review", not
+  "passed". It never makes a receipt.
+- A fork may never change a gate file, such as `scripts/` or
+  `lefthook.yml`. If you want such a change, write it yourself.
+
+What is not built yet:
+
+- Taking a fork pull request (fetch, review pack, adopt, close). Until
+  it lands, fork pull requests are closed with a short note.
+- Adding a new library (the GitHub `dep-probe` job and the library pin
+  list). Until it lands, an agent that needs a library stops and asks
+  you.
+
+The step-by-step guide is `docs/runbooks/untrusted-input.md`. The rules
+are in spec 00 §3.2.1 and ADR-0021.
+
 ## Troubleshooting
 
 - The app does not start: run `lm status`, then `lm logs`.
