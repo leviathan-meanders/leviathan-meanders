@@ -4,8 +4,31 @@ package gate
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
+
+// writeExec writes a stand-in program that can run. os.WriteFile keeps
+// the mode of a file that already exists, so the mode is set here. On
+// Linux a stand-in that cannot run is passed over, and the real tool
+// further down the PATH runs instead (issues #17 and #20).
+func writeExec(t *testing.T, path, body string) {
+	t.Helper()
+	writeLines(t, path, 0)
+	if err := os.WriteFile(path, []byte(body), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(path, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if runtime.GOOS == "windows" {
+		return
+	}
+	info, err := os.Stat(path)
+	if err != nil || info.Mode().Perm()&0o100 == 0 {
+		t.Fatalf("stand-in %s cannot run: %v", path, err)
+	}
+}
 
 // TC-134: heavy-mutate.sh is a heavy script, so it refuses to start on
 // a developer PC outside GitHub Actions before it runs go or the tool.
@@ -17,11 +40,7 @@ func TestHeavyMutateRefusesDeveloperPC(t *testing.T) {
 	stub := "#!/usr/bin/env bash\n: > \"" + filepath.ToSlash(called) +
 		"\"\n"
 	for _, n := range []string{"go", "gremlins"} {
-		writeLines(t, filepath.Join(bin, n), 0)
-		if err := os.WriteFile(filepath.Join(bin, n), []byte(stub),
-			0o700); err != nil {
-			t.Fatal(err)
-		}
+		writeExec(t, filepath.Join(bin, n), stub)
 	}
 	script := repoScript(t, "heavy-mutate.sh")
 	path := "PATH=" + filepath.ToSlash(bin) + string(os.PathListSeparator) +

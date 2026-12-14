@@ -1941,3 +1941,14 @@ private names, domains, tokens, or user data.
 - Test: `TC-227` (`internal/gate/mutate_shard_test.go`), `TC-134` (`internal/gate/mutate_guard_test.go`: the script refuses a developer PC), `TC-124` (`internal/gate/cpu_plan_test.go`), `TC-175` (`internal/gate/heavy_workflow_test.go`), `TestCitedSpecIDsExist`, `TestLiveLessonCounts`.
 - Repeated: `L-004`, `L-023` (keep the spec, workflow, scripts, tests, manual, and lessons in sync).
 - Escalated: red-`main` freeze fix (issue #17), under the owner's standing written yes for `.github/workflows/`, `scripts/`, `internal/gate/`, and `specs/00-gates.md` (2026-12-14).
+
+## L-048: Make test stand-in programs executable on Linux (Fixes #17, #20)
+
+- Date: 2026-12-14.
+- Symptom: right after the mutation split (`L-047`) was pushed, the Linux CI `test` job, the heavy job, and all 4 mutation shards failed in the hand-started heavy run 49403369426. The 4 new `heavy-mutate.sh` run tests exited 1 with no output on Linux, while they passed on the Windows developer PC (issues #17 reopened and #20 opened).
+- Cause: the test helper first created each stand-in `go` and Gremlins file with mode `0600`, then wrote the body with `os.WriteFile(..., 0700)`. `os.WriteFile` keeps the mode of a file that already exists, so the stand-ins could not run. Linux Bash then passed over the stand-in `go` and ran the real `go` further down the PATH, which failed; Windows has no run bit, so the PC run could not show it.
+- Fix: `writeExec` (`internal/gate/mutate_guard_test.go`) writes each stand-in, sets its mode with `os.Chmod`, and on Linux fails the test at once when the file still cannot run. The script runner now logs a failed script's error output, so a CI-only failure says why.
+- Lesson: a test that only ever ran on Windows has not been tested for Linux file modes. Set the mode of a file you mean to run with `os.Chmod`, never by the mode argument of a write to a file that may already exist, and check it where the platform has a run bit.
+- Test: `TC-227` (`internal/gate/mutate_shard_test.go`, `internal/gate/mutate_guard_test.go`) on the Linux CI `test` job and in the heavy run.
+- Repeated: `L-047` (the change this fixes).
+- Escalated: red-`main` freeze fix (issues #17 and #20), under the owner's standing written yes for `internal/gate/` (2026-12-14).

@@ -33,6 +33,9 @@ func runShardScript(t *testing.T, dir, script string, env []string,
 	text := strings.TrimSpace(string(out))
 	var exit *exec.ExitError
 	if errors.As(err, &exit) {
+		// Shown when the test fails, so a CI-only failure says why.
+		t.Logf("%s %q stderr: %s", filepath.Base(script), args,
+			exit.Stderr)
 		return text, exit.ExitCode()
 	}
 	if err != nil {
@@ -234,10 +237,7 @@ func newHeavyRun(t *testing.T, files map[string]int) heavyRun {
 			"  shift\ndone\n",
 	}
 	for p, body := range stub {
-		writeLines(t, p, 0)
-		if err := os.WriteFile(p, []byte(body), 0o700); err != nil {
-			t.Fatal(err)
-		}
+		writeExec(t, p, body)
 	}
 	h.env = []string{
 		"PATH=" + fakeBin + string(os.PathListSeparator) +
