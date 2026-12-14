@@ -1874,3 +1874,14 @@ private names, domains, tokens, or user data.
   edge cases, and separate live checks from still-planned work).
 - Escalated: owner order, 2026-12-13 (`/goal complete all things asked`)
   and 2026-12-14 (1-day `REQ-00-119` Brick D waiver).
+
+## L-043: Cross-platform whole-unit prune tests must age unit folders too
+
+- Date: 2026-12-14.
+- Symptom: After commit `5404446` pushed, `CI` `test (ubuntu-24.04)` (`49194005637` / job `151335566963`) failed `TestCacheWindowsCaseInsensitiveGoAndTmp` at `internal/gate/cache_audit_test.go:285` because `.cache/GO-BUILD/old.bin` and `.cache/Go-Mod/old.bin` were not pruned on Linux.
+- Cause: `TestCacheWindowsCaseInsensitiveGoAndTmp` called `os.Chtimes` on `goBuildOld`, `goModOld`, and `tmpOld` without aging `filepath.Dir(goBuildOld)`, `filepath.Dir(goModOld)`, and `filepath.Dir(tmpOld)`. Because `scanUnit` (`internal/gate/cache.go`) inspects the unit folder's own modification time too, Linux kept those folders alive (their directory mtime stayed `now`), whereas Windows skipped unit pruning via `sameCacheName` so the bug only appeared on Linux.
+- Fix: Added `filepath.Dir(goBuildOld)`, `filepath.Dir(goModOld)`, and `filepath.Dir(tmpOld)` to the `os.Chtimes` list in `TestCacheWindowsCaseInsensitiveGoAndTmp`.
+- Lesson: When testing 7-day whole-unit pruning under `.cache`, always age both every child file and every unit subfolder inside the unit so behavior is identical on Windows and Linux.
+- Test: `TestCacheWindowsCaseInsensitiveGoAndTmp` (`internal/gate/cache_audit_test.go`) and `TestLiveLessonCounts`.
+- Repeated: `L-042`.
+- Escalated: owner order, 2026-12-13 (`/goal complete all things asked`).

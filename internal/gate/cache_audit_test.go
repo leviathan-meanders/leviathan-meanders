@@ -253,7 +253,11 @@ func TestCacheWindowsCaseInsensitiveGoAndTmp(t *testing.T) {
 	goModOld := writeAt(t, root, ".cache/Go-Mod/old.bin", "2")
 	tmpOld := writeAt(t, root, ".cache/TMP/old.bin", "3")
 	tmpNew := writeAt(t, root, ".cache/TMP/new.bin", "4")
-	for _, p := range []string{goBuildOld, goModOld, tmpOld} {
+	for _, p := range []string{
+		goBuildOld, filepath.Dir(goBuildOld),
+		goModOld, filepath.Dir(goModOld),
+		tmpOld, filepath.Dir(tmpOld),
+	} {
 		if err := os.Chtimes(p, old, old); err != nil {
 			t.Fatal(err)
 		}
