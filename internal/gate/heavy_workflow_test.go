@@ -64,8 +64,9 @@ func TestHeavyWorkflowFallbacks(t *testing.T) {
 	}
 }
 
-// TC-175: each scope output feeds the job that reads it, and the
-// producer writes every line.
+// TC-175, E-140: each scope output feeds the job that reads it (the
+// mutate list only in the mutation job), and the producer writes
+// every line.
 func TestHeavyWorkflowWiring(t *testing.T) {
 	t.Parallel()
 	text := workflowText(t)
@@ -98,8 +99,41 @@ func TestHeavyWorkflowWiring(t *testing.T) {
 	}
 }
 
-// TC-175: every job reads the scope values it needs, and mutation runs
-// with its fixed thresholds and report names.
+// TC-175, E-140: the mutation job runs 4 shards at once, each through
+// scripts/heavy-mutate.sh inside a 75-minute step of a 90-minute job,
+// and uploads one report artifact per shard.
+func TestHeavyWorkflowMutation(t *testing.T) {
+	t.Parallel()
+	mut := jobBlock(workflowText(t), "mutation")
+	for _, want := range []string{
+		"    needs: scope\n",
+		"    timeout-minutes: 90\n",
+		"      fail-fast: false\n",
+		"        timeout-minutes: 75\n",
+		"MUT: ${{ needs.scope.outputs.mutate }}",
+		"SHARD: ${{ matrix.shard }}",
+		`run: '"$BASH" scripts/heavy-mutate.sh "$SHARD" 4'`,
+		"name: heavy-reports-${{ matrix.shard }}",
+		".cache/gremlins-*.json",
+	} {
+		if !strings.Contains(mut, want) {
+			t.Errorf("the mutation job lacks %q", want)
+		}
+	}
+	if n := strings.Count(mut, "scripts/heavy-mutate.sh"); n != 1 {
+		t.Errorf("the mutation job calls heavy-mutate.sh %d times", n)
+	}
+	// The shard list is 1 to 4, written flow or block style.
+	flow := "        shard: [1, 2, 3, 4]\n"
+	block := "        shard:\n          - 1\n          - 2\n" +
+		"          - 3\n          - 4\n"
+	if !strings.Contains(mut, flow) && !strings.Contains(mut, block) {
+		t.Error("the mutation job lacks the matrix shards 1 to 4")
+	}
+}
+
+// TC-175: every job reads the scope values it needs, and the heavy
+// job no longer holds a mutation step (E-140).
 func TestHeavyWorkflowJobs(t *testing.T) {
 	t.Parallel()
 	text := workflowText(t)
@@ -107,20 +141,19 @@ func TestHeavyWorkflowJobs(t *testing.T) {
 	for _, want := range []string{
 		"MODE: ${{ needs.scope.outputs.mode }}",
 		"PKGS: ${{ needs.scope.outputs.packages }}",
-		"MUT: ${{ needs.scope.outputs.mutate }}",
 		"scripts/heavy-bench.sh",
 		"scripts/heavy-go.sh race",
 		"scripts/heavy-go.sh flaky",
 		"scripts/heavy-repro.sh",
-		"--threshold-efficacy 95 --threshold-mcover 95",
-		"gremlins-$i-$n.json",
-		"--fail-on=timed-out,errored",
-		"scripts/cpu-plan.sh",
-		"for p in \"${pk[@]}\"",
-		"No Go package to mutate",
 	} {
 		if !strings.Contains(heavy, want) {
 			t.Errorf("the heavy job lacks %q", want)
+		}
+	}
+	for _, bad := range []string{"Mutation tests", "MUT:", "gremlins",
+		"heavy-mutate.sh", "heavy-reports"} {
+		if strings.Contains(heavy, bad) {
+			t.Errorf("the heavy job still holds %q", bad)
 		}
 	}
 	if !strings.Contains(heavy, "needs: scope") ||
@@ -151,13 +184,14 @@ func TestHeavyWorkflowJobs(t *testing.T) {
 	}
 }
 
-// TC-175: the report job carries every job result, runs on a failure
-// or a cancel, and lists every job it needs.
+// TC-175, E-140: the report job carries every job result, mutation
+// included, runs on a failure or a cancel, lists every job it needs,
+// and merges every shard's report artifact.
 func TestHeavyWorkflowReport(t *testing.T) {
 	t.Parallel()
 	text := workflowText(t)
 	report := jobBlock(text, "report")
-	for _, job := range []string{"scope", "heavy", "fuzz",
+	for _, job := range []string{"scope", "heavy", "mutation", "fuzz",
 		"integration", "e2e", "windows"} {
 		if !strings.Contains(report,
 			job+"=${{ needs."+job+".result }}") {
@@ -172,6 +206,9 @@ func TestHeavyWorkflowReport(t *testing.T) {
 		"always() &&",
 		"contains(needs.*.result, 'failure')",
 		"contains(needs.*.result, 'cancelled')",
+		"          pattern: heavy-reports-*\n",
+		"          merge-multiple: true\n",
+		"          path: reports\n",
 	} {
 		if !strings.Contains(report, want) {
 			t.Errorf("the report job lacks %q", want)

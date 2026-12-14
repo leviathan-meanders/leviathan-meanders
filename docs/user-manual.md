@@ -445,10 +445,16 @@ are in spec 00 §3.2.1 and ADR-0021.
   cores, and the run uses that number. For example, a 4-core machine
   runs 2 jobs of 2 threads, never 4 jobs of 4. An overloaded machine
   makes tests queue and time out, which looks like a real hang. A
-  test pins the mutation step of the Heavy workflow word for word, so
-  a fixed worker count cannot slip in. To change that step, change
-  the same text in `internal/gate/cpu_plan_test.go` in the same
-  commit.
+  test pins the mutation step of the Heavy workflow word for word,
+  and `scripts/heavy-mutate.sh` by its checksum, so a fixed worker
+  count cannot slip in. To change either, change the pin in
+  `internal/gate/cpu_plan_test.go` in the same commit.
+- Mutation testing runs on 4 GitHub machines at once. Each machine
+  tests about a quarter of the files (`scripts/mutate-shard.sh`), and
+  every file is tested by exactly one machine. Example: like 4
+  checkout lanes, each with its own queue, instead of one long queue.
+  Each machine still needs 95%, and a failed machine opens the
+  `mutation` issue.
 - The word `NOLINT` is refused anywhere in a line of code or config,
   not only right after `//`. For example, `// reason NOLINT(x)` is
   blocked, and so is `// xNOLINT`, with a letter glued in front,

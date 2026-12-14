@@ -135,18 +135,19 @@ func TestHeavyReportIssues(t *testing.T) {
 	testReportFailures(t)
 }
 
-// testReportOneIssue checks the mutation summary and the repeat cases
-// for one failed job.
+// testReportOneIssue checks the mutation summary, with a report named
+// after its shard (E-140), and the repeat cases for one failed job.
 func testReportOneIssue(t *testing.T) {
 	t.Helper()
 	one := "RESULTS=heavy=failure"
 	dir := t.TempDir()
-	writeAt(t, dir, "reports/gremlins-1-internal_gate.json",
+	writeAt(t, dir, "reports/gremlins-2-1-internal_gate.json",
 		"{\"test_efficacy\":97.5,\"mutations_coverage\":98.25}\n")
 	writeAt(t, dir, "reports/bad.json", "{}\n")
 	calls, _, code := runHeavyScriptIn(t, dir, "heavy-report.sh", "gh", nil,
 		append(reportEnv, one)...)
-	g := "gremlins-1-internal_gate: efficacy 97.5%, mutant coverage 98.25%;"
+	g := "gremlins-2-1-internal_gate: efficacy 97.5%, " +
+		"mutant coverage 98.25%;"
 	b := "bad: efficacy unknown%, mutant coverage unknown%;"
 	if code != 0 || !strings.Contains(calls, g) ||
 		!strings.Contains(calls, b) {

@@ -19,8 +19,8 @@ done
 repo="$GITHUB_REPOSITORY"
 run_url="$GITHUB_SERVER_URL/$repo/actions/runs/$GITHUB_RUN_ID"
 
-# mutation_line sums up every mutation report the heavy job uploaded.
-# Each report is named after its package folder.
+# mutation_line sums up every mutation report the mutation shards
+# uploaded. Each report is named after its shard and package folder.
 mutation_line() {
   local f eff cov out=""
   for f in reports/*.json; do

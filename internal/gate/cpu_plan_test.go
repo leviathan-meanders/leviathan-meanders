@@ -3,8 +3,11 @@ package gate
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -129,46 +132,25 @@ func TestCPUPlanRefusesBadCoreCount(t *testing.T) {
 	}
 }
 
-// mutationStep is the one Gremlins run the workflows may hold, byte
-// for byte, up to the start of the step after it. A change to the step
-// must change this text in the same commit, so a hard-coded worker
-// count cannot slip in unseen.
+// mutationStep is the heavy workflow's one mutation step, byte for
+// byte, up to the start of the step after it. It names no Gremlins: it
+// runs heavyMutate, which heavyMutateSHA256 pins. A change to the step
+// must change this text in the same commit.
 const mutationStep = `      - name: Mutation tests
         timeout-minutes: 75
         env:
           MUT: ${{ needs.scope.outputs.mutate }}
-        run: |
-          set -euo pipefail
-          export GOFLAGS=
-          read -ra pk <<< "$MUT"
-          if [ "${#pk[@]}" -eq 0 ]; then
-            echo "No Go package to mutate in this scope."
-            exit 0
-          fi
-          GOBIN="$RUNNER_TEMP/bin" go install \
-            github.com/go-gremlins/gremlins/cmd/gremlins@v0.8.0
-          # Never more test threads than cores (spec 00 E-68): jobs x
-          # threads per job fits the runner, and GOMAXPROCS caps every
-          # Go process the run starts.
-          per=2
-          jobs=$("$BASH" scripts/cpu-plan.sh "$per")
-          export GOMAXPROCS="$per"
-          i=0
-          for p in "${pk[@]}"; do
-            # Each report is named after its place and package folder.
-            i=$((i + 1))
-            n="${p#./}"
-            n="${n//\//_}"
-            if [ "$n" = . ]; then n=root; fi
-            "$RUNNER_TEMP/bin/gremlins" unleash "$p" \
-              --threshold-efficacy 95 --threshold-mcover 95 \
-              --workers "$jobs" --test-cpu "$per" \
-              --map-workers "$jobs" --test-selection \
-              --timeout-min 30s --timeout-max 2m \
-              --output ".cache/gremlins-$i-$n.json" \
-              --fail-on=timed-out,errored
-          done
+          SHARD: ${{ matrix.shard }}
+        run: '"$BASH" scripts/heavy-mutate.sh "$SHARD" 4'
       - name: `
+
+// heavyMutate is the one script that runs Gremlins, from the root.
+const heavyMutate = "scripts/heavy-mutate.sh"
+
+// heavyMutateSHA256 pins heavyMutate byte for byte (LF endings, as
+// committed), so a hard-coded worker count cannot slip in unseen.
+const heavyMutateSHA256 = "1a8aac92e4c99f3ab9fc126c981c1662" +
+	"8ee616ff629ea3eb7823030608284aac"
 
 // gremlinsReportLines are the only other workflow lines that may name
 // Gremlins: the upload of its reports. scripts/heavy-report.sh reads
@@ -178,8 +160,9 @@ var gremlinsReportLines = []string{
 }
 
 // gremlinsProblem names what is wrong with the lines of one workflow
-// that name Gremlins, or "" when they are exactly the pinned ones.
-// Only the heavy workflow may hold the mutation step.
+// or script that name Gremlins or start heavyMutate, or "" when they
+// are exactly the pinned ones. Only the heavy workflow may hold the
+// mutation step.
 func gremlinsProblem(heavy bool, src string) string {
 	rest, want := src, []string(nil)
 	if heavy {
@@ -191,7 +174,9 @@ func gremlinsProblem(heavy bool, src string) string {
 	}
 	var got []string
 	for _, line := range strings.Split(rest, "\n") {
-		if strings.Contains(strings.ToLower(line), "gremlins") {
+		low := strings.ToLower(line)
+		if strings.Contains(low, "gremlins") ||
+			strings.Contains(low, "heavy-mutate") {
 			got = append(got, strings.TrimSpace(line))
 		}
 	}
@@ -199,6 +184,29 @@ func gremlinsProblem(heavy bool, src string) string {
 		return fmt.Sprintf("unpinned Gremlins lines: %q", got)
 	}
 	return ""
+}
+
+// heavyMutatePinProblem names a change to heavyMutate, or "" when its
+// bytes match the pin.
+func heavyMutatePinProblem(data []byte) string {
+	sum := sha256.Sum256(data)
+	got := hex.EncodeToString(sum[:])
+	if got == heavyMutateSHA256 {
+		return ""
+	}
+	return fmt.Sprintf("%s changed (SHA-256 %s): review the change, "+
+		"then update heavyMutateSHA256", heavyMutate, got)
+}
+
+// readRepoFile reads one file by its slash path from the root.
+func readRepoFile(t *testing.T, rel string) []byte {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join("..", "..",
+		filepath.FromSlash(rel)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return data
 }
 
 // workflowFiles lists every workflow, with either file ending.
@@ -216,8 +224,8 @@ func workflowFiles(t *testing.T) []string {
 	return files
 }
 
-// TC-124, E-68: every workflow line that names Gremlins is pinned. The
-// one run takes its size from cpu-plan.sh and exports GOMAXPROCS.
+// TC-124, E-68: every workflow line that names Gremlins is pinned, and
+// the pinned step itself names no Gremlins.
 func TestWorkflowsPinGremlins(t *testing.T) {
 	t.Parallel()
 	sawHeavy := false
@@ -235,13 +243,84 @@ func TestWorkflowsPinGremlins(t *testing.T) {
 	if !sawHeavy {
 		t.Fatal("heavy.yml is missing")
 	}
+	if strings.Contains(strings.ToLower(mutationStep), "gremlins") {
+		t.Error("the pinned step names Gremlins; only " + heavyMutate +
+			" may run it")
+	}
+}
+
+// TC-124, E-68: heavyMutate is pinned byte for byte, takes its size
+// from cpu-plan.sh, and exports GOMAXPROCS.
+func TestGremlinsScriptPinned(t *testing.T) {
+	t.Parallel()
+	data := readRepoFile(t, heavyMutate)
+	if msg := heavyMutatePinProblem(data); msg != "" {
+		t.Fatal(msg)
+	}
 	for _, want := range []string{
 		`jobs=$("$BASH" scripts/cpu-plan.sh "$per")`,
 		`export GOMAXPROCS="$per"`, `--workers "$jobs"`,
 		`--map-workers "$jobs"`, `--test-cpu "$per"`,
 	} {
-		if !strings.Contains(mutationStep, want) {
-			t.Errorf("the pinned step lost %s", want)
+		if !strings.Contains(string(data), want) {
+			t.Errorf("%s lost %s", heavyMutate, want)
+		}
+	}
+}
+
+// TC-124, E-68: no script under scripts/ but heavyMutate names
+// Gremlins or starts heavyMutate.
+func TestGremlinsScriptsScan(t *testing.T) {
+	t.Parallel()
+	root := filepath.Join("..", "..")
+	saw := false
+	err := filepath.WalkDir(filepath.Join(root, "scripts"),
+		func(path string, d fs.DirEntry, err error) error {
+			if err != nil || d.IsDir() || filepath.Ext(path) != ".sh" {
+				return err
+			}
+			rel, err := filepath.Rel(root, path)
+			if err != nil {
+				return err
+			}
+			if filepath.ToSlash(rel) == heavyMutate {
+				saw = true
+				return nil
+			}
+			data, err := os.ReadFile(path)
+			if err != nil {
+				return err
+			}
+			if msg := gremlinsProblem(false, string(data)); msg != "" {
+				t.Errorf("%s: %s", rel, msg)
+			}
+			return nil
+		})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !saw {
+		t.Fatalf("%s is missing", heavyMutate)
+	}
+}
+
+// TC-124: any change to heavyMutate, however small, breaks the pin.
+func TestGremlinsScriptPinCases(t *testing.T) {
+	t.Parallel()
+	good := string(readRepoFile(t, heavyMutate))
+	if msg := heavyMutatePinProblem([]byte(good)); msg != "" {
+		t.Fatal(msg)
+	}
+	for i, bad := range []string{
+		strings.Replace(good, `--workers "$jobs"`, "--workers 64", 1),
+		strings.Replace(good, "per=2", "per=2\njobs=64", 1),
+		strings.ReplaceAll(good, "\n", "\r\n"),
+		good + "\n", good[:len(good)-1], "",
+	} {
+		msg := heavyMutatePinProblem([]byte(bad))
+		if !strings.HasPrefix(msg, heavyMutate+" changed") ||
+			!strings.Contains(msg, "update heavyMutateSHA256") {
+			t.Errorf("case %d: got %q, want a pin failure", i, msg)
 		}
 	}
 }
@@ -249,9 +328,9 @@ func TestWorkflowsPinGremlins(t *testing.T) {
 // TC-124: each way to oversize or add a Gremlins run is refused.
 func TestGremlinsProblemCases(t *testing.T) {
 	t.Parallel()
-	good := "jobs:\n  heavy:\n    steps:\n" + mutationStep +
-		"Upload reports\n            " +
-		strings.Join(gremlinsReportLines, "\n          ") + "\n"
+	good := "jobs:\n  mutation:\n    steps:\n" + mutationStep +
+		"Upload reports\n          path: |\n            " +
+		strings.Join(gremlinsReportLines, "\n            ") + "\n"
 	swap := func(old, with string) string {
 		if !strings.Contains(good, old) {
 			t.Fatalf("the sample lacks %q", old)
@@ -259,6 +338,9 @@ func TestGremlinsProblemCases(t *testing.T) {
 		return strings.Replace(good, old, with, 1)
 	}
 	step := "the Mutation tests step is not the pinned text"
+	lines := "unpinned Gremlins lines: "
+	again := "      - name: Again\n        run: " +
+		`'"$BASH" scripts/heavy-mutate.sh 1 1'` + "\n"
 	cases := []struct {
 		heavy bool
 		src   string
@@ -266,22 +348,26 @@ func TestGremlinsProblemCases(t *testing.T) {
 	}{
 		{true, good, ""},
 		{false, "jobs:\n  test:\n    steps: []\n", ""},
+		{false, "#!/usr/bin/env bash\necho fine\n", ""},
 		{true, "jobs:\n", step},
-		{true, swap(`--workers "$jobs"`, "--workers 4"), step},
-		{true, swap(`--test-cpu "$per" `, ""), step},
-		{true, swap("per=2", "per=2\n          jobs=64"), step},
-		{true, swap(`unleash "$p"`, "unleash ./..."), step},
-		{true, swap("errored\n", "errored \\\n            --workers=64\n"),
-			step},
-		{true, swap("errored\n", "errored\n          echo more\n"), step},
+		{true, swap(`"$SHARD" 4'`, `"$SHARD" 4 --workers=64'`), step},
+		{true, swap(`"$SHARD" 4'`, `"$SHARD" 1'`), step},
+		{true, swap("timeout-minutes: 75\n", ""), step},
+		{true, swap("          SHARD:", "          GOMAXPROCS: 64\n"+
+			"          SHARD:"), step},
 		{true, good + mutationStep + "Again\n", step},
-		{true, good + "# GREMLINS unleash --workers=64\n",
-			"unpinned Gremlins lines: "},
-		{true, swap(".cache/gremlins-*.json\n", ""),
-			"unpinned Gremlins lines: "},
-		{false, "run: gremlins  run ./x --workers=64\n",
-			"unpinned Gremlins lines: "},
-		{false, good, "unpinned Gremlins lines: "},
+		{true, good + again, lines},
+		{true, good + "        run: gremlins unleash --workers=64\n",
+			lines},
+		{true, good + "# GREMLINS unleash --workers=64\n", lines},
+		{true, swap(".cache/gremlins-*.json\n", ""), lines},
+		{false, "run: gremlins  run ./x --workers=64\n", lines},
+		{false, good, lines},
+		{false, again, lines},
+		{false, "#!/usr/bin/env bash\n\"$RUNNER_TEMP/bin/gremlins\" " +
+			"unleash ./... --workers 64\n", lines},
+		{false, "#!/usr/bin/env bash\n\"$BASH\" scripts/heavy-mutate.sh" +
+			" 1 1\n", lines},
 	}
 	for i, c := range cases {
 		got := gremlinsProblem(c.heavy, c.src)

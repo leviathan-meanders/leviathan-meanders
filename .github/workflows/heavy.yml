@@ -153,46 +153,47 @@ jobs:
             > .cache/bench-new.txt
           "$BASH" scripts/bench-guard.sh \
             .cache/bench-base.txt .cache/bench-new.txt 10
+  # Mutation runs on 4 runners at once, each on its share of the files
+  # (scripts/mutate-shard.sh), so one run fits its job time (E-140).
+  mutation:
+    needs: scope
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        shard:
+          - 1
+          - 2
+          - 3
+          - 4
+    steps:
+      # actions/checkout cannot fetch a SHA-256 repository, so plain git
+      # fetches the exact commit under test (spec 00 E-66).
+      - name: Check out the SHA-256 repository
+        shell: bash
+        env:
+          REPO_URL: ${{ github.server_url }}/${{ github.repository }}
+        run: |
+          git init -q --object-format=sha256 .
+          git remote add origin "$REPO_URL"
+          git fetch -q --no-tags --depth=1 origin "$GITHUB_SHA"
+          git checkout -q --detach FETCH_HEAD
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
+        with:
+          go-version: '1.27.5'
+          cache: true
       - name: Mutation tests
         timeout-minutes: 75
         env:
           MUT: ${{ needs.scope.outputs.mutate }}
-        run: |
-          set -euo pipefail
-          export GOFLAGS=
-          read -ra pk <<< "$MUT"
-          if [ "${#pk[@]}" -eq 0 ]; then
-            echo "No Go package to mutate in this scope."
-            exit 0
-          fi
-          GOBIN="$RUNNER_TEMP/bin" go install \
-            github.com/go-gremlins/gremlins/cmd/gremlins@v0.8.0
-          # Never more test threads than cores (spec 00 E-68): jobs x
-          # threads per job fits the runner, and GOMAXPROCS caps every
-          # Go process the run starts.
-          per=2
-          jobs=$("$BASH" scripts/cpu-plan.sh "$per")
-          export GOMAXPROCS="$per"
-          i=0
-          for p in "${pk[@]}"; do
-            # Each report is named after its place and package folder.
-            i=$((i + 1))
-            n="${p#./}"
-            n="${n//\//_}"
-            if [ "$n" = . ]; then n=root; fi
-            "$RUNNER_TEMP/bin/gremlins" unleash "$p" \
-              --threshold-efficacy 95 --threshold-mcover 95 \
-              --workers "$jobs" --test-cpu "$per" \
-              --map-workers "$jobs" --test-selection \
-              --timeout-min 30s --timeout-max 2m \
-              --output ".cache/gremlins-$i-$n.json" \
-              --fail-on=timed-out,errored
-          done
+          SHARD: ${{ matrix.shard }}
+        run: '"$BASH" scripts/heavy-mutate.sh "$SHARD" 4'
       - name: Upload reports
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: heavy-reports
+          name: heavy-reports-${{ matrix.shard }}
           path: |
             .cache/gremlins-*.json
           if-no-files-found: ignore
@@ -321,6 +322,7 @@ jobs:
     needs:
       - scope
       - heavy
+      - mutation
       - fuzz
       - integration
       - e2e
@@ -350,7 +352,8 @@ jobs:
         continue-on-error: true
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
-          name: heavy-reports
+          pattern: heavy-reports-*
+          merge-multiple: true
           path: reports
       # One issue per failed job, naming the commit, the scope, and the
       # changed files (spec 00 §3.9.1, §3.9.3).
@@ -361,6 +364,7 @@ jobs:
           RESULTS: >-
             scope=${{ needs.scope.result }}
             heavy=${{ needs.heavy.result }}
+            mutation=${{ needs.mutation.result }}
             fuzz=${{ needs.fuzz.result }}
             integration=${{ needs.integration.result }}
             e2e=${{ needs.e2e.result }}

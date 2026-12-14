@@ -8,7 +8,8 @@ and the canary review protocol; the 2026-12-13 update adds path-scoped
 reviews (gate A1A6, Medium profile) and `wordpress-connector-review`;
 the 2026-12-14 update records the Lefthook migration (§3.6.1,
 ADR-0005) and the untrusted-input procedure (§3.2.1, ADR-0021), whose
-slice 1, `lm-gate check --no-compile`, is built.
+slice 1, `lm-gate check --no-compile`, is built, and splits nightly
+mutation across 4 parallel runners (§3.9.3, E-140).
 Owner: project maintainer.
 License: Apache-2.0.
 Related: `AGENTS.md`, `ROADMAP.md`, `docs/spec-rewrite-plan.md`.
@@ -1785,10 +1786,11 @@ The release gate also needs all of these:
   against the last released commit; for the first release, against
   the last green heavy-run commit.
 
-The Tier 3 check jobs are `scope`, `heavy`, `fuzz`, `integration`,
-`e2e`, and `windows`, plus, once their folders exist, the Rust, Kani, Miri, and
+The Tier 3 check jobs are `scope`, `heavy`, `mutation`, `fuzz`,
+`integration`, `e2e`, and `windows`, plus, once their folders exist, the Rust, Kani, Miri, and
 Lean jobs. A failed, skipped, cancelled, or missing check job counts
-as a failure. The failure-report job (`report`) is not a check job: it
+as a failure. The `mutation` matrix counts as one check job: a
+failed, cancelled, or missing shard fails it (E-140). The failure-report job (`report`) is not a check job: it
 runs only when a check job fails, so its skip on a green run is
 expected. A missing or stale CUDA record also counts as a failure. GitHub has no CUDA
 job (E-29), so none is expected there. Every GitHub read has a
@@ -1855,8 +1857,16 @@ the UI exists) run nightly (`schedule`) and on hand-started/release runs
   Windows inside `heavy.yml`.
 - Mutation covers every package in scope except the command-line
   programs under `cmd/`, which are tested end to end, like the Tier 2
-  coverage rule. Each package is a separate mutation run under the
-  same thread plan (E-68) and writes its own report.
+  coverage rule. Mutation runs in its own `mutation` job on 4 runners
+  at once (a matrix of shards 1 to 4), so one run fits its job time
+  (E-140). `scripts/mutate-shard.sh` deals each package's non-test Go
+  files to the shards, longest first to the shard with the fewest
+  lines, so every file is mutated by exactly one shard and the shards
+  take about the same time; `scripts/heavy-mutate.sh` runs the tool on
+  its shard with exclude flags for the other shards' files. Each
+  package of each shard is a separate mutation run under the same
+  thread plan (E-68), holds the same 95% thresholds, and writes its own
+  report; the report job gathers the reports of all 4 shards.
 - `lm-gate gotest --only DIRS` checks that every test of the scoped
   packages ran, so a scoped run cannot drop a test unseen (TC-18). An
   unknown folder is refused with exit 64.
@@ -1874,7 +1884,7 @@ the UI exists) run nightly (`schedule`) and on hand-started/release runs
   for `"$GITHUB_SHA"` and `main` fetched in `.github/workflows/heavy.yml`).
   A repeat failure comments on the open issue. The body names the commit,
   the run, the scope and its reason, the changed files when known, and
-  each mutation report, named after its package (`scripts/heavy-report.sh`,
+  each mutation report, named after its shard and package (`scripts/heavy-report.sh`,
   which refuses to run outside GitHub Actions). If the scope job
   failed, the body says to read its log. If that script or its
   checkout fails, a plain step still opens
@@ -2162,7 +2172,7 @@ journalled, and the commit still needs the signed receipt).
 | TC-121 | Hide a Go test from `go test ./...`: an `ignore ./sub` line in `go.mod`, a `_test.go` file in `package documentation`, a cgo test file in a cgo-off run; and list the tests of an integration file with and without the tag | The official run names each hidden test with "test <package> <Test> never ran in the official run"; the `ignore` line is also refused at commit with "a go.mod ignore line hides packages from go test ./..." and the documentation file with "Go never builds a file in package documentation, so its tests never run"; an integration file is expected only when the run passes `--tags integration` | 1, 2 |
 | TC-122 | Put a symlink (Linux) or a junction (Windows) inside the cache folder | The cache check refuses it with "the cache contains a link or reparse point" and never follows it | 1 |
 | TC-123 | Read every workflow under `.github/workflows/` | No step uses `actions/checkout`; each job that reads repository files (runs `go`, a script, or CodeQL) starts with `git init --object-format=sha256`, a fetch of `$GITHUB_SHA`, and a detached checkout; the published Scorecard job has no `run` step; every setup-go `go-version` equals the go.mod toolchain version | 2 |
-| TC-124 | Ask `scripts/cpu-plan.sh` for 1, 2, and all-cores threads per job, with `OMP_NUM_THREADS` and `OMP_THREAD_LIMIT` set; then for 0, `08`, `x`, `-1`, `2.5`, an empty value, a five-digit value, a 20-digit value, and one more than the cores; then give it a core count that is empty, zero, not a number, or too long; then change the heavy workflow's mutation step, or add a line that names Gremlins to any workflow | The plan prints cores divided by threads per job, counted from the machine and not from the two variables, so jobs x threads never exceeds the cores; each bad value or bad core count is refused with exit 3 and no output; the mutation step is pinned byte for byte by a test, takes `--workers`, `--map-workers`, and `--test-cpu` from `cpu-plan.sh`, exports `GOMAXPROCS`, and stops after 75 minutes (`timeout-minutes: 75`) inside its 90-minute job, so a stuck run fails loudly and the job still reports; any changed step, second run, or other line that names Gremlins in a `.yml` or `.yaml` workflow fails the test | 2 |
+| TC-124 | Ask `scripts/cpu-plan.sh` for 1, 2, and all-cores threads per job, with `OMP_NUM_THREADS` and `OMP_THREAD_LIMIT` set; then for 0, `08`, `x`, `-1`, `2.5`, an empty value, a five-digit value, a 20-digit value, and one more than the cores; then give it a core count that is empty, zero, not a number, or too long; then change the heavy workflow's mutation step, or add a line that names Gremlins to any workflow | The plan prints cores divided by threads per job, counted from the machine and not from the two variables, so jobs x threads never exceeds the cores; each bad value or bad core count is refused with exit 3 and no output; the mutation step and `scripts/heavy-mutate.sh`, the one script that runs Gremlins, are pinned byte for byte by a test; the script takes `--workers`, `--map-workers`, and `--test-cpu` from `cpu-plan.sh` and exports `GOMAXPROCS`, and the step stops after 75 minutes (`timeout-minutes: 75`) inside its 90-minute job, so a stuck run fails loudly and the job still reports; any changed step or script, second run, or other line that names Gremlins in a `.yml` or `.yaml` workflow or a `scripts/*.sh` file fails the test | 2 |
 | TC-125 | Start a release while a `ci-failure` issue is open | Release blocked; the reason names the issue, when built (4b) | Release |
 | TC-160 | Start a release on a green commit while the latest heavy run on `main` failed, even with no `ci-failure` issue open; once while the release commit has no passed full nightly or hand-started heavy run yet | Release blocked; the reason names the failed or missing run, when built (4b) | Release |
 | TC-161 | A heavy job fails because the runner was lost; once a job hits its own time limit; once the re-run loses its runner again; once the same job loses its runner again 10 days after the owner closed the issue; once the owner cancels the same job twice in 30 days; once one job's issue holds a lost runner and a real defect | Lost runner alone: one re-run, the owner is told, the agent waits for the re-run and, once it passes, the owner marks the issue `held-for-owner` and the agent keeps working without closing it, so it then blocks only releases; lost runner again on the re-run, or again within 30 days though the owner closed the earlier one: the agent searches for a repository cause (for example memory exhaustion) and fixes it with `Fixes #N` and a regression test when it changes more than documentation, or, if none is found, tells the owner and leaves the issue for the owner to close, and `main` stays red until a nightly or hand-started heavy run on `main` passes; the owner cancels the same job twice in 30 days: never re-counted, the owner closes the issue; time limit: fixed as a repository defect with `Fixes #N` and a regression test when it changes more than documentation; mixed: the `Fixes #N` push closes the issue, and a release stays blocked until a full nightly or hand-started heavy run on the release commit passes and `main` is green | 0 |
@@ -2180,7 +2190,7 @@ journalled, and the commit still needs the signed receipt).
 | TC-131 | Rename or delete a Rust function that a Lean theorem names, or remove the theorem name from its doc comment, without updating the links | Commit blocked, naming the theorem, when built | 1 |
 | TC-132 | Make a Kani harness find a panic, an overflow, or an out-of-bounds access | The heavy run fails and opens a `ci-failure` issue; the release is blocked, when built | 3 |
 | TC-133 | Stage a Go change with no `PASS` record from `security-review`, or a schema change missing `database-review` | Commit blocked, naming the skill | 1 |
-| TC-134 | Start `heavy-go.sh`, `heavy-report.sh`, `heavy-bench.sh`, `heavy-fuzz.sh`, or `heavy-repro.sh` on a developer PC outside GitHub Actions; then a CUDA kernel benchmark and a compute-sanitizer run | The five heavy scripts are refused before they start, with a plain reason; the CUDA runs are allowed; a future heavy script must do the same (4b) | 1 |
+| TC-134 | Start `heavy-go.sh`, `heavy-report.sh`, `heavy-bench.sh`, `heavy-fuzz.sh`, `heavy-repro.sh`, or `heavy-mutate.sh` on a developer PC outside GitHub Actions; then a CUDA kernel benchmark and a compute-sanitizer run | The six heavy scripts are refused before they start, with a plain reason; the CUDA runs are allowed; a future heavy script must do the same (4b) | 1 |
 | TC-135 | Run a CUDA test, a compute-sanitizer run, or a kernel benchmark on the local GPU | The owner gets an alert before (what, why, about how long, VRAM) and after (the result); the agent does not wait for a yes | 0 |
 | TC-136 | Add a 15% slowdown in the first of three commits made in one day | The heavy-run guard, comparing with the last green heavy-run commit, fails and names the commit range, when built (4b) | 3 |
 | TC-137 | Start the reviewers for a trusted change without Tier 1 and Tier 2 results, or with results for another tree hash | Each reviewer returns `VERDICT: FAIL` | 0 |
@@ -2248,6 +2258,7 @@ journalled, and the commit still needs the signed receipt).
 | TC-208 | Run `--no-compile` on a candidate with no `LICENSE` or no `.gitattributes`, while the working tree still has both | Each fails; the working-tree copy is never used | 2 |
 | TC-209 | Run `--no-compile` with `--report FILE`, on the staged index and with `--git-dir` on a bare scratch repository under `.cache/untrusted/` | The report names the revisions and lists every `SKIPPED (no-compile)` and `DEFERRED` line; the staged-index mode carries the staged change list, so a clean staged candidate exits 0; the exit code is 0 or 1, never 2, because no receipt is read or written; a later receipt check (`sign`, `verify-head`, or `verify-push`) still refuses the tree, because it has no signed receipt | 2 |
 | TC-218 | A candidate holds a file over 50,000,000 bytes, a tree over 2,000,000,000 bytes, the token `--no-compile` in `scripts/hooks/` or `lefthook.yml`, or has an unknown change list; `CheckUntrusted` gets no index | Each refused; the hook token names its own rule, apart from the gate-file rule | 2 |
+| TC-227 | Ask `scripts/mutate-shard.sh` for every shard of 4 of a package; then for more shards than files; then for shards `0`, `00`, `x`, `100`, and one past the count, a package outside the repository, a missing folder, a folder with no Go file, and a file name holding a character outside `A-Za-z0-9_.-`; then the edges `1 1` and `99 99`; then run `scripts/heavy-mutate.sh` with a stand-in `go` and tool, for a good shard, one shard of one, two packages, an empty package list, a shard that owns no file, and a bad shard | Every non-test Go file is kept by exactly one shard and the line totals differ by at most the longest file; a shard that owns no file prints `skip` and mutates nothing; each bad value is refused with exit 64 and no output; the run passes the other shards' files as exclude flags with dots escaped, names each report after its shard and place, passes no exclude flag when one shard owns every file, mutates nothing for an empty list or a `skip`, and stops before the tool runs when the plan fails, so a bad plan never mutates everything | 2 |
 
 Tier 0 means a review-process rule that the gate cannot observe. The
 receipt records the review run and session IDs so a human can audit it.
@@ -2323,7 +2334,7 @@ receipt records the review run and session IDs so a human can audit it.
 | E-65 | A Go test is hidden by any means the stream cannot show: a `go.mod` `ignore` line, a `package documentation` file, a folder `go test ./...` skips, a nested module, or a cgo file in a cgo-off run | `lm-gate gotest` reads every tracked `_test.go` file itself (`go/parser`, and `go/build` with cgo on and the run's tags) and lists every `Test` and `Fuzz` function the run should build on its platform. Each one without a run event is refused by name: "test <package> <Test> never ran in the official run". A build line or a platform file name also hides a file from the list, so the text rules refuse those (E-62, E-63). Deliberate forgery of run events stays a Known limit |
 | E-66 | The repository uses Git SHA-256 object names, which `actions/checkout` cannot fetch ("couldn't find remote ref") | Every workflow checks out with plain `git`: `git init --object-format=sha256`, fetch `$GITHUB_SHA`, detached checkout; the published Scorecard job reads through the GitHub API and has no checkout, since it allows no `run` step; a test refuses `actions/checkout` in any workflow |
 | E-67 | CI runs on GitHub machines that differ from the owner's PC: Linux file modes, the Windows built-in Administrator account, slower CPUs, and a Go toolchain that `setup-go` installs outside the cache root | Workflows pin Go to the exact go.mod toolchain version, and a test (TC-123) refuses any setup-go version that differs; test keys are mode 0600 on Linux; the Windows key check accepts `LA` only for a RID 500 owner; timing tests compare ratios, not wall-clock limits |
-| E-68 | A heavy run asks for more threads than the machine has, for example 20 mutation workers that each use 2 threads on 20 cores; tests queue for a core, and mutants that the tests would catch time out from waiting | `scripts/cpu-plan.sh` sets the job count to the cores divided by the threads per job and refuses any value that cannot fit or that Bash cannot compare; the run exports `GOMAXPROCS` so tests, test mapping, and compiles stay inside the budget; a test (TC-124) pins every workflow line that names Gremlins, so a hard-coded count needs a reviewed change to the test. Known limit: a run that hides the tool's name, a job-level setting such as `GOFLAGS`, or a written Gremlins config file is not seen by that test; workflow pins (REQ-00-106), the flag-name rule, and review cover them. Second known limit: the plan counts cores, not memory. The largest gate test holds about 512 MB, and each mutation job may run it, so 2 jobs on the pinned 4-core, 16 GB GitHub runner use about 1 GB; a change to a runner with more cores needs a memory cap in `scripts/cpu-plan.sh` in the same commit |
+| E-68 | A heavy run asks for more threads than the machine has, for example 20 mutation workers that each use 2 threads on 20 cores; tests queue for a core, and mutants that the tests would catch time out from waiting | `scripts/cpu-plan.sh` sets the job count to the cores divided by the threads per job and refuses any value that cannot fit or that Bash cannot compare; the run exports `GOMAXPROCS` so tests, test mapping, and compiles stay inside the budget; a test (TC-124) pins every workflow and script line that names Gremlins, so a hard-coded count needs a reviewed change to the test. Known limit: a run that hides the tool's name, a job-level setting such as `GOFLAGS`, or a written Gremlins config file is not seen by that test; workflow pins (REQ-00-106), the flag-name rule, and review cover them. Second known limit: the plan counts cores, not memory. The largest gate test holds about 512 MB, and each mutation job may run it, so 2 jobs on the pinned 4-core, 16 GB GitHub runner use about 1 GB; a change to a runner with more cores needs a memory cap in `scripts/cpu-plan.sh` in the same commit |
 | E-69 | The lint marker sits later in the line, as in `// reason NOLINT(x)` or `/* ok NOLINTNEXTLINE */`, where a rule that only looks right after the comment sign misses it | The marker is refused anywhere in a line of a source or config file, with its `NEXTLINE`, `BEGIN`, and `END` forms, in any letter case; the upper-case marker is also refused right after a letter, digit, or underscore, as in `// xNOLINT`, since clang-tidy reads it there; a longer word such as `nolintlint` is not the marker |
 | E-70 | Windows reads environment names in any case, so `git_dir` or `git_config_count` redirects Git even though the gate drops `GIT_DIR` and `GIT_CONFIG_*` | The gate compares every environment name in upper case on every platform before it starts Git |
 | E-71 | Two waves of Claude plugin checks overlap | Blocked; wait for the current wave of checks to end |
@@ -2389,6 +2400,7 @@ receipt records the review run and session IDs so a human can audit it.
 | E-131 | The candidate's base is not the local `HEAD`, or it does not merge cleanly (slice 2, planned) | `fetch-pr` or `adopt` refuses; the contributor rebases and the procedure starts again |
 | E-132 | `gh` cannot be read during `fetch-pr` or `ci-evidence` (slices 2 and 3, planned) | The step fails closed; nothing is fetched or accepted |
 | E-133 | `--no-compile` runs with `--git-dir`, and the badge-slug check needs the `origin` push URL | The URL is read from the trusted repository before the reader switches to the scratch repository; the scratch repository's config (it has no `origin`, and a hostile one could hold any value) is never read for it |
+| E-140 | One mutation run over the whole gate package outgrows the 90-minute heavy job (the 2026-12-14 nightly run was cancelled at 90 minutes; the step had taken 50 minutes before) | The `mutation` job runs 4 shards at once, each on about a quarter of the files, and every shard keeps the 95% thresholds; a shard that fails or times out fails its own job and the report job opens its issue; a plan that cannot be made stops the shard before the tool runs, so no shard silently mutates every file, and a package in the mutation list with no non-test Go file, the root package `.`, or a file name with any character outside `A-Za-z0-9_.-` (a space included), fails every shard closed rather than being skipped (TC-227). Each shard holds the 95% thresholds on its own share, which is stricter than one package-wide threshold, never looser. Files that cannot build on the runner (such as `_windows.go`) are left out by the tool in every shard, as before. The tool matches each exclude pattern against the file path from the module root (`internal/gate/a.go`), which the `(^|/)` prefix also allows to be absolute. `heavy-mutate.sh` refuses to start outside GitHub Actions, like the other heavy scripts (TC-134). Known limit: a nested package folder is reached by every shard; `internal/gate` has none, and the next nightly run's reports show each shard's files (checked at release) |
 
 ## 6. BDD scenarios
 
@@ -2730,7 +2742,7 @@ the path, and the owner re-authors any wanted change by hand.
 | REQ-00-018 | No GPL, AGPL, SSPL, or CC-BY-NC | TC-17 | E-01 |
 | REQ-00-019 | 100% of tests pass | TC-72 | E-01 |
 | REQ-00-020 | Coverage at least 95% | TC-19 | E-01 |
-| REQ-00-021 | Mutation at least 95% in Go (`gremlins`), Rust (`cargo-mutants`), and TypeScript (`@stryker-mutator/core`), never on more threads than the machine has (Tier 3 nightly/release) | TC-20, TC-87, TC-124 | E-01, E-68 |
+| REQ-00-021 | Mutation at least 95% in Go (`gremlins`), Rust (`cargo-mutants`), and TypeScript (`@stryker-mutator/core`), never on more threads than the machine has (Tier 3 nightly/release) | TC-20, TC-87, TC-124, TC-227 | E-01, E-68, E-140 |
 | REQ-00-022 | Zero suppressions | TC-21 | E-01, E-69 |
 | REQ-00-023 | No hook bypass | TC-22 | E-10 |
 | REQ-00-024 | The A1A6 path-scoped skill gate (up to all 44 skills) on every commit, push, and release | TC-23, TC-165 | E-01 |
