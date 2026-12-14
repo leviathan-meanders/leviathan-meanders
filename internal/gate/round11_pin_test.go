@@ -138,3 +138,57 @@ func TestRound11PinRefusals(t *testing.T) {
 		t.Fatal("a failed run must not write the skill pins")
 	}
 }
+
+// TestRound11PinPluginAndHooks verifies plugin pinning and hook approval.
+func TestRound11PinPluginAndHooks(t *testing.T) {
+	t.Parallel()
+	const xBody = "# x\n"
+	dir, pol := pinRepo(t, map[string]string{
+		"plugins/claude-leviathan/skills/x.md": xBody,
+	})
+	out, err := runPin(t, dir, "owner")
+	if err != nil || !strings.Contains(out, "plugin-pins.txt") {
+		t.Fatalf("lowercase plugin pin failed: %v\n%s", err, out)
+	}
+	want := sha256Hex([]byte(xBody)) +
+		"  plugins/claude-leviathan/skills/x.md\n"
+	got := readText(t, filepath.Join(pol, "plugin-pins.txt"))
+	if got != want {
+		t.Fatalf("plugin-pins.txt = %q, want %q", got, want)
+	}
+	dir2, pol2 := pinRepo(t, map[string]string{
+		"Plugins/Claude-Leviathan/Skills/Y.md": "# y\n",
+	})
+	if out, err := runPin(t, dir2, "owner"); err != nil {
+		t.Fatalf("mixed-case plugin pin failed: %v\n%s", err, out)
+	}
+	got2 := readText(t, filepath.Join(pol2, "plugin-pins.txt"))
+	if !strings.Contains(got2, "Plugins/Claude-Leviathan/Skills/Y.md") {
+		t.Fatalf("missing mixed-case plugin path:\n%s", got2)
+	}
+	const hPath = "plugins/claude-leviathan/Hooks/H.json"
+	const hBody = "{}\n"
+	dir3, pol3 := pinRepo(t, map[string]string{hPath: hBody})
+	out3, err3 := runPin(t, dir3, "owner")
+	if err3 == nil || !strings.Contains(out3, "plugin-hook-pins.txt") {
+		t.Fatalf("unpinned hook must fail: %v\n%s", err3, out3)
+	}
+	for _, f := range []string{"plugin-pins.txt", "pin-journal.txt"} {
+		if _, err := os.Stat(filepath.Join(pol3, f)); err == nil {
+			t.Fatalf("failed hook run must not write %s", f)
+		}
+	}
+	hookPins := filepath.Join(pol3, "plugin-hook-pins.txt")
+	writeFile(t, hookPins, strings.Repeat("0", 64)+"  "+hPath+"\n")
+	if out, err := runPin(t, dir3, "owner"); err == nil {
+		t.Fatalf("wrong hook hash must fail:\n%s", out)
+	}
+	writeFile(t, hookPins, sha256Hex([]byte(hBody))+"  "+hPath+"\n")
+	if out, err := runPin(t, dir3, "owner"); err != nil {
+		t.Fatalf("matching hook hash failed: %v\n%s", err, out)
+	}
+	pPath := filepath.Join(pol3, "plugin-pins.txt")
+	if _, err := os.Stat(pPath); err != nil {
+		t.Fatalf("plugin-pins.txt missing after approval: %v", err)
+	}
+}

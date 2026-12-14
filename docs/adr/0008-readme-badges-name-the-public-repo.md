@@ -55,8 +55,10 @@ already public on GitHub, so this reveals nothing new.
 ## Consequences
 
 - The badges show the real, current status.
-- A gate check that limits the slug to `README.md` is planned in Baby
-  Step 4b. Until it exists, reviewers check it by hand.
+- The Tier 1 `Badge slug` gate check (`CheckBadgeSlug`, `REQ-00-094`,
+  `TC-100`) enforces this rule automatically: the public `owner/repo`
+  slug is allowed only inside badge and link URLs in `README.md`, and
+  blocked everywhere else.
 
 ## Rollback
 

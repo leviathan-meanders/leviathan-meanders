@@ -49,12 +49,14 @@ func Check(root string, idx *Index, r *Report, o Options) {
 	if !o.CI {
 		CheckGatePins(root, idx, r)
 		CheckAgentPaths(root, idx, r)
+		CheckPluginPins(root, idx, r)
 	}
 	CheckWorkflows(root, idx, r)
 	CheckModes(idx, r)
 	CheckLicenseFile(idx, root, r)
 	CheckAttributes(root, idx, r)
 	CheckCaseDuplicates(idx, r)
+	CheckCacheOutputs(root, idx, r)
 	runIdx := idx
 	if o.Full {
 		full, err := FullIndex(root, idx)
@@ -69,6 +71,8 @@ func Check(root string, idx *Index, r *Report, o Options) {
 		checkEntry(e, m, r)
 	}
 	CheckSpecs(runIdx, r)
+	CheckBuildTools(runIdx, r)
+	CheckBadgeSlug(root, runIdx, r)
 	CheckCache(root, r)
 }
 

@@ -16,7 +16,13 @@ fi
 
 ROOT="$(git rev-parse --show-toplevel)" || exit 1
 cd "$ROOT" || exit 1
-mkdir -p "$ROOT/.cache" || exit 1
+mkdir -p "$ROOT/.cache/tmp" || exit 1
+export TMPDIR="$ROOT/.cache/tmp"
+WTMP="$TMPDIR"
+if command -v cygpath >/dev/null 2>&1; then
+  WTMP="$(cygpath -w "$TMPDIR")" || exit 1
+fi
+export TMP="$WTMP" TEMP="$WTMP" GOTMPDIR="$WTMP"
 # Remove build folders that SIGKILLed runs left more than an hour
 # ago. Keep in sync with gate.sh and tier2.sh.
 now="$(date +%s)"

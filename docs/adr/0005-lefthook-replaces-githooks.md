@@ -93,7 +93,10 @@ size.
 ## Consequences
 
 - Easier: one config file, `lefthook install` sets up a clone.
-- Harder: the gate must parse and check `lefthook.yml` for bypass keys.
+- Harder: `CheckBuildTools` (`internal/gate/build_tools_cfg.go`,
+  `REQ-00-093`, `TC-99`) is now live at Tier 1 to enforce `lefthook`
+  bypass and pin checks, while moving `.githooks/` to `lefthook.yml`
+  and `scripts/hooks/` remains planned in Baby Step 4b.
 - `AGENTS.md` section 13 changes from `core.hooksPath` to
   `lefthook install` when the move lands in Baby Step 4b.
 

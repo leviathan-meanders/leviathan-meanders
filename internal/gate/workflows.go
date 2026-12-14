@@ -37,7 +37,7 @@ func CheckAgentPaths(root string, idx *Index, r *Report) {
 	}
 	paths := make([]string, 0, len(pins))
 	for p := range idx.Paths {
-		if isAgentConfig(p) {
+		if isAgentConfig(p) && !isPluginPath(p) {
 			r.Fail(p, 0, "an unapproved agent config is staged",
 				"remove it")
 			return

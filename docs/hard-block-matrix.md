@@ -15,7 +15,7 @@ hook. `n/a` means the rule does not apply to this repository.
 
 | Rule | Meanders | Leviathan | Ours | Status |
 |---|---|---|---|---|
-| 100% tests pass | yes | yes | yes (incl. Tier 2 parallel `internal/gate` tests + SHA-256 bare-remote hook E2E `hook_bare_e2e_test.go`) | push |
+| 100% tests pass | yes | yes | yes (incl. Tier 2 parallel `internal/gate` tests, `scripts/tier2.sh` clean-tree/`write-tree` guard, + SHA-256 bare-remote hook E2E `hook_bare_e2e_test.go`) | push |
 | Flaky-test hunt (shuffle and count) | yes | yes | `scripts/heavy-go.sh flaky` (`heavy.yml`) | nightly |
 | Bare-remote hook E2E (SHA-256) | no | yes | `hook_bare_e2e_test.go` | push |
 | No skipped or disabled tests | yes | yes | yes | gate |
@@ -31,7 +31,7 @@ hook. `n/a` means the rule does not apply to this repository.
 | Code security scan | yes | yes | CodeQL | ci |
 | Benchmarks on hot paths | yes | yes | matcher only | nightly (10% guard in full nightly/release runs) |
 | One branch, no force-push | yes | yes | yes | policy |
-| No hook bypass | yes | yes | yes | policy |
+| No hook bypass | yes | yes | yes (`lefthook.yml` `skip`/`only`, `lefthook-local.*`, `LEFTHOOK=0`, and `LEFTHOOK_EXCLUDE` at gate; `--no-verify` by policy) | gate (lefthook bypass) / policy |
 | Deterministic builds | yes | yes | `scripts/heavy-repro.sh` (`heavy.yml`) | nightly |
 | Rust safety evidence (clippy, deny, audit, fuzz, mutants, Miri, Kani) | no | no | planned: fast checks at commit, heavy checks nightly and at release (ADR-0018, ADR-0020) | later |
 | MISRA C++:2023 (rule-mapped clang-tidy profile plus the misra-safety-rules review) | no | yes | planned: every commit that changes CUDA code, a changed link or submodule, a doubtful path, or an unknown change (ADR-0018) | later |
@@ -39,10 +39,10 @@ hook. `n/a` means the rule does not apply to this repository.
 | Official release needs every test, skill, and proof green | no | no | planned: `lm-gate release` before GoReleaser (4b), after a full nightly or hand-started run on the exact commit; packaging after spec 10 (ADR-0018) | later |
 | CUDA compute-sanitizer and MC/DC | no | yes | planned, local GPU | later |
 | WSL banned; children run with `"$BASH"` | not covered | not covered | gate.sh, tier2.sh, ci-check.sh refuse WSL (ADR-0010) | gate (token scan: later) |
-| One cache root, 4 GB, 7-day prune | no cap found | 2 GB | 4,000,000,000 bytes | gate (one-root check: later) |
-| Build and test outputs inside the cache budget; whole-unit prune; 80% warning | not covered | not covered | ADR-0003 items 9 to 16 | later (4b) |
+| One cache root, 4 GB, 7-day prune | no cap found | 2 GB | 4,000,000,000 bytes | gate |
+| Build and test outputs inside the cache budget; whole-unit prune; 80% warning | not covered | not covered | ADR-0003 items 9 to 16 (Tier 1 checks incl. stray `target`/`dist`/`engine_rust/target`/`ui/dist` + `TMPDIR`/`GOTMPDIR` + home-write unit audit; Tier 3 CI audit and installed cache later) | gate (Tier 3 CI audit: later) |
 | No shipped crate with hidden C, C++, or assembly | not covered | not covered | ADR-0011, `cargo deny` bans | later (engine) |
-| Pinned build tools (spec 00 §3.4 Build pins row) | no | no | planned | later |
+| Pinned build tools (spec 00 §3.4 Build pins row) | no | no | yes (Buck2/lefthook/GoReleaser pins, unpinned download, local-only, hook-bypass, and GoReleaser packaging-only checks incl. explicit `release.disable: true`) | gate |
 | Reproducible release | yes | yes | planned | later |
 | Open P0/P1 issues block | yes | no | no | n/a |
 | Heavy-run failure blocks all | yes | no | freezes every commit except its fix until `main` is green (latest nightly/manual heavy run passed + no blocking issue), and blocks releases (ADR-0020); built in 4b as the commit-msg and pre-push hooks | hook (release gate: later) |

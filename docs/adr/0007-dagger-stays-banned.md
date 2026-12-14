@@ -54,9 +54,10 @@ GitHub Actions cover that need without containers.
 
 - One build graph (Buck2), no container engine to install, stop, or
   update.
-- The gate's container check keeps rejecting container files. Adding
-  `dagger.json` to that list is planned with the Buck2 checks in Baby
-  Step 4b.
+- The gate's container check keeps rejecting container files, and the
+  Tier 1 `CheckBuildTools` gate check (`internal/gate/build_tools.go`,
+  `REQ-00-089`, `TC-94`) now blocks `dagger.json`, `dagger.cue`, and
+  `.dagger/`.
 
 ## Rollback
 

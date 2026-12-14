@@ -17,6 +17,14 @@ fi
 
 ROOT="$(git rev-parse --show-toplevel)" || exit 1
 CACHE="$ROOT/.cache"
+mkdir -p "$CACHE/tmp" || exit 1
+export TMPDIR="$CACHE/tmp"
+WTMP="$TMPDIR"
+if command -v cygpath >/dev/null 2>&1; then
+  WTMP="$(cygpath -w "$TMPDIR")" || exit 1
+fi
+export TMP="$WTMP" TEMP="$WTMP" GOTMPDIR="$WTMP"
+
 VAULT="$(cd "$ROOT/.." && pwd)/leviathan-meanders-vault"
 PINS="$VAULT/policy/gate-pins.txt"
 EXE=""
@@ -33,9 +41,12 @@ fail() {
 [ -f "$PINS" ] || fail "the gate pins are missing" \
   "restore the vault pins"
 
-ACT="$(mktemp "${TMPDIR:-/tmp}/lm-act.XXXXXX")" || exit 1
-EXP="$(mktemp "${TMPDIR:-/tmp}/lm-exp.XXXXXX")" || exit 1
-trap 'rm -f "$ACT" "$EXP"' EXIT
+ACT=""
+EXP=""
+SNAP=""
+trap 'rm -rf "$SNAP" "$ACT" "$EXP"' EXIT
+ACT="$(mktemp "$CACHE/tmp/lm-act.XXXXXX")" || exit 1
+EXP="$(mktemp "$CACHE/tmp/lm-exp.XXXXXX")" || exit 1
 
 git -C "$ROOT" ls-files -s -- go.mod cmd/lm-gate internal/gate |
   awk '{ print $2 "  " $4 }' | sort > "$ACT" || exit 1
@@ -51,7 +62,6 @@ ACTUAL="$(git -C "$ROOT" rev-parse :scripts/gate.sh)"
   "the gate launcher differs from the vault pins" \
   "owner review, then re-pin"
 
-mkdir -p "$CACHE" || exit 1
 # A run killed by SIGKILL (for example after timeout's kill-after)
 # skips its EXIT trap. Remove snapshot folders such runs left behind
 # more than an hour ago. Keep in sync with ci-check.sh and tier2.sh.

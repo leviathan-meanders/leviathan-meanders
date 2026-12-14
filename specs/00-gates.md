@@ -327,10 +327,10 @@ gets no results, or results for another tree, reports `FAIL` (E-77). Untrusted i
 way: until its procedure exists it is refused. Tier 2 runs on the working tree,
 so its results count for a review only if the working tree equals the
 index for the whole run: no unstaged change and no untracked file
-outside `.gitignore`. If the script cannot show that, the results are
-not used and it names the file. The author records the `git
-write-tree` hash next to the Tier 2 output; `scripts/tier2.sh`
-printing that hash and enforcing this rule is planned (4b).
+outside `.gitignore`. `scripts/tier2.sh` enforces this clean-worktree
+rule before tests run, prints and labels its output with the
+`git write-tree` hash, and re-checks the tree after the run so any
+mid-run change fails and names the file (`TC-140`).
 
 Untrusted input is never run on the developer PC before it is
 reviewed; GitHub CI runs a fork pull request's non-secret checks on a
@@ -487,13 +487,13 @@ adversarial session equal to the author session.
 | Index modes | Hooks and `scripts/*.sh` are `100755`; no symlink or gitlink | 1 |
 | Scripts | A `.sh`, `.bash`, or hook file starts with a Bash shebang | 1 |
 | Cache | One root; at most 4,000,000,000 bytes, 200,000 entries, 7-day prune | 1 |
-| Cache root | A second tracked cache root is rejected | 1 (planned, 4b) |
-| Cache audit | No build writes a cache outside `{CACHE_ROOT}` | 3 (planned) |
-| Build pins | Buck2, reindeer, lefthook, GoReleaser, rustup (it never installs a toolchain by itself), elan and the Lean toolchain (elan never auto-downloads), Kani with its CBMC bundle, `clang-tidy` and `clang-format`, cargo-deny, cargo-audit, cargo-fuzz, cargo-mutants, and the CUDA toolkit (`nvcc` and compute-sanitizer) are pinned by version and SHA-256; each fetch follows the download rules of the §3.5.4 Restore row (own time-out, temporary folder then rename, a completion marker); a missing or mismatched tool fails closed; no unpinned download | 1 (planned, 4b) |
-| Local only | No remote execution, remote cache, container, Bazel, Dagger, or self-hosted runner | 1 (planned, 4b) |
-| Plugin pins | Claude plugin files match the owner plugin pin list; plugin hooks blocked unless pinned | 1 (planned, 4b) |
-| Hook bypass | `lefthook.yml` has no `skip` or `only`; no tracked `lefthook-local.yml` | 1 (planned, 4b) |
-| Badge slug | The public `owner/repo` slug appears only in `README.md` | 1 (planned, 4b) |
+| Cache root | A second tracked cache root is rejected | 1 |
+| Cache audit | No build writes a cache outside `{CACHE_ROOT}` | 3 (planned; home-write unit audit at 2) |
+| Build pins | Buck2, lefthook, and GoReleaser pins (ADR-0002, ADR-0005, ADR-0006) and unpinned-download checks (including `rustup`/`elan` auto-install guards) are live at Tier 1; spec-01 tool pins (`reindeer`, Kani with its CBMC bundle, `clang-tidy` and `clang-format`, `cargo-deny`, `cargo-audit`, `cargo-fuzz`, `cargo-mutants`, and the CUDA toolkit `nvcc` and compute-sanitizer) and §3.5.4 restore rules (own time-out, temporary folder then rename, a completion marker, and missing-or-mismatched tool refusal) join when those folders land | 1 (ADR-0002/0005/0006 pins and unpinned downloads live; spec-01 tool pins and §3.5.4 restore planned) |
+| Local only | No remote execution, remote cache, container, Bazel, Dagger, or self-hosted runner | 1 |
+| Plugin pins | Claude plugin files match the owner plugin pin list; plugin hooks blocked unless pinned | 1 |
+| Hook bypass | `lefthook.yml` has no `skip` or `only`; no tracked `lefthook-local.yml`; `LEFTHOOK=0` refused | 1 |
+| Badge slug | The public `owner/repo` slug appears only inside badge/link URLs in `README.md` | 1 |
 | Secrets | No keys, tokens, `.env`, or private paths | 1 |
 | Privacy | No real domain or site name; use the private deny-list | 1 |
 | License | The `LICENSE` file is Apache-2.0; source files carry SPDX | 1 |
@@ -516,8 +516,8 @@ adversarial session equal to the author session.
 | Dependencies | No GPL, AGPL, SSPL, or CC-BY-NC dependency; `cargo deny` for Rust | 3 (planned); the Rust part also at 1 through the Rust fast evidence row |
 | Hot paths | No Go or C++ CPU implementation of a hot-path algorithm | 3 (planned) |
 | Native code | No shipped Rust crate that compiles C, C++, or assembly unless ADR-0011 names an exception; `cargo deny` bans the ADR-0011 list | 3 (planned); the `cargo deny` part also at 1 through the Rust fast evidence row |
-| Build outputs | No build or test output outside `{CACHE_ROOT}` except the ADR-0003 list (`buck-out/`, `ui/node_modules/`, the Buck2 daemon home), which counts in the cap | 1 (planned, 4b) |
-| Cache warning | A warning when the cache passes 80% of the cap (3,200,000,000 bytes) | 1 (planned, 4b) |
+| Build outputs | No build or test output outside `{CACHE_ROOT}` except the ADR-0003 list (`buck-out/`, `ui/node_modules/`, the Buck2 daemon home), which counts in the cap | 1 |
+| Cache warning | A warning when the cache passes 80% of the cap (3,200,000,000 bytes) | 1 |
 | Rust fast evidence | `cargo fmt --check`, `cargo clippy -D warnings`, `cargo deny check`, and `cargo audit` on the changed crates; a missing tool fails closed once `engine_rust/` exists | 1 (planned) |
 | Rust tests | `cargo test` passes | 2 (planned) |
 | Rust evidence | `cargo fmt --check`, `cargo clippy -D warnings`, `cargo deny check`, and `cargo audit` over the whole workspace, plus fuzz, mutants, Miri, and Kani (§3.5.1) | 3 (planned) |
@@ -562,11 +562,19 @@ build outputs, test temp files (`TMPDIR`, `TMP`, `TEMP`, and
 reports, fuzz corpora, mutation output, and tool state. Three folders
 may sit outside it and count in the cap instead: `buck-out/` (its
 name is hard-coded), `ui/node_modules/` (links only), and the Buck2
-daemon home unless spec 01 redirects it (ADR-0003 item 11). Pruning
-removes whole units, never half of one, and never while a build holds
-the cache lock. Each tool's own clean runs first. These rules are
-planned for Baby Step 4b (ADR-0003 items 9 to 16); today the gate
-prunes single files by age.
+daemon home unless spec 01 redirects it (ADR-0003 item 11). The gate
+rejects a second tracked cache root and stray build-output folders
+(`target/`, `dist/`, etc.) outside `{CACHE_ROOT}` and that list, counts
+`buck-out/` and `ui/node_modules/` in the cap, warns when the cache
+passes 80% (`3,200,000,000` bytes), skips pruning while a build holds the
+cache lock, and prunes whole old units (never half of one, while still
+keeping Go's build and module caches intact unless cleaned as a whole
+unit). Gate and Tier 2 scripts redirect `TMPDIR`, `TMP`, `TEMP`, and
+`GOTMPDIR` into `{CACHE_ROOT}/tmp`, verified by `TestTier2TreeCleanAndTmp`
+(`tier2_tree_test.go`) for `scripts/tier2.sh` temp redirection and
+`TestCacheAuditNoHomeWrites` (`cache_audit_test.go`) for home-write
+isolation. Automated Tier 3 CI build-leak auditing and the installed
+cache folder remain Tier 3 / future checks.
 
 The cache check measures `./.cache/` at Tier 1. The installed cache
 folder is measured at Tier 3, because it does not exist on a
@@ -1066,8 +1074,11 @@ check, add an axiom, or move a toolchain without the owner's re-pin
 - `lm stop` stops any Buck2 daemon. Stopped means 0% CPU, RAM, and
   VRAM.
 
-These checks are planned in Baby Step 4b. Until then reviewers apply
-them by hand and no machine pass is claimed.
+These Tier 1 checks (`Build pins`, `Local only`, `Hook bypass`, and the
+GoReleaser packaging-only guard) are live in the gate. Moving
+`.githooks/` to `lefthook.yml` and `scripts/hooks/`, and `lm stop`
+stopping a Buck2 daemon once Buck2 is wired, remain planned (`ROADMAP.md`
+Baby Step 4b / spec 10).
 
 ### 3.7 Claude plugin gate
 
@@ -1085,12 +1096,13 @@ them by hand and no machine pass is claimed.
 - The blueprint and master prompt are plain Markdown files. Claude may
   edit them; the owner reviews each change.
 
-The plugin pin check is planned in Baby Step 4b. Until then reviewers
-apply these rules by hand, and the gate refuses every agent config
-outright (`isAgentConfig` in `internal/gate/workflows.go`): a
-`.mcp.json` at any depth, any `.claude-plugin/` folder, and the
-plugin's `commands/`, `agents/`, `hooks/`, and `skills/checks/`
-files, among the other agent folders and files it lists.
+The plugin pin check (`CheckPluginPins`) is live at Tier 1: it verifies
+`plugins/claude-leviathan/` files against `{VAULT}/policy/plugin-pins.txt`
+and blocks plugin hooks unless pinned by name and hash in
+`{VAULT}/policy/plugin-hook-pins.txt`. `plugins/claude-leviathan/`
+itself is added in Baby Step 6; meanwhile `isAgentConfig` in
+`internal/gate/workflows.go` continues to block unapproved agent configs
+across the rest of the tree.
 
 ### 3.8 Spec gate
 
@@ -1611,8 +1623,11 @@ and waivers are Tier 3.
 Tier 2 (push) runs the full test suite (with parallelized `internal/gate`
 tests via `t.Parallel()`, per-root `sync.Map` `vaultOverrides` in
 `text.go`, and `sync.Once` fixture template caching in
-`tpl_cache_test.go`, plus SHA-256 bare-remote hook E2E tests in
-`hook_bare_e2e_test.go`) and 95% statement coverage for `internal/gate`.
+`tpl_cache_test.go`, SHA-256 bare-remote hook E2E tests in
+`hook_bare_e2e_test.go`, and the home-write cache unit audit), enforces
+clean working-tree equality and `git write-tree` hash labeling in
+`scripts/tier2.sh` (`TC-140`), and checks 95% statement coverage for
+`internal/gate`.
 
 Tier 3 (nightly and on demand/release, ADR-0020) runs the built
 checks on Ubuntu in full mode (§3.9.3):
@@ -1634,12 +1649,12 @@ the Rust official run, `scripts/rust-check.sh` with `env -i`,
 `cargo fmt --check`, forbid-level `cargo clippy --all-targets
 --all-features --locked`, and `cargo test -- --include-ignored`
 (3.4.1, Baby Step 4b),
-CUDA evidence (3.5.2), the build-tool checks (3.6), the plugin pins
-(3.7), the older-commit reopen check (3.9.1), the release gate (3.9.2),
+CUDA evidence (3.5.2), the older-commit reopen check (3.9.1), the
+release gate (3.9.2),
 the untrusted-input procedure with `lm-gate check --no-compile`
 (3.2), the Windows Job Object supervisor
 (3.1), the Rust fast evidence, MISRA, and Lean checks (3.4, 3.5.4), the
-second-cache-root check and the cache audit,
+automated Tier 3 CI cache audit,
 dependency licenses, the requirement trace, one-owner-per-value,
 overlap checks, waivers, SBOM, full reproducible release packaging
 (while `scripts/heavy-repro.sh` verifies `cmd/lm-gate` determinism in
@@ -1769,17 +1784,17 @@ journalled, and the commit still needs the signed receipt).
 | TC-87 | Drop `cargo-mutants` score on Rust code, or `@stryker-mutator/core` score on TypeScript code, below 95% | Blocked when built (Tier 3 nightly/release) | 3 |
 | TC-88 | Add a CUDA kernel without a compute-sanitizer result | Blocked when built | Local |
 | TC-89 | Add a C++ file outside `engine_cuda/`, or a Rust file outside `engine_rust/` | Blocked | 1 |
-| TC-90 | Track a second cache root, for example a committed cache folder | Blocked when built (4b) | 1 |
-| TC-91 | Run a build that writes a cache to the home folder | Blocked when built | 3 |
-| TC-92 | Fetch Buck2, reindeer, lefthook, GoReleaser, rustup, elan, a Lean toolchain, Kani, CBMC, `clang-tidy`, `clang-format`, cargo-deny, cargo-audit, cargo-fuzz, cargo-mutants, or the CUDA toolkit without the pinned SHA-256, or let elan or rustup download a toolchain by itself | Blocked when built (4b) | 1 |
-| TC-93 | Enable Buck2 remote execution or a remote cache | Blocked when built (4b) | 1 |
-| TC-94 | Stage a Bazel file or a `dagger.json` | Blocked when built (4b) | 1 |
+| TC-90 | Track a second cache root, for example a committed cache folder | Blocked | 1 |
+| TC-91 | Run a build that writes a cache to the home folder | Blocked when built (Tier 3 CI cache audit; Tier 2 unit audit verifies temp and Go cache redirection) | 3 |
+| TC-92 | Fetch Buck2, reindeer, lefthook, GoReleaser, rustup, elan, a Lean toolchain, Kani, CBMC, `clang-tidy`, `clang-format`, cargo-deny, cargo-audit, cargo-fuzz, cargo-mutants, or the CUDA toolkit without the pinned SHA-256, or let elan or rustup download a toolchain by itself | Blocked | 1 |
+| TC-93 | Enable Buck2 remote execution or a remote cache | Blocked | 1 |
+| TC-94 | Stage a Bazel file or a `dagger.json` | Blocked | 1 |
 | TC-95 | Run `lm stop` and leave the Buck2 daemon running | Blocked when built | 3 |
-| TC-96 | Change a pinned Claude plugin file without re-pinning | Blocked when built (4b) | 1 |
-| TC-97 | Add an unpinned Claude plugin hook | Blocked when built (4b) | 1 |
+| TC-96 | Change a pinned Claude plugin file without re-pinning | Blocked | 1 |
+| TC-97 | Add an unpinned Claude plugin hook | Blocked | 1 |
 | TC-98 | Add a spreadsheet or local ledger to the Claude plugin | Blocked by review | 0 |
-| TC-99 | Add `skip` or `only` to `lefthook.yml`, or track `lefthook-local.yml` | Blocked when built (4b) | 1 |
-| TC-100 | Put the public `owner/repo` slug in a file other than `README.md` | Blocked when built (4b) | 1 |
+| TC-99 | Add `skip` or `only` to `lefthook.yml`, or track `lefthook-local.yml` | Blocked | 1 |
+| TC-100 | Put the public `owner/repo` slug outside badge/link URLs in `README.md` or in any other file | Blocked | 1 |
 | TC-101 | Fail one heavy job on `main` | One `ci-failure` issue for that job, reopened if closed (§3.9.3) | 3 |
 | TC-102 | Commit and push a feature while a blocking `ci-failure` issue is open (not one held for the owner under E-97), and once while the latest heavy run on `main` failed (even on an earlier commit); compare with an earlier passed heavy run and no blocking issue | The commit-msg hook refuses a feature commit on a red or incomplete run or blocking issue (only `Fixes #N` plus a regression test is allowed when a blocking issue is open, or a test fix without a closing keyword when none is open); a passed latest run on an earlier commit allows normal feature commits; a release always stays blocked without a passed run on the release commit | 1 |
 | TC-103 | Commit `Fixes #N` for an open `ci-failure` issue with a regression test; a nightly or hand-started heavy run on or after the fix fails the same job | The commit passes and closes the issue; the repeat failure reopens it | 1 |
@@ -1787,10 +1802,10 @@ journalled, and the commit still needs the signed receipt).
 | TC-105 | Remove the Rust engine while a CUDA job runs | Typed error and Repair action; no fallback, when built | 3 |
 | TC-106 | Run `scripts/gate.sh`, `scripts/tier2.sh`, or `scripts/ci-check.sh` inside WSL | Fails with "WSL is banned" | 1 |
 | TC-107 | Stage a script that calls `wsl` or runs a bare `bash` child | Blocked when built (4b) | 1 |
-| TC-108 | Leave a `target/` or `dist/` build folder outside `{CACHE_ROOT}` | Blocked when built (4b) | 1 |
-| TC-109 | Fill the cache to 3,300,000,000 bytes | Passes with an 80% warning, when built (4b) | 1 |
+| TC-108 | Leave a `target/` or `dist/` build folder outside `{CACHE_ROOT}` | Blocked | 1 |
+| TC-109 | Fill the cache to 3,300,000,000 bytes | Passes with an 80% warning | 1 |
 | TC-110 | Add a shipped crate that pulls `zstd-sys` or `onig_sys` | Blocked by `cargo deny`, when built | 3 |
-| TC-111 | Age one file of a toolchain past 7 days | The whole toolchain stays or goes, never half, when built (4b) | 1 |
+| TC-111 | Age one file of a toolchain past 7 days | The whole toolchain stays or goes, never half | 1 |
 | TC-112 | Commit with `git commit -a` or a pathspec | Blocked: partial index commit; a plain commit passes the check | 1 |
 | TC-113 | Pipe a pre-push line whose object ID is not hex | Fails with "bad pre-push input" | 2 |
 | TC-114 | Push with untracked files, or with `main` not checked out | Blocked before Tier 2 runs | 2 |
@@ -1827,7 +1842,7 @@ journalled, and the commit still needs the signed receipt).
 | TC-137 | Start the reviewers for a trusted change without Tier 1 and Tier 2 results, or with results for another tree hash | Each reviewer returns `VERDICT: FAIL` | 0 |
 | TC-138 | Commit a Rust change with the local advisory database 2 days old and the network up; 8 days old and no network; 3 days old and no network | The first fetches a fresh copy and passes; the second is blocked, naming the fetch command; the third: the advisory check passes offline with a warning, but the commit itself is not made, because the freeze cannot read GitHub (E-09, TC-163) and the commit-msg hook refuses it | 1 |
 | TC-139 | A fork pull request arrives before the untrusted-input procedure is built, adding `.githooks/post-index-change` and a `build.rs` that writes a file | It is closed with a note; nothing of it is fetched into the working tree or run on the developer PC; nothing is written there | 0 |
-| TC-140 | Run the fast checks for a review with an unstaged edit or an untracked `.go` file, and once with a file that changes during the run | The author does not use the results, because they do not match the frozen tree; the Tier 2 script refuses the run, names the file, and labels its results with the tree hash it tested, when built (4b) | 0 |
+| TC-140 | Run the fast checks for a review with an unstaged edit or an untracked `.go` file, and once with a file that changes during the run | The author does not use the results, because they do not match the frozen tree; the Tier 2 script refuses the run, names the file, and labels its results with the `git write-tree` hash it tested | 0, 2 |
 | TC-141 | Commit a Rust change after a fresh clone, once with the network up and once offline; then prune the pinned Rust toolchain and commit again, online and offline, and once killing the restore mid-unpack | Online: `cargo fetch --locked` and one warm-up build run first under the 30-minute limit, then the check passes; offline: blocked, naming `cargo fetch --locked`  (or `rustup toolchain install` for a missing toolchain); after the kill: the leftover folder is deleted and the restore runs again; when built | 1 |
 | TC-142 | Stage a change that adds a third-party crate to `Cargo.lock` before the untrusted-input procedure is built | The author stops before staging and tells the owner; nothing is staged, built, or checked; if it is staged anyway, every reviewer reports FAIL | 0 |
 | TC-143 | During packaging, move the tag; edit a file and undo the edit; once kill packaging | The package is built from the recorded commit; the moved tag fails `--after`; the kill leaves no partial output in the release folder; when built (after spec 10 is approved, §3.9.2) | Release |
@@ -1904,13 +1919,13 @@ receipt records the review run and session IDs so a human can audit it.
 | E-28 | A reviewer tries to run a test or a build | Not allowed; it reads only and cites the fast-check results |
 | E-29 | No GPU on the machine or runner | There is no CUDA job on GitHub, so none is skipped; CUDA evidence comes only from the local RTX 3050 run, and the release gate reads that run (§3.9.2) |
 | E-30 | Buck2 daemon still running after `lm stop` | Stop it; a leftover daemon fails the stop check (planned) |
-| E-31 | A tool ignores its cache variable | The cache audit finds the stray folder and fails (planned) |
+| E-31 | A tool ignores its cache variable | The Tier 2 unit audit catches temp and Go-cache redirection leaks; the Tier 3 CI cache audit finds stray folders (planned) |
 | E-32 | GitHub is unreachable or hangs at release | Every read has a time-out; the gate prints "release blocked" and exits; the owner runs it again later |
 | E-33 | A `ci-failure` issue closed without a fix | The next failing run reopens it |
 | E-34 | A Rust panic inside an FFI call | Caught at the boundary and returned as an error code |
 | E-35 | The WSL `bash.exe` comes first on the Windows `PATH` | Scripts use `"$BASH"`, so WSL never starts |
-| E-36 | A tool ignores its cache variable and writes to the home folder | The cache audit fails, when built (4b) |
-| E-37 | `buck-out/` grows past the budget | It counts in the cap and Buck2's 7-day stale clean runs first, when built (4b) |
+| E-36 | A tool ignores its cache variable and writes to the home folder | The Tier 2 unit audit verifies temp and Go-cache redirection; the automated Tier 3 CI cache audit fails, when built |
+| E-37 | `buck-out/` grows past the budget | It counts in the cap, and Buck2's 7-day stale clean runs first once Buck2 is in use |
 | E-38 | Go's toolchain and module files are older than 7 days | The gate never deletes a read-only file or anything inside Go's build or module cache, so they stay whole and count in the cap |
 | E-39 | A crate update adds a C build script to a pure-Rust dependency | Until the untrusted-input procedure exists, crate updates are refused (E-82); after that, `cargo deny` and the reviewer block it until ADR-0011 names it |
 | E-40 | Git sets `GIT_INDEX_FILE` for every pre-commit hook | Only the main index passes; a lock or temp index is refused |
@@ -2081,8 +2096,10 @@ Then the commit is blocked with "cache is 4100000000 bytes; limit is
 
 **BDD-16: An unpinned build tool.**
 Given a script downloads Buck2 without the pinned SHA-256,
-When the build-tool check is built and the gate runs,
-Then the commit is blocked with "Build tools must be pinned."
+When the commit gate runs,
+Then the commit is blocked with "lacks SHA-256 (REQ-00-088)" (for a
+named ADR archive) or "unpinned buck2 (REQ-00-088)" (for a generic
+download).
 
 **BDD-17: An unsafe block without a reason.**
 Given a Rust file adds an `unsafe` block with no `// SAFETY:` comment,
@@ -2091,7 +2108,7 @@ Then the run fails and a `ci-failure` issue is opened.
 
 **BDD-18: A plugin hook.**
 Given a contributor adds `hooks/hooks.json` to the Claude plugin,
-When the plugin pin check is built and the gate runs,
+When the commit gate runs,
 Then the commit is blocked unless the owner pinned that hook by name
 and hash.
 
@@ -2113,10 +2130,16 @@ Then it stops with "WSL is banned (ADR-0010)" before any check runs.
 
 **BDD-21: A stray build folder.**
 Given a developer ran `cargo build` without `CARGO_TARGET_DIR` and a
-`target/` folder appeared at the repository root,
+`target/` folder appeared at the repository root (or a stray
+`engine_rust/target/`, `ui/dist/`, or banned cache folder such as
+`.gocache/` appears outside `./.cache/`),
 When the developer commits,
-Then the gate fails with the folder name and the fix "point
-`CARGO_TARGET_DIR` into `{CACHE_ROOT}`" (when built, Baby Step 4b).
+Then the gate fails with "stray build output outside ./.cache" (or
+"second cache root outside ./.cache" for a banned cache folder), names
+the folder, and gives the fix "move build outputs under ./.cache and
+remove target" (or "move caches under ./.cache and remove .gocache", or
+the matching folder name; for tracked entries, "move caches under
+./.cache and remove from Git").
 
 **BDD-22: An unpinned script.**
 Given an agent adds `scripts/fast-test.sh` and the owner has not
@@ -2339,7 +2362,7 @@ on demand (`workflow_dispatch`, ADR-0020) in full mode.
 | REQ-00-091 | Claude plugin files match the owner plugin pins; hooks blocked unless pinned | TC-96, TC-97 | E-08 |
 | REQ-00-092 | The Claude plugin keeps no second ledger | TC-98 | E-01 |
 | REQ-00-093 | Lefthook has no bypass keys | TC-99 | E-10 |
-| REQ-00-094 | The public repository slug appears only in `README.md` | TC-100 | E-01 |
+| REQ-00-094 | The public repository slug appears only inside badge/link URLs in `README.md` | TC-100 | E-01 |
 | REQ-00-095 | Each failed heavy job opens or reopens its own `ci-failure` issue; a run on a commit older than the fix never reopens it | TC-101, TC-148, TC-175 | E-33, E-88 |
 | REQ-00-096 | A red `main` freezes work: until the latest heavy run on `main` has passed (even from an earlier green commit, unless blocked by a failed/incomplete run or an open blocking `ci-failure` issue; ADR-0020), an agent commits only a fix with `Fixes #N` when a blocking issue is open, a regression test when it changes more than documentation, and a test path with no closing keyword when no blocking issue is open; an unreadable GitHub state means no commit, and no commit is stacked on an unpushed one; agents fix open `ci-failure` issues first | TC-102, TC-103, TC-161, TC-162, TC-163, TC-164, TC-184, TC-185 | E-74, E-97, E-98, E-99, E-103 |
 | REQ-00-097 | The release reads the GitHub state; an unreadable state blocks the release | TC-104 | E-32 |
@@ -2359,7 +2382,7 @@ on demand (`workflow_dispatch`, ADR-0020) in full mode.
 | REQ-00-111 | Kani checks every FFI entry point, parser, frame decoder, and supported first-party hot-path function in Tier 3; exclusions are listed in spec 01 with substitute evidence and owner approval; a failure blocks the release | TC-132 | E-73 |
 | REQ-00-112 | Commit, signing, and push refuse a receipt without a `PASS` from every needed skill (up to all 44 skills); a change to CUDA code (`engine_cuda`, a `.cu` or `.cuh` file), a changed link or submodule, a doubtful path, or an unknown change fails closed to all 44 skills plus `misra-safety-rules/review`; a record not needed is refused, naming it | TC-133, TC-165, TC-166, TC-167, TC-168, TC-169, TC-170, TC-171, TC-172, TC-183 | E-27, E-100, E-101, E-102, E-103, E-104, E-105, E-106 |
 | REQ-00-113 | Heavy runs never run on the developer PC; CUDA tests, sanitizer runs, and kernel benchmarks run locally with an alert before and after | TC-134, TC-135, TC-156, TC-157 | E-76, E-93, E-94 |
-| REQ-00-114 | Reviewers get the Tier 1 and Tier 2 results for the frozen, clean tree before they start and record heavy evidence as checked at release; untrusted input (a fork pull request or a third-party dependency change) is refused until its review procedure is built (4b) | TC-137, TC-139, TC-140, TC-142, TC-149, TC-150, TC-152, TC-153, TC-154 | E-77, E-80, E-82, E-89, E-91 |
+| REQ-00-114 | Reviewers get the Tier 1 and Tier 2 results for the frozen, clean tree (with `scripts/tier2.sh` refusing a dirty tree or mid-run tree change and printing the `git write-tree` hash) before they start and record heavy evidence as checked at release; untrusted input (a fork pull request or a third-party dependency change) is refused until its `--no-compile` review procedure is built (4b) | TC-137, TC-139, TC-140, TC-142, TC-149, TC-150, TC-152, TC-153, TC-154 | E-77, E-80, E-82, E-89, E-91 |
 | REQ-00-115 | The benchmark guard compares with its parent today; comparing with the last green heavy-run commit is planned (4b; TC-146), and the same job records a comparison with the last released commit for the release gate (planned, 4b; TC-146); the local CUDA run compares kernel benchmarks with the last released commit's CUDA record | TC-136, TC-146, TC-159 | E-78, E-95, E-96 |
 | REQ-00-116 | Tier 3 heavy checks run nightly (`schedule`), on demand (`workflow_dispatch`), and at release in full mode (ADR-0020); `lm-gate heavy-scope` still computes package scopes cleanly (an unreadable Git input runs everything, while an unreadable package input fails closed); each failed job opens its own `ci-failure` issue; a release needs a nightly or hand-started run on the release commit | TC-173, TC-174, TC-175, TC-176, TC-18 | E-107, E-108, E-109 |
 | REQ-00-117 | The 6 canary reviewers run first; if all pass, the required follow-on reviewers (up to the other 32) run at once on the same tree; any edit restarts the canary; the list is fixed | TC-177, TC-180 | E-110, E-112 |

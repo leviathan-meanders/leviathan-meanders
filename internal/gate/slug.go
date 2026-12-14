@@ -1,0 +1,214 @@
+// SPDX-License-Identifier: Apache-2.0
+package gate
+
+import (
+	"bytes"
+	"regexp"
+	"slices"
+	"strings"
+)
+
+const (
+	slugOtherRule = "the public repository slug may appear only in README.md"
+	slugOtherFix  = "replace it with {OWNER}/{REPO} or a placeholder"
+	slugReadRule  = "the public repository slug in README.md " +
+		"must be inside a badge or link URL"
+	slugReadFix = "replace prose slug with {OWNER}/{REPO}"
+)
+
+const slugSeg = `([^/\s?#&)\]"'<>]+)`
+
+var badgeSlugREs = []*regexp.Regexp{
+	regexp.MustCompile(cat(
+		`(?i)https://(?:`,
+		`img\.shields\.io/github/(?:`,
+		`actions/workflow/status|v/release|v/tag|`,
+		`go-mod/go-version|issues|last-commit|license)`,
+		`|securityscorecards\.dev/viewer/\?uri=github\.com`,
+		`|api\.securityscorecards\.dev/projects/github\.com`,
+		`)/`, slugSeg, `/`, slugSeg,
+	)),
+	regexp.MustCompile(cat(
+		`(?i)https://github\.com/`, slugSeg, `/`, slugSeg,
+		`(?:/(?:actions/workflows|issues|releases|commits|blob|tree)`,
+		`(?:[/\s?#&)\]"'<>]|$)|$)`,
+	)),
+}
+
+// CheckBadgeSlug ensures the public repository slug appears only inside
+// README.md badge or link URLs (REQ-00-094, TC-100, ADR-0008).
+func CheckBadgeSlug(root string, idx *Index, r *Report) {
+	if idx == nil || r == nil {
+		return
+	}
+	slugs := discoverSlugs(root, idx)
+	if len(slugs) == 0 {
+		return
+	}
+	for _, e := range idx.Entries {
+		checkEntrySlug(e, slugs, r)
+	}
+}
+
+func discoverSlugs(root string, idx *Index) []string {
+	seen := map[string]bool{}
+	if readme := readmeBytes(root, idx); len(readme) > 0 {
+		for _, re := range badgeSlugREs {
+			for _, m := range re.FindAllSubmatch(readme, -1) {
+				addValidSlug(seen, string(m[1]), string(m[2]))
+			}
+		}
+	}
+	if root != "" {
+		if url, err := pushURL(root); err == nil {
+			if slug, err := parseSlug(url); err == nil {
+				owner, repo, ok := strings.Cut(slug, "/")
+				if ok {
+					addValidSlug(seen, owner, repo)
+				}
+			}
+		}
+	}
+	if len(seen) == 0 {
+		return nil
+	}
+	slugs := make([]string, 0, len(seen))
+	for s := range seen {
+		slugs = append(slugs, s)
+	}
+	slices.Sort(slugs)
+	return slugs
+}
+
+func readmeBytes(root string, idx *Index) []byte {
+	for _, e := range idx.Entries {
+		if e.Path == "README.md" {
+			if e.Deleted || e.TypeChanged || e.Binary {
+				return nil
+			}
+			return e.Content
+		}
+	}
+	if root != "" && idx.Paths["README.md"] {
+		if b, err := blobAt(root, idx, "README.md"); err == nil {
+			return b
+		}
+	}
+	return nil
+}
+
+func addValidSlug(seen map[string]bool, owner, repo string) {
+	o := strings.ToLower(owner)
+	r := strings.ToLower(repo)
+	if !validSlugPart(o) || !validSlugPart(r) || o == "example" {
+		return
+	}
+	seen[o+"/"+r] = true
+}
+
+func validSlugPart(s string) bool {
+	if s == "" || s == "." || s == ".." || strings.HasPrefix(s, "-") {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if !isSlugChar(c) && c != '.' {
+			return false
+		}
+	}
+	return true
+}
+
+func isSlugChar(c byte) bool {
+	return (c >= 'a' && c <= 'z') ||
+		(c >= '0' && c <= '9') ||
+		c == '_' || c == '-'
+}
+
+func checkEntrySlug(e Entry, slugs []string, r *Report) {
+	if e.Deleted {
+		return
+	}
+	lowerPath := []byte(strings.ToLower(e.Path))
+	for _, slug := range slugs {
+		if findSlugAt(lowerPath, []byte(slug), 0) >= 0 {
+			r.Fail(e.Path, 0, slugOtherRule, slugOtherFix)
+			return
+		}
+	}
+	if e.TypeChanged || e.Binary || !IsText(e.Path) {
+		return
+	}
+	if e.Path == "README.md" {
+		checkReadmeSlugs(e.Content, slugs, r)
+		return
+	}
+	lower := bytes.ToLower(e.Content)
+	for _, slug := range slugs {
+		if at := findSlugAt(lower, []byte(slug), 0); at >= 0 {
+			r.Fail(e.Path, lineAt(lower, at),
+				slugOtherRule, slugOtherFix)
+			return
+		}
+	}
+}
+
+func findSlugAt(lower, slug []byte, from int) int {
+	for off := from; off <= len(lower)-len(slug); {
+		idx := bytes.Index(lower[off:], slug)
+		if idx < 0 {
+			return -1
+		}
+		at := off + idx
+		end := at + len(slug)
+		prevOK := at == 0 || !isSlugChar(lower[at-1])
+		nextOK := end == len(lower) || !isSlugChar(lower[end])
+		if prevOK && nextOK {
+			return at
+		}
+		off = at + 1
+	}
+	return -1
+}
+
+func checkReadmeSlugs(content []byte, slugs []string, r *Report) {
+	for i, line := range splitLines(content) {
+		lower := []byte(strings.ToLower(line))
+		if lineHasBadSlug(lower, slugs) {
+			r.Fail("README.md", i+1, slugReadRule, slugReadFix)
+		}
+	}
+}
+
+func lineHasBadSlug(lower []byte, slugs []string) bool {
+	for _, slug := range slugs {
+		sb := []byte(slug)
+		for off := 0; ; {
+			at := findSlugAt(lower, sb, off)
+			if at < 0 {
+				break
+			}
+			if !inHTTPSURL(lower, at) {
+				return true
+			}
+			off = at + len(sb)
+		}
+	}
+	return false
+}
+
+func inHTTPSURL(line []byte, at int) bool {
+	j := at - 1
+	for j >= 0 && !isURLBreak(line[j]) {
+		j--
+	}
+	return bytes.HasPrefix(line[j+1:at], []byte("https://"))
+}
+
+func isURLBreak(c byte) bool {
+	switch c {
+	case ' ', '\t', '(', ')', '[', ']', '<', '>', '"', '\'', '`':
+		return true
+	}
+	return false
+}

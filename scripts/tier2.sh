@@ -17,7 +17,18 @@ fi
 
 ROOT="$(git rev-parse --show-toplevel)" || exit 1
 cd "$ROOT" || exit 1
-mkdir -p .cache || exit 1
+mkdir -p "$ROOT/.cache/tmp" || exit 1
+export TMPDIR="$ROOT/.cache/tmp"
+WTMP="$TMPDIR"
+if command -v cygpath >/dev/null 2>&1; then
+  WTMP="$(cygpath -w "$TMPDIR")" || exit 1
+fi
+export TMP="$WTMP" TEMP="$WTMP" GOTMPDIR="$WTMP"
+CEIL="$ROOT/.cache"
+if command -v cygpath >/dev/null 2>&1; then
+  CEIL="$(cygpath -w "$CEIL")" || exit 1
+fi
+export GIT_CEILING_DIRECTORIES="$CEIL"
 
 export GOCACHE="$ROOT/.cache/go-build"
 export GOMODCACHE="$ROOT/.cache/go-mod"
@@ -30,6 +41,31 @@ export GO111MODULE=on
 export GOEXPERIMENT=
 export CGO_ENABLED=0
 
+# Refuse unstaged edits, untracked files, and hidden index flags so
+# Tier 2 always tests the exact index tree (TC-140, REQ-00-114).
+check_clean() {
+  local dirty untracked hidden
+  dirty="$(git diff --name-only --ignore-submodules=none)" || exit 1
+  if [ -n "$dirty" ]; then
+    echo "TIER2 FAIL: unstaged edits exist: $dirty" >&2
+    exit 1
+  fi
+  untracked="$(git ls-files --others --exclude-standard)" || exit 1
+  if [ -n "$untracked" ]; then
+    echo "TIER2 FAIL: untracked files exist: $untracked" >&2
+    exit 1
+  fi
+  hidden="$(git ls-files -v | grep -v '^H ' || true)"
+  if [ -n "$hidden" ]; then
+    echo "TIER2 FAIL: hidden index flags exist: $hidden" >&2
+    exit 1
+  fi
+}
+
+check_clean
+TREE="$(git write-tree)" || exit 1
+echo "Tier 2 tree: $TREE"
+
 # Remove coverage profiles that SIGKILLed runs left more than an hour
 # ago. Keep in sync with gate.sh and ci-check.sh.
 now="$(date +%s)"
@@ -40,9 +76,11 @@ for old in "$ROOT"/.cache/cover.*; do
 done
 # One test run gives both the pass/fail result and the coverage of the
 # gate package. The profile is private to this run.
+COV=""
+EVENTS=""
+trap 'rm -f "$COV" "$EVENTS"' EXIT
 COV="$(mktemp "$ROOT/.cache/cover.XXXXXX")" || exit 1
 EVENTS="$(mktemp "$ROOT/.cache/cover.json.XXXXXX")" || exit 1
-trap 'rm -f "$COV" "$EVENTS"' EXIT
 go vet ./... || exit 1
 # -timeout stays below the 1800 s hard stop in .githooks/pre-push, so a
 # hung test binary ends on its own (spec 00 section 3.1).
@@ -75,4 +113,11 @@ if ! awk -v c="$cov" 'BEGIN { exit !(c + 0 >= 95) }'; then
   echo "  fix: add tests, do not lower the gate." >&2
   exit 1
 fi
-echo "Tier 2 passed with $cov% coverage."
+
+check_clean
+NOW_TREE="$(git write-tree)" || exit 1
+if [ "$NOW_TREE" != "$TREE" ]; then
+  echo "TIER2 FAIL: tree changed during Tier 2 ($TREE -> $NOW_TREE)" >&2
+  exit 1
+fi
+echo "Tier 2 passed with $cov% coverage for tree $TREE."

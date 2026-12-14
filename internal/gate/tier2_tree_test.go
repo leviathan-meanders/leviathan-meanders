@@ -1,0 +1,223 @@
+// SPDX-License-Identifier: Apache-2.0
+package gate
+
+import (
+	"context"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+)
+
+const fakeTier2Go = `#!/usr/bin/env bash
+set -eu
+if [ "${1:-}" = "test" ]; then
+  printf 'TMPDIR=%s\nGOTMPDIR=%s\nGIT_CEILING_DIRECTORIES=%s\n' \
+    "${TMPDIR:-}" "${GOTMPDIR:-}" \
+    "${GIT_CEILING_DIRECTORIES:-}" > "$ENV_LOG"
+  case "${TMPDIR:-}" in
+    */.cache/tmp) ;;
+    *) echo "bad TMPDIR: ${TMPDIR:-}" >&2; exit 99 ;;
+  esac
+  case "${GOTMPDIR:-}" in
+    */.cache/tmp|*\\.cache\\tmp) ;;
+    *) echo "bad GOTMPDIR: ${GOTMPDIR:-}" >&2; exit 99 ;;
+  esac
+  if [ -n "${MIDRUN_EDIT:-}" ]; then
+    printf 'package main\n\nfunc edited() {}\n' > "$REPO_DIR/main.go"
+  fi
+  if [ -n "${MIDRUN_STAGE:-}" ]; then
+    printf 'package main\n\nfunc staged() {}\n' > "$REPO_DIR/main.go"
+    git -C "$REPO_DIR" add main.go
+  fi
+  printf '{"Action":"pass","Package":"example.com/x","Test":"TestA"}\n'
+  exit 0
+fi
+if [ "${1:-}" = "tool" ] && [ "${2:-}" = "cover" ]; then
+  printf 'example.com/x/main.go:1:\tmain\t98.0%%\n'
+  printf 'total:\t\t\t\t\t(statements)\t98.0%%\n'
+  exit 0
+fi
+exit 0
+`
+
+// newTier2Repo initializes a clean temporary Git repository with a fake
+// go binary in bin/ and returns the repo path and fake go env log path.
+func newTier2Repo(t *testing.T) (string, string) {
+	t.Helper()
+	root := t.TempDir()
+	dir := filepath.Join(root, "repo")
+	bin := filepath.Join(root, "bin")
+	if err := os.MkdirAll(bin, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(bin, "go"), []byte(fakeTier2Go),
+		0o700); err != nil {
+		t.Fatal(err)
+	}
+	writeAt(t, dir, ".gitignore", ".cache/\n")
+	writeAt(t, dir, "go.mod", "module example.com/x\n\ngo 1.27.0\n")
+	writeAt(t, dir, "main.go", "package main\n\nfunc main() {}\n")
+	runGit(t, dir, "init", "-q")
+	runGit(t, dir, "config", "user.email", "t@example.invalid")
+	runGit(t, dir, "config", "user.name", "t")
+	runGit(t, dir, "config", "core.autocrlf", "false")
+	runGit(t, dir, "add", "-A")
+	runGit(t, dir, "-c", "core.hooksPath=/dev/null", "commit", "-q",
+		"-m", "init")
+	return dir, filepath.Join(root, "env.log")
+}
+
+// runTier2Script executes scripts/tier2.sh inside dir with the fake go
+// binary first on PATH and returns the combined output and exit code.
+func runTier2Script(t *testing.T, dir, envLog string,
+	extra ...string) (string, int) {
+	t.Helper()
+	bin := filepath.Join(filepath.Dir(dir), "bin")
+	script, err := filepath.Abs(filepath.Join("..", "..", "scripts",
+		"tier2.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	env := slices.DeleteFunc(os.Environ(), func(kv string) bool {
+		k, _, _ := strings.Cut(kv, "=")
+		return strings.HasPrefix(k, "GIT_") ||
+			strings.HasPrefix(k, "MIDRUN_") ||
+			k == "TMPDIR" || k == "TMP" || k == "TEMP" ||
+			k == "GOTMPDIR" || k == "ENV_LOG" || k == "REPO_DIR"
+	})
+	env = append(env, "PATH="+bin+string(os.PathListSeparator)+
+		os.Getenv("PATH"), "ENV_LOG="+envLog, "REPO_DIR="+dir)
+	env = append(env, extra...)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, gitBash(t), script)
+	cmd.Dir = dir
+	cmd.Env = env
+	cmd.WaitDelay = waitDelay
+	out, err := cmd.CombinedOutput()
+	code := 0
+	var exit *exec.ExitError
+	if errors.As(err, &exit) {
+		code = exit.ExitCode()
+	} else if err != nil {
+		t.Fatalf("tier2.sh: %v", err)
+	}
+	return string(out), code
+}
+
+// gitTreeHash returns the current index tree hash for dir.
+func gitTreeHash(t *testing.T, dir string) string {
+	t.Helper()
+	out, err := exec.Command("git", "-C", dir, "write-tree").Output()
+	if err != nil {
+		t.Fatalf("git write-tree: %v", err)
+	}
+	return strings.TrimSpace(string(out))
+}
+
+// TestTier2TreeCleanAndTmp verifies Tier 2 passes on a clean repo,
+// labels its output with the index tree hash, and directs temp dirs
+// into .cache/tmp (TC-140).
+func TestTier2TreeCleanAndTmp(t *testing.T) {
+	t.Parallel()
+	dir, envLog := newTier2Repo(t)
+	tree := gitTreeHash(t, dir)
+	out, code := runTier2Script(t, dir, envLog)
+	if code != 0 {
+		t.Fatalf("clean repo: exit %d\n%s", code, out)
+	}
+	for _, want := range []string{
+		"Tier 2 tree: " + tree,
+		"Tier 2 passed with 98.0% coverage for tree " + tree + ".",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %q in output:\n%s", want, out)
+		}
+	}
+	raw, err := os.ReadFile(envLog)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := map[string]string{}
+	for _, line := range strings.Split(strings.TrimSpace(string(raw)),
+		"\n") {
+		key, val, ok := strings.Cut(line, "=")
+		if !ok {
+			t.Errorf("malformed env line %q", line)
+			continue
+		}
+		seen[key] = filepath.ToSlash(val)
+	}
+	for _, key := range []string{"TMPDIR", "GOTMPDIR"} {
+		if !strings.HasSuffix(seen[key], "/.cache/tmp") {
+			t.Errorf("%s=%q does not end with /.cache/tmp", key, seen[key])
+		}
+	}
+	ceil := seen["GIT_CEILING_DIRECTORIES"]
+	if !strings.HasSuffix(ceil, "/.cache") {
+		t.Errorf("GIT_CEILING_DIRECTORIES=%q does not end with /.cache",
+			ceil)
+	}
+}
+
+// TestTier2TreeDirtyWorktree verifies Tier 2 refuses unstaged edits,
+// untracked .go files, and hidden index flags before running tests
+// (TC-140, REQ-00-114).
+func TestTier2TreeDirtyWorktree(t *testing.T) {
+	t.Parallel()
+	dir1, log1 := newTier2Repo(t)
+	writeAt(t, dir1, "main.go", "package main\n\nfunc dirty() {}\n")
+	out, code := runTier2Script(t, dir1, log1)
+	if code == 0 || !strings.Contains(out, "unstaged edits") ||
+		!strings.Contains(out, "main.go") {
+		t.Fatalf("unstaged edit: exit %d\n%s", code, out)
+	}
+	if _, err := os.Stat(log1); err == nil {
+		t.Fatal("go test must not run when worktree has unstaged edits")
+	}
+
+	dir2, log2 := newTier2Repo(t)
+	writeAt(t, dir2, "extra.go", "package main\n")
+	out, code = runTier2Script(t, dir2, log2)
+	if code == 0 || !strings.Contains(out, "untracked files") ||
+		!strings.Contains(out, "extra.go") {
+		t.Fatalf("untracked .go: exit %d\n%s", code, out)
+	}
+	if _, err := os.Stat(log2); err == nil {
+		t.Fatal("go test must not run when untracked .go exists")
+	}
+
+	dir3, log3 := newTier2Repo(t)
+	runGit(t, dir3, "update-index", "--assume-unchanged", "main.go")
+	out, code = runTier2Script(t, dir3, log3)
+	if code == 0 || !strings.Contains(out, "hidden index flags") ||
+		!strings.Contains(out, "main.go") {
+		t.Fatalf("assume-unchanged: exit %d\n%s", code, out)
+	}
+	if _, err := os.Stat(log3); err == nil {
+		t.Fatal("go test must not run when hidden index flags exist")
+	}
+}
+
+// TestTier2TreeMidRunChange verifies Tier 2 fails if a file is edited
+// or staged during go test (TC-140).
+func TestTier2TreeMidRunChange(t *testing.T) {
+	t.Parallel()
+	dir1, log1 := newTier2Repo(t)
+	out, code := runTier2Script(t, dir1, log1, "MIDRUN_EDIT=1")
+	if code == 0 || !strings.Contains(out, "unstaged edits") ||
+		!strings.Contains(out, "main.go") {
+		t.Fatalf("mid-run edit: exit %d\n%s", code, out)
+	}
+
+	dir2, log2 := newTier2Repo(t)
+	out, code = runTier2Script(t, dir2, log2, "MIDRUN_STAGE=1")
+	if code == 0 || !strings.Contains(out, "tree changed during Tier 2") {
+		t.Fatalf("mid-run git add: exit %d\n%s", code, out)
+	}
+}

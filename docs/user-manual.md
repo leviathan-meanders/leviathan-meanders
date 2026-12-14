@@ -285,11 +285,11 @@ Three more cases come to you while work is stopped:
   and `~/.cache/leviathan-meanders/` on Linux. Deleting it is always
   safe; it only costs a slower next run.
   The 4 GB covers everything the app and its build tools leave behind:
-  caches, build output, test files, and temporary files. Today the
-  clean-up deletes single old files and never touches Go's own caches.
-  From Baby Step 4b (planned) it removes whole items, such as one
-  toolchain, never half of one, and warns when the cache passes 80%
-  (3.2 GB).
+  caches, build output, test files, and temporary files. The clean-up
+  removes whole items, such as one toolchain or run unit, never half of
+  one (skipping while a build holds the cache lock and leaving Go's own
+  build and module caches intact unless cleaned as a whole unit), and
+  warns when the cache passes 80% (3.2 GB).
 - If the gate says the cache is too big, delete the whole `.cache`
   folder. It is always safe; the next build is just slower.
 - If the gate says "the vault key is readable by other users", the

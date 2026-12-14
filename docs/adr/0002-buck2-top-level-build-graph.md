@@ -108,9 +108,12 @@ build is claimed.
   rebuild order and skipped work when nothing changed.
 - Harder: one more pinned binary, a resident daemon to stop, and
   wrapper rules to maintain.
-- The Buck2 pin check, the remote-execution ban, and the daemon stop
-  are planned gate and lifecycle checks. No machine pass is claimed
-  until they exist.
+- The Tier 1 Buck2 SHA-256 pin check and the remote-execution and
+  remote-cache ban (`CheckBuildTools`, `REQ-00-088`, `REQ-00-089`) are
+  live in the commit gate today. Buck2 build wiring
+  (`specs/01-architecture.md`) and the `lm stop` daemon check
+  (`REQ-00-090`) remain planned, and no machine pass is claimed for
+  them until they exist.
 
 ## Rollback
 

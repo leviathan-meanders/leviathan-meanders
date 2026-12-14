@@ -112,11 +112,11 @@ Goal: a working gate that can check every later step.
       fix while `main` is red (spec 00 §3.9.1, TC-102, TC-162 to
       TC-164). Built as the `commit-msg` and `pre-push` hooks around
       `lm-gate freeze`.
-- [ ] One-cache-root check, cache audit, and prune tests.
-- [ ] Buck2, lefthook, and GoReleaser pin checks; local-only checks.
+- [x] One-cache-root check, home-write unit audit (`TestCacheAuditNoHomeWrites`), and prune tests (the automated Tier 3 CI cache audit remains planned per spec 00 §3.4 and `docs/adr/0003-one-cache-root-4gb-7-day-prune.md`).
+- [x] Buck2, lefthook, and GoReleaser pin checks; local-only checks.
 - [ ] Move `.githooks/` to `lefthook.yml` and `scripts/hooks/`.
-- [ ] Claude plugin pin list; plugin hooks blocked unless pinned.
-- [ ] README-only slug check.
+- [x] Claude plugin pin list; plugin hooks blocked unless pinned.
+- [x] README-only slug check.
 - [x] Move Go Tier 3 heavy checks (`gremlins` mutation, race, fuzz,
       integration, benchmarks) and Playwright E2E to nightly and
       demand/release runs (`heavy.yml`), codify Rust `cargo-mutants`
@@ -151,7 +151,7 @@ Goal: a working gate that can check every later step.
       each, and a receipt-format baseline keeps older receipts valid
       (§3.3). The release check itself is still planned with `lm-gate
       release`.
-- [ ] The Tier 2 script prints the `git write-tree` hash, refuses a
+- [x] The Tier 2 script prints the `git write-tree` hash, refuses a
       dirty working tree, and labels its results with the tree hash it
       tested (spec 00 §3.2, TC-140).
 - [x] Heavy scripts refuse to start on the developer PC (CUDA

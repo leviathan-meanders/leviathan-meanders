@@ -106,7 +106,7 @@ recorded here without private values; the per-file detail goes in
 
 - Rewrite work: the Python checks, the spreadsheet ledger, and the
   real links cannot be imported as they are.
-- A plugin pin list and its gate check (Baby Step 4b).
+- A plugin pin list and its gate check (Baby Step 4b; `CheckPluginPins`, `REQ-00-091`, is now live at Tier 1 in `internal/gate/plugin_pins.go`, while `plugins/claude-leviathan/` itself lands in Baby Step 6).
 - An engine MCP surface that the plugin depends on. Its tool list is
   owned by `specs/08-ui-and-api.md`; its boundary is owned by
   `specs/01-architecture.md`.

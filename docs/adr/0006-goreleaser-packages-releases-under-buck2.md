@@ -83,7 +83,9 @@ the first pinned fetch and added here in the same commit.
 
 - Easier: one command boxes a release for both platforms.
 - Harder: one more config file to keep in step with Buck2 output paths.
-- No release is claimed until spec 10 and the release job exist.
+- The Tier 1 `CheckBuildTools` (`checkGoReleaserConfig`) packaging-only
+  guard (`builder: prebuilt`, `release.disable: true`) is live today,
+  while no release is claimed until spec 10 and the release job exist.
 
 ## Rollback
 

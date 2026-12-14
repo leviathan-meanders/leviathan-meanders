@@ -3,7 +3,6 @@ package main
 
 import (
 	"errors"
-	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -13,63 +12,19 @@ import (
 	"testing"
 )
 
-// TestMain lets a copy of the test binary stand in for git so freeze
-// CLI tests fetch a local bare repository offline without insteadOf.
-func TestMain(m *testing.M) {
-	base := strings.ToLower(filepath.Base(os.Args[0]))
-	if base == "git" || base == "git.exe" {
-		os.Exit(fakeGit(os.Args[1:]))
-	}
-	os.Exit(m.Run())
+type freezeCall struct {
+	root    string
+	msg     string
+	pushURL string
+	push    bool
 }
 
-func fakeGit(args []string) int {
-	exe, err := os.Executable()
-	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		return 1
-	}
-	cfg, err := os.ReadFile(filepath.Join(filepath.Dir(exe),
-		"fakegit.txt"))
-	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		return 1
-	}
-	lines := strings.Split(strings.TrimSpace(string(cfg)), "\n")
-	if len(lines) < 2 {
-		fmt.Fprintln(os.Stderr, "bad fakegit config")
-		return 1
-	}
-	realGit, remote := lines[0], lines[1]
-	out := append([]string(nil), args...)
-	isFetch := false
-	for _, a := range out {
-		if a == "fetch" {
-			isFetch = true
-			break
-		}
-	}
-	if isFetch {
-		for i, a := range out {
-			if a == "https://github.com/o/r.git" {
-				out[i] = remote
-			}
-		}
-	}
-	cmd := exec.Command(realGit, out...)
-	cmd.Stdin = os.Stdin
-	cmd.Stdout = os.Stdout
-	cmd.Stderr = os.Stderr
-	err = cmd.Run()
-	if err == nil {
-		return 0
-	}
-	var ee *exec.ExitError
-	if errors.As(err, &ee) {
-		return ee.ExitCode()
-	}
-	fmt.Fprintln(os.Stderr, err)
-	return 1
+func stubFreeze(t *testing.T,
+	fn func(root, msg, pushURL string, push bool) error) {
+	t.Helper()
+	prev := checkFreeze
+	checkFreeze = fn
+	t.Cleanup(func() { checkFreeze = prev })
 }
 
 func gitRun(t *testing.T, dir string, args ...string) string {
@@ -82,61 +37,10 @@ func gitRun(t *testing.T, dir string, args ...string) string {
 	return string(out)
 }
 
-// fakeToolsBin writes a fake gh and a native git wrapper outside dir.
-func fakeToolsBin(t *testing.T, sha, remote string) string {
+// freezeCLIRepo makes a clean main repository in a temp directory.
+func freezeCLIRepo(t *testing.T) string {
 	t.Helper()
-	realGit, err := exec.LookPath("git")
-	if err != nil {
-		t.Fatal(err)
-	}
-	bin := t.TempDir()
-	runs := fmt.Sprintf(`[{"databaseId":1,"headSha":%q,`+
-		`"status":"completed","conclusion":"success"}]`, sha)
-	ghName, ghBody, gitName := "gh", "", "git"
-	if runtime.GOOS == "windows" {
-		ghName = "gh.bat"
-		ghBody = "@echo off\r\n" +
-			"if \"%1\"==\"run\" goto runs\r\n" +
-			"echo []\r\nexit /b 0\r\n:runs\r\n" +
-			"echo " + runs + "\r\nexit /b 0\r\n"
-		gitName = "git.exe"
-	} else {
-		ghBody = "#!/usr/bin/env bash\n" +
-			"if [ \"$1\" = run ]; then\n" +
-			"  printf '%s\\n' '" + runs + "'\n" +
-			"else\n  echo '[]'\nfi\n"
-	}
-	if err := os.WriteFile(filepath.Join(bin, ghName), []byte(ghBody),
-		0o755); err != nil {
-		t.Fatal(err)
-	}
-	self, err := os.ReadFile(os.Args[0])
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(bin, gitName), self,
-		0o755); err != nil {
-		t.Fatal(err)
-	}
-	cfg := realGit + "\n" + remote + "\n"
-	if err := os.WriteFile(filepath.Join(bin, "fakegit.txt"),
-		[]byte(cfg), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	return bin
-}
-
-// freezeCLIRepo makes a clean main with a plain GitHub origin URL and
-// a matching local bare remote for offline fetch tests.
-func freezeCLIRepo(t *testing.T) (string, string, string) {
-	t.Helper()
-	base := t.TempDir()
-	remote := filepath.Join(base, "origin.git")
-	dir := filepath.Join(base, "repo")
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	gitRun(t, base, "init", "--bare", "-q", remote)
+	dir := t.TempDir()
 	gitRun(t, dir, "init", "-q")
 	gitRun(t, dir, "symbolic-ref", "HEAD", "refs/heads/main")
 	gitRun(t, dir, "config", "user.email", "t@example.invalid")
@@ -148,37 +52,76 @@ func freezeCLIRepo(t *testing.T) (string, string, string) {
 	}
 	gitRun(t, dir, "add", "a.txt")
 	gitRun(t, dir, "commit", "-q", "-m", "root")
-	gitRun(t, dir, "push", "-q", remote, "main")
-	gitRun(t, dir, "remote", "add", "origin",
-		"https://github.com/o/r.git")
-	sha := strings.TrimSpace(gitRun(t, dir, "rev-parse", "HEAD"))
-	return dir, sha, remote
+	return dir
+}
+
+func sameDir(t *testing.T, got, want string) {
+	t.Helper()
+	gi, err := os.Stat(got)
+	if err != nil {
+		t.Fatalf("stat got %q: %v", got, err)
+	}
+	wi, err := os.Stat(want)
+	if err != nil {
+		t.Fatalf("stat want %q: %v", want, err)
+	}
+	if !os.SameFile(gi, wi) {
+		t.Fatalf("root mismatch: got %q want %q", got, want)
+	}
 }
 
 func TestFreezeCLISuccess(t *testing.T) {
-	dir, sha, remote := freezeCLIRepo(t)
-	bin := fakeToolsBin(t, sha, remote)
-	old := os.Getenv("PATH")
-	t.Setenv("PATH", bin+string(os.PathListSeparator)+old)
-	t.Setenv("SSL_CERT_FILE", "")
+	dir := freezeCLIRepo(t)
 	msg := filepath.Join(t.TempDir(), "m")
 	if err := os.WriteFile(msg, []byte("feat: x\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	var gotCall freezeCall
+	var retErr error
+	stubFreeze(t, func(root, m, url string, push bool) error {
+		gotCall = freezeCall{root, m, url, push}
+		return retErr
+	})
 	if got := run([]string{"--root", dir, "freeze",
 		"--message", msg}); got != 0 {
 		t.Fatalf("commit mode: got %d want 0", got)
 	}
+	want := freezeCall{root: dir, msg: msg}
+	if gotCall != want {
+		t.Fatalf("commit args: got %+v want %+v", gotCall, want)
+	}
 	if got := run([]string{"--root", dir, "freeze", "--push"}); got != 0 {
 		t.Fatalf("push mode: got %d want 0", got)
 	}
+	want = freezeCall{root: dir, push: true}
+	if gotCall != want {
+		t.Fatalf("push args: got %+v want %+v", gotCall, want)
+	}
+	const url = "https://github.com/o/r.git"
 	if got := run([]string{"--root", dir, "freeze", "--push",
-		"--url", "https://github.com/o/r.git"}); got != 0 {
+		"--url", url}); got != 0 {
 		t.Fatalf("push mode matching url: got %d want 0", got)
 	}
-	if got := run([]string{"--root", dir, "freeze", "--push",
-		"--url", "https://example.test/other.git"}); got != 1 {
-		t.Fatalf("push mode wrong url: got %d want 1", got)
+	want = freezeCall{root: dir, pushURL: url, push: true}
+	if gotCall != want {
+		t.Fatalf("push url args: got %+v want %+v", gotCall, want)
+	}
+	retErr = errors.New("push URL does not match origin")
+	const bad = "https://example.test/other.git"
+	errOut, got := captureStderr(t, func() int {
+		return run([]string{"--root", dir, "freeze", "--push",
+			"--url", bad})
+	})
+	if got != 1 {
+		t.Fatalf("push mode refusal: got %d want 1", got)
+	}
+	want = freezeCall{root: dir, pushURL: bad, push: true}
+	if gotCall != want {
+		t.Fatalf("refusal args: got %+v want %+v", gotCall, want)
+	}
+	if !strings.Contains(errOut, "GATE FAIL: "+retErr.Error()) ||
+		!strings.Contains(errOut, "  fix:") {
+		t.Fatalf("refusal stderr: %q", errOut)
 	}
 }
 
@@ -249,29 +192,8 @@ func TestFreezeCLICheckToolPathsRefusal(t *testing.T) {
 		marker)
 }
 
-func TestFreezeCLINoRootFlag(t *testing.T) {
-	dir, sha, remote := freezeCLIRepo(t)
-	bin := fakeToolsBin(t, sha, remote)
-	old := os.Getenv("PATH")
-	t.Setenv("PATH", bin+string(os.PathListSeparator)+old)
-	t.Setenv("SSL_CERT_FILE", "")
-	t.Chdir(dir)
-	if got := run([]string{"freeze", "--push"}); got != 0 {
-		t.Fatalf("no-root clean push: got %d want 0", got)
-	}
-	sub := filepath.Join(dir, "sub")
-	if err := os.MkdirAll(sub, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	t.Chdir(sub)
-	if got := run([]string{"freeze", "--push"}); got != 0 {
-		t.Fatalf("no-root subdir clean push: got %d want 0", got)
-	}
-	noGit := t.TempDir()
-	t.Chdir(noGit)
-	if got := run([]string{"freeze", "--push"}); got != 1 {
-		t.Fatalf("no-root non-git dir: got %d want 1", got)
-	}
+func assertNoRootPlantedRefused(t *testing.T) {
+	t.Helper()
 	planted := t.TempDir()
 	pbin := filepath.Join(planted, "bin")
 	deep := filepath.Join(planted, "sub", "deep")
@@ -287,4 +209,50 @@ func TestFreezeCLINoRootFlag(t *testing.T) {
 	assertPlantedRefused(t, []string{"freeze", "--push"}, marker)
 	t.Chdir(deep)
 	assertPlantedRefused(t, []string{"freeze", "--push"}, marker)
+}
+
+func TestFreezeCLINoRootFlag(t *testing.T) {
+	dir := freezeCLIRepo(t)
+	var gotCall freezeCall
+	var called bool
+	stubFreeze(t, func(root, m, url string, push bool) error {
+		called = true
+		gotCall = freezeCall{root, m, url, push}
+		return nil
+	})
+	t.Chdir(dir)
+	if got := run([]string{"freeze", "--push"}); got != 0 {
+		t.Fatalf("no-root clean push: got %d want 0", got)
+	}
+	sameDir(t, gotCall.root, dir)
+	if !called || gotCall.msg != "" || gotCall.pushURL != "" ||
+		!gotCall.push {
+		t.Fatalf("no-root args: called=%v %+v", called, gotCall)
+	}
+	sub := filepath.Join(dir, "sub")
+	if err := os.MkdirAll(sub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	called = false
+	t.Chdir(sub)
+	if got := run([]string{"freeze", "--push"}); got != 0 {
+		t.Fatalf("no-root subdir clean push: got %d want 0", got)
+	}
+	sameDir(t, gotCall.root, dir)
+	if !called || gotCall.msg != "" || gotCall.pushURL != "" ||
+		!gotCall.push {
+		t.Fatalf("subdir args: called=%v %+v", called, gotCall)
+	}
+	noGit := t.TempDir()
+	called = false
+	t.Chdir(noGit)
+	errOut, got := captureStderr(t, func() int {
+		return run([]string{"freeze", "--push"})
+	})
+	if got != 1 || called ||
+		!strings.Contains(errOut, "not inside a Git repository") {
+		t.Fatalf("no-root non-git: code=%d called=%v stderr=%q",
+			got, called, errOut)
+	}
+	assertNoRootPlantedRefused(t)
 }

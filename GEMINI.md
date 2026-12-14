@@ -698,17 +698,18 @@ from this one signed place.
 At commit, the gate passes:
 
 - No `.ps1`, `pwsh`, or `powershell`.
-- No Python, Java, Gradle, or container file. Bazel and Dagger files
-  join this check in Baby Step 4b (planned).
+- No Python, Java, Gradle, container, Bazel, or Dagger file, no remote
+  execution or remote cache, no unpinned build-tool download, and no
+  `lefthook.yml` bypass (`skip` or `only`).
 - UTF-8, no BOM, LF only.
 - Code, scripts, and configs within 400 lines and 80 characters.
   Pinned `uses:` lines in workflows may be longer.
 - Go and Bash functions within 60 lines; Rust, C++ CUDA, and
   TypeScript function length is planned for the heavy job.
 - One cache root, `{CACHE_ROOT}`, at most 4,000,000,000 bytes, with
-  files older than 7 days pruned. A second tracked cache root, a
-  stray build-output folder, and a cache over 80% of the cap (a
-  warning) are planned in Baby Step 4b.
+  whole units older than 7 days pruned (skipping when locked), no
+  second tracked cache root, no stray build-output folder, and a
+  warning past 80% of the cap (3,200,000,000 bytes).
 - No secrets, real domains, or private names.
 - Apache-2.0 headers where required.
 - No suppressions, skipped tests, or `--no-verify` tokens.

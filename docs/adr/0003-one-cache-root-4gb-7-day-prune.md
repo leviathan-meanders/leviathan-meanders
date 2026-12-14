@@ -145,30 +145,31 @@ The vault is not a cache. It holds permanent data and is never pruned.
 - The gate value changes from the old Bash gate default of
   2,097,152 KB (2 GiB) to 4,000,000,000 bytes in
   the same baby step as this ADR, so the code and the rule agree.
-- The second-root check and the cache audit are planned in Baby Step
-  4b. No machine pass is claimed until they exist.
-- Also planned in Baby Step 4b: the stray-output check (a `target/`,
-  `dist/`, or other build folder outside `{CACHE_ROOT}` and the item 11
-  list fails), counting `buck-out/` and `ui/node_modules/` in the cap,
-  whole-unit pruning with the cache lock, the 80% warning, the temp
-  redirection in every script, and the CI cache and artifact settings.
-- Today's gate prunes single files by age. That can leave half a unit
-  behind, so item 13 replaces it in Baby Step 4b. Until then the gate
-  never deletes a read-only file (Go makes its extracted toolchain and
-  module folders read-only) and never removes a folder inside Go's
-  build or module cache. Those stay whole and count against the cap.
-  The gate never deletes any file inside `.cache/go-build` or
-  `.cache/go-mod` either. Go trims its build cache itself, and a lost
-  `.ziphash` or `.mod` file makes Go treat a module as half-downloaded;
-  with `GOPROXY=off` the gate build could not fetch it again. The
-  module cache is cleaned only as a whole unit (`go clean -modcache`)
-  by the Baby Step 4b prune.
+- The second-root check, stray-output check (a `target/`, `dist/`, or
+  other build folder outside `{CACHE_ROOT}` and the item 11 list
+  fails), counting `buck-out/` and `ui/node_modules/` in the cap,
+  whole-unit pruning with the cache lock, the 80% warning
+  (3,200,000,000 bytes), `TMPDIR`/`TMP`/`TEMP`/`GOTMPDIR` redirection
+  to `{CACHE_ROOT}/tmp`, and the home-write unit audit test
+  (`TestCacheAuditNoHomeWrites`) are live in the gate (Tier 1 and Tier 2).
+- Automated Tier 3 CI build-leak auditing (`Cache audit`) and the
+  installed user-folder cache check (`specs/10-install-and-lifecycle.md`)
+  remain Tier 3 / future checks; CI cache and artifact settings also
+  apply as workflows add those build tools.
+- Whole-unit pruning removes whole old units (skipping while a build or
+  test holds the cache lock) while never deleting a read-only file
+  (Go makes its extracted toolchain and module folders read-only) and
+  never removing files inside `.cache/go-build` or `.cache/go-mod`. Go
+  trims its build cache itself, and a lost `.ziphash` or `.mod` file
+  makes Go treat a module as half-downloaded; with `GOPROXY=off` the
+  gate build could not fetch it again. The module cache is cleaned only
+  as a whole unit (`go clean -modcache`).
 - Model files and the search index are not cache. They live in the
   vault (ADR-0011), so the prune never deletes them.
 - The 200,000-entry cap (REQ-00-013) was set before Rust, pnpm, and
-  Buck2 caches joined the root. Baby Step 4b re-measures a full cache
-  and either keeps the cap with a recorded basis or changes the one
-  owning value in spec 00.
+  Buck2 caches joined the root. Baby Step 4b / spec 01 re-measures a
+  full cache once those tools are wired and either keeps the cap with a
+  recorded basis or changes the one owning value in spec 00.
 
 ## Rollback
 

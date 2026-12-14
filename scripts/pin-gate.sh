@@ -24,6 +24,8 @@ ROOT="$(git rev-parse --show-toplevel)" || exit 1
 VAULT="$(cd "$ROOT/.." && pwd)/leviathan-meanders-vault"
 PINS="$VAULT/policy/gate-pins.txt"
 SKILL_PINS="$VAULT/policy/skill-pins.txt"
+PLUGIN_PINS="$VAULT/policy/plugin-pins.txt"
+HOOK_PINS="$VAULT/policy/plugin-hook-pins.txt"
 JOURNAL="$VAULT/policy/pin-journal.txt"
 HISTORY="$VAULT/policy/skill-pin-history.txt"
 GIT=(git -c core.quotePath=false -C "$ROOT")
@@ -32,15 +34,26 @@ GIT=(git -c core.quotePath=false -C "$ROOT")
 mkdir -p "$VAULT/policy" || exit 1
 # Write every file to a temp file beside it, then rename, so a hook
 # never reads a half-written pin list.
+PTMP=""
+STMP=""
+PLTMP=""
+JTMP=""
+DTMP=""
+OLDP=""
+OLDS=""
+OLDPL=""
+HTMP=""
+trap 'rm -f "$PTMP" "$STMP" "$PLTMP" "$JTMP" "$DTMP" \
+  "$OLDP" "$OLDS" "$OLDPL" "$HTMP"' EXIT
 PTMP="$(mktemp "$VAULT/policy/.gate-pins.XXXXXX")" || exit 1
 STMP="$(mktemp "$VAULT/policy/.skill-pins.XXXXXX")" || exit 1
+PLTMP="$(mktemp "$VAULT/policy/.plugin-pins.XXXXXX")" || exit 1
 JTMP="$(mktemp "$VAULT/policy/.pin-journal.XXXXXX")" || exit 1
 DTMP="$(mktemp "$VAULT/policy/.pin-diff.XXXXXX")" || exit 1
 OLDP="$(mktemp "$VAULT/policy/.old-gate.XXXXXX")" || exit 1
 OLDS="$(mktemp "$VAULT/policy/.old-skill.XXXXXX")" || exit 1
+OLDPL="$(mktemp "$VAULT/policy/.old-plugin.XXXXXX")" || exit 1
 HTMP="$(mktemp "$VAULT/policy/.skill-history.XXXXXX")" || exit 1
-trap 'rm -f "$PTMP" "$STMP" "$JTMP" "$DTMP" "$OLDP" "$OLDS" "$HTMP"' \
-  EXIT
 
 # pin_records prints "hash  path" for each staged record that
 # ls-files -s -z gives on standard input. With -z no path is quoted.
@@ -102,14 +115,51 @@ exec_records() {
   "${GIT[@]}" ls-files -s -z | exec_records | pin_records || exit 1
 } | sort -u > "$PTMP" || fail "cannot list the pinned files."
 
-"${GIT[@]}" ls-files -z -- '.opencode/skills/*/SKILL.md' |
-while IFS= read -r -d '' p; do
-  h="$("${GIT[@]}" cat-file blob ":$p" |
-    sha256sum | awk '{ print $1 }')" || exit 1
-  [[ "$h" =~ ^[0-9a-f]{64}$ ]] || exit 1
-  printf '%s  %s\n' "$h" "$p"
-done | sort > "$STMP" || fail "cannot hash the skills."
+# hash_staged prints sorted "<sha256>  <path>" lines for staged paths
+# matching the given git pathspecs.
+hash_staged() {
+  local p h
+  "${GIT[@]}" ls-files -z -- "$@" |
+  while IFS= read -r -d '' p; do
+    case "$p" in
+      *[[:space:]]*)
+        fail "a pinned path holds a blank: rename it." ;;
+    esac
+    h="$("${GIT[@]}" cat-file blob ":$p" |
+      sha256sum | awk '{ print $1 }')" || exit 1
+    [[ "$h" =~ ^[0-9a-f]{64}$ ]] || exit 1
+    printf '%s  %s\n' "$h" "$p"
+  done | sort
+}
+
+# check_plugin_hooks requires every staged file under
+# plugins/claude-leviathan/hooks/ to match an entry in HOOK_PINS.
+check_plugin_hooks() {
+  local h p lp
+  while read -r h p; do
+    lp="$(printf '%s' "$p" | tr '[:upper:]' '[:lower:]')"
+    case "$lp" in
+      plugins/claude-leviathan/hooks/*)
+        [ -f "$HOOK_PINS" ] && [ -r "$HOOK_PINS" ] ||
+          fail "approve hook $p in plugin-hook-pins.txt."
+        awk -v h="$h" -v p="$p" \
+          'NF == 2 && $1 == h && $2 == p { ok = 1 } END { exit !ok }' \
+          "$HOOK_PINS" ||
+          fail "approve hook $p in plugin-hook-pins.txt."
+        ;;
+    esac
+  done < "$1"
+}
+
+hash_staged '.opencode/skills/*/SKILL.md' > "$STMP" ||
+  fail "cannot hash the skills."
 [ -s "$PTMP" ] && [ -s "$STMP" ] || fail "a pin list is empty."
+
+hash_staged ':(icase)plugins/claude-leviathan/' > "$PLTMP" ||
+  fail "cannot hash the plugin files."
+if [ -s "$PLTMP" ]; then
+  check_plugin_hooks "$PLTMP"
+fi
 
 # old_pins prints an old pin list sorted. A missing list is the first
 # pin and reads as empty; a list that exists but cannot be read fails.
@@ -125,11 +175,18 @@ old_pins() {
 # never shows up. diff exits 1 when the lists differ; 2 is an error.
 old_pins "$PINS" > "$OLDP"
 old_pins "$SKILL_PINS" > "$OLDS"
+if [ -s "$PLTMP" ]; then
+  old_pins "$PLUGIN_PINS" > "$OLDPL"
+fi
 {
   diff "$OLDP" "$PTMP"
   [ $? -le 1 ] || fail "cannot compare the gate pins."
   diff "$OLDS" "$STMP"
   [ $? -le 1 ] || fail "cannot compare the skill pins."
+  if [ -s "$PLTMP" ]; then
+    diff "$OLDPL" "$PLTMP"
+    [ $? -le 1 ] || fail "cannot compare the plugin pins."
+  fi
 } > "$DTMP" || exit 1
 CHANGED="$(awk '/^[<>]/ { print $3 }' "$DTMP" | sort -u |
   tr '\n' ' ')" || fail "cannot list the changed pins."
@@ -164,7 +221,16 @@ fi
 # them may fail once; retrying it is enough.
 mv -f "$PTMP" "$PINS" || fail "cannot write $PINS."
 mv -f "$STMP" "$SKILL_PINS" || fail "cannot write $SKILL_PINS."
+WROTE_PLUGIN=0
+if [ -s "$PLTMP" ]; then
+  mv -f "$PLTMP" "$PLUGIN_PINS" || fail "cannot write $PLUGIN_PINS."
+  WROTE_PLUGIN=1
+fi
 cat "$JTMP" >> "$JOURNAL" ||
   fail "the pins changed but the journal line was not written."
 
-echo "Wrote $PINS and $SKILL_PINS."
+if [ "$WROTE_PLUGIN" -eq 1 ]; then
+  echo "Wrote $PINS, $SKILL_PINS, and $PLUGIN_PINS."
+else
+  echo "Wrote $PINS and $SKILL_PINS."
+fi

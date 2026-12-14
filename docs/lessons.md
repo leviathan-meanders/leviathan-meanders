@@ -1732,3 +1732,145 @@ private names, domains, tokens, or user data.
 - Repeated: repeats L-004, L-023, L-024, and L-040 (rulebook/spec/matrix
   sweep across all copies and reviewer/watchdog process hardening).
 - Escalated: owner order, 2026-12-13.
+
+## L-042: Brick D cache, build-tool, plugin-pin, badge-slug, and Tier 2 tree-guard gates
+
+- Date: 2026-12-13.
+- Symptom: Five Baby Step 4b checks stayed prose-only in `specs/00-gates.md`
+  and `ROADMAP.md`: (a) stray cache outputs, `buck-out/` and
+  `ui/node_modules/` budget counting, 80% warning, `.prune.lock` and
+  whole-unit pruning, and `TMPDIR`/`GOTMPDIR` redirection; (b) Buck2,
+  lefthook, and GoReleaser pins, local-only rules, and `lefthook.yml`
+  bypass checks; (c) Claude plugin and hook pin checks; (d) the
+  `README.md`-only public repo slug check; and (e) `scripts/tier2.sh`
+  clean-worktree refusal, `git write-tree` hash printing, and mid-run
+  tree checks. Also, `scripts/heavy-repro.sh` (commit `99a5d5e1` NOTE)
+  and `scripts/gate.sh` needed pre-set temp variables before `EXIT`
+  traps under `set -u`.
+- Cause: Baby Step 4a (`ADR-0003` items 9 to 14, `ADR-0005`,
+  `ADR-0006`, `ADR-0008`, `REQ-00-088` to `REQ-00-114`) scheduled these
+  for Baby Step 4b, leaving `ROADMAP.md`, `specs/00-gates.md`,
+  `docs/hard-block-matrix.md`, `docs/user-manual.md`, ADRs, and rulebooks
+  marking them planned.
+- Fix:
+  1. **One cache root & temp redirection (`internal/gate/cache.go`,
+     `cache_outputs.go`, `report.go`, `scripts/*.sh`):** Enforced
+     `CheckCacheOutputs` for stray build outputs (`engine_rust/target`,
+     `ui/dist`, banned cache dirs), case-insensitive Windows cache dirs
+     (`go-build`, `go-mod`, `tmp`), `buck-out/` and `ui/node_modules/`
+     counting, 80% warning (`3,200,000,000` bytes), `.prune.lock` guard,
+     whole-unit pruning (keeping Go caches whole),
+     `TMPDIR`/`TMP`/`TEMP`/`GOTMPDIR` redirection to `{CACHE_ROOT}/tmp`
+     in `gate.sh`, `tier2.sh`, `ci-check.sh`, and `heavy-repro.sh`, and
+     pre-set `EXIT` trap variables (`b1`, `b2`, `c1`, `c2` in
+     `scripts/heavy-repro.sh`; `ACT`, `EXP`, `SNAP` in
+     `scripts/gate.sh`; `COV`, `EVENTS` in `scripts/tier2.sh`) before
+     `mktemp` under `set -u`. Tier 3 CI leak audit and installed
+     user-folder checks stay Tier 3 / future work.
+  2. **Build-tool & local-only gate (`internal/gate/build_tools.go`,
+     `internal/gate/build_tools_cfg.go`):** Added `CheckBuildTools` for
+     Buck2/lefthook/GoReleaser SHA-256 pins and per-stanza unpinned
+     download refusal (`REQ-00-088`) in scripts, hooks,
+     `.github/workflows/`, and `.github/actions/`, with UTF-8-safe
+     `low` slicing in `build_tools.go`; local-only checks banning Bazel,
+     Dagger, and Buck2 remote execution/cache across `.buckconfig`,
+     `BUCK`, and `*.bzl` (`REQ-00-089`); `lefthook.yml` `skip`/`only`,
+     flow/TOML/JSON, tracked `lefthook-local.*`, and
+     `LEFTHOOK=0`/`LEFTHOOK_EXCLUDE` bypass checks (`REQ-00-093`); and
+     GoReleaser packaging-only checks requiring `release.disable: true`
+     and checking flow forms (`ADR-0006`). Moving `.githooks/` to
+     `lefthook.yml` and `scripts/hooks/` stays open for Brick E
+     (`ROADMAP.md:117`).
+  3. **Claude plugin & hook pins (`internal/gate/plugin_pins.go`,
+     `workflows.go`, `scripts/pin-gate.sh`):** Added `CheckPluginPins`
+     and case-insensitive `pin-gate.sh` checks for `plugin-pins.txt` and
+     `plugin-hook-pins.txt` (`REQ-00-091`, `TC-96`, `TC-97`);
+     `plugins/claude-leviathan/` itself lands in Baby Step 6.
+  4. **README-only badge slug (`internal/gate/slug.go`):** Added
+     `CheckBadgeSlug` (`REQ-00-094`, `TC-100`, `ADR-0008`), using
+     `lineAt(lower, at)` in `slug.go` so multi-byte UTF-8 case folding
+     never shifts offsets, allowing the public `owner/repo` slug only in
+     `README.md` badge and link URLs.
+  5. **Tier 2 clean-tree, tree-hash, and temp-isolation guards
+     (`scripts/tier2.sh`, `cmd/lm-gate/`):** Added `check_clean`
+     before/after tests (`git ls-files -v` hidden-flag guards),
+     `git write-tree` printing (`Tier 2 tree: <hash>`), and mid-run tree
+     checks (`TC-140`, `REQ-00-114`), keeping the untrusted-input
+     `--no-compile` review procedure planned. Set
+     `GIT_CEILING_DIRECTORIES` to `$ROOT/.cache` in `scripts/tier2.sh`
+     so redirected `t.TempDir()` stays isolated from `$ROOT/.git`, and
+     used an in-process `checkFreeze` seam in `cmd/lm-gate` so freeze
+     CLI tests need no test binaries outside `.cache` while
+     `CheckEnclosingTools` stays intact.
+  6. **Docs sync & owner authorization (2026-12-13, `/goal complete all
+     things asked`; 2026-12-14, 1-day `REQ-00-119` waiver):** Owner
+     authorized edits to `internal/gate/`, `cmd/lm-gate/`, `scripts/`,
+     `specs/00-gates.md`, `AGENTS.md`, `CLAUDE.md`, and `GEMINI.md`, plus
+     the 1-day `REQ-00-119` owner waiver
+     (`docs/waivers/2026-12-14-brickd-canary-waiver.md`, granted
+     `2026-12-14` `01:01 UTC`, expires `2026-12-15`). Synced
+     `specs/00-gates.md` (`BDD-16`, `BDD-21`), `ROADMAP.md`,
+     `docs/hard-block-matrix.md`, `docs/user-manual.md`,
+     `docs/adr/0002-buck2-top-level-build-graph.md`,
+     `0003-one-cache-root-4gb-7-day-prune.md`,
+     `0004-claude-writer-plugin-cockpit.md`,
+     `0005-lefthook-replaces-githooks.md`,
+     `0006-goreleaser-packages-releases-under-buck2.md`,
+     `0007-dagger-stays-banned.md`,
+     `0008-readme-badges-name-the-public-repo.md`, and the three
+     identical rulebooks (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`).
+- Round fixes: `R1-01`..`R1-09` (UTF-8 offsets, per-stanza pins,
+  lefthook/GoReleaser guards, stray outputs, `checkFreeze` seam,
+  BDD-16/21 sync, case-insensitive pins/caches), `R2-01`..`R2-04` (TOML
+  `\"` escapes, GoReleaser `bKeyInd`, doc/BDD quotes, tracked
+  `engine_rust/target`/`ui/dist`, read-only prune, orphan hook pin),
+  `R3-01`..`R3-02` (dotted inline TOML keys, root `goreleaser.*`,
+  `gh release download`), `R4-01`..`R4-03` (TOML triple quotes,
+  `hasGHDownload`, mixed-case `GoReleaser.*`,
+  `ADR-0002`/`0004`/`ROADMAP.md:115`), `R5-01`..`R5-02` (`ADR-0007`
+  live Dagger block, `ADR-0005`/`0006` notes,
+  `docs/waivers/2026-12-14-brickd-canary-waiver.md`, and `L-042`
+  updates), `R6-01` (`plugin_pins.go` sanitized read errors and
+  `"plugins/claude-leviathan"` failure path, `cache_outputs.go` stat
+  error surfacing, `scripts/pin-gate.sh` plugin output message), and
+  `R6-02` (`TestRound11PinPluginAndHooks` in `round11_pin_test.go`,
+  `pin-gate.sh` trap pre-init, `cache_audit_test.go` link error checks,
+  duplicate pin test).
+- Lesson: Pre-set cleanup variables before `EXIT` traps under `set -u`,
+  set `GIT_CEILING_DIRECTORIES` when redirecting temp dirs into
+  `.cache`, use an in-process `checkFreeze` seam in `cmd/lm-gate`
+  instead of test binaries outside `.cache` or weakening
+  `CheckEnclosingTools`, keep UTF-8 offsets aligned across case folding,
+  state exact planned boundaries (Tier 3 CI cache audit, `.githooks/` to
+  `lefthook.yml`, `--no-compile`), and sync every spec, ADR, matrix,
+  manual, roadmap, and rulebook copy in the same batch.
+- Test: `TestCacheWarnAt80Percent`, `TestCachePruneLockSkipsPrune`,
+  `TestCacheWholeUnitPrune`, `TestCacheCountsBuckOutAndNodeModules`,
+  `TestCheckCacheOutputsTrackedAndStray`, `TestCacheAuditNoHomeWrites`,
+  `TestCacheWindowsCaseInsensitiveGoAndTmp`
+  (`internal/gate/cache_audit_test.go`); `TestTC94BazelAndDaggerBanned`,
+  `TestTC93Buck2LocalOnly`, `TestTC99LefthookBypassGuard`,
+  `TestTC99LefthookTOMLAndJSON`, `TestTC99LefthookEnvBypass`,
+  `TestBuildToolsGoReleaser`, `TestTC92UnpinnedDownloadsFail`,
+  `TestTC92WorkflowStanzaIsolation`, `TestTC92PinnedADRAssets`,
+  `TestBuildToolsRealRepoPasses` (`internal/gate/build_tools_test.go`);
+  `TestPluginPinsEmptyRepoPasses`,
+  `TestPluginPinsMissingAndEmptyFail`,
+  `TestPluginPinsMatchAndTamper`, `TestPluginHooksBlockedUnlessPinned`
+  (`internal/gate/plugin_pins_test.go`); `TestRound11PinPluginAndHooks`
+  (`internal/gate/round11_pin_test.go`); `TestBadgeSlugBlocksNonReadme`,
+  `TestBadgeSlugBlocksFromOriginAndBlob`, `TestBadgeSlugOriginOnly`,
+  `TestBadgeSlugReadmeRules`, `TestBadgeSlugRealRepoPasses`,
+  `TestBadgeSlugLowercaseExpansionLine`,
+  `TestBadgeSlugShieldsAndGenericLinks` (`internal/gate/slug_test.go`);
+  `TestTier2TreeCleanAndTmp`, `TestTier2TreeDirtyWorktree`,
+  `TestTier2TreeMidRunChange` (`internal/gate/tier2_tree_test.go`);
+  `TestFreezeCLISuccess`, `TestFreezeCLICheckToolPathsRefusal`, and
+  `TestFreezeCLINoRootFlag` (`cmd/lm-gate/freeze_test.go`);
+  `scripts/tier2.sh`; `TestCitedSpecIDsExist`, `TestLiveSkillCounts`,
+  `TestLiveLessonCounts`, and `TestSpecTestPathDefinition`.
+- Repeated: `L-001`, `L-004`, `L-005`, `L-010`, `L-014`, `L-023`,
+  `L-024`, `L-025`, and `L-041` (keep every copy aligned, handle parser
+  edge cases, and separate live checks from still-planned work).
+- Escalated: owner order, 2026-12-13 (`/goal complete all things asked`)
+  and 2026-12-14 (1-day `REQ-00-119` Brick D waiver).

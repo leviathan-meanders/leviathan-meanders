@@ -92,6 +92,7 @@ func check(root string, args []string) int {
 		gate.CheckAll(root, idx, report)
 	}
 	report.Print(os.Stdout)
+	report.PrintWarnings(os.Stderr)
 	if !report.OK() {
 		fmt.Println("GATE FAILED")
 		return 1
@@ -254,6 +255,7 @@ func goTest(root string, args []string) int {
 	gate.GoTestVerdict(run, report)
 	gate.CheckGoTestsRan(run, want, report)
 	report.Print(os.Stdout)
+	report.PrintWarnings(os.Stderr)
 	if !report.OK() {
 		fmt.Println("GO TESTS FAILED")
 		return 1
@@ -306,6 +308,8 @@ func resolveRoot(root string) (string, error) {
 	return root, nil
 }
 
+var checkFreeze = gate.CheckFreezeWithURL
+
 // freeze checks the GitHub state before a commit or a push (spec 00
 // §3.9.1). While main is red it accepts only the fix commit.
 func freeze(root string, args []string) int {
@@ -316,7 +320,7 @@ func freeze(root string, args []string) int {
 				"[--message FILE]")
 		return 64
 	}
-	err := gate.CheckFreezeWithURL(root, message, pushURL, push)
+	err := checkFreeze(root, message, pushURL, push)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "GATE FAIL: %v\n", err)
 		if push {

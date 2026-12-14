@@ -19,12 +19,23 @@ export GO111MODULE=on
 export CGO_ENABLED=0
 
 cache_root="$(pwd)/.cache"
-mkdir -p "$cache_root"
+mkdir -p "$cache_root/tmp"
+export TMPDIR="$cache_root/tmp"
+wtmp="$TMPDIR"
+if command -v cygpath >/dev/null 2>&1; then
+  wtmp="$(cygpath -w "$TMPDIR")"
+fi
+export TMP="$wtmp" TEMP="$wtmp" GOTMPDIR="$wtmp"
+
+b1=""
+b2=""
+c1=""
+c2=""
+trap 'rm -rf "$b1" "$b2" "$c1" "$c2"' EXIT
 b1="$(mktemp "$cache_root/repro-1.XXXXXX")"
 b2="$(mktemp "$cache_root/repro-2.XXXXXX")"
 c1="$(mktemp -d "$cache_root/repro-c1.XXXXXX")"
 c2="$(mktemp -d "$cache_root/repro-c2.XXXXXX")"
-trap 'rm -rf "$b1" "$b2" "$c1" "$c2"' EXIT
 
 GOCACHE="$c1" go build -a -trimpath -buildvcs=false -o "$b1" ./cmd/lm-gate
 GOCACHE="$c2" go build -a -trimpath -buildvcs=false -o "$b2" ./cmd/lm-gate
