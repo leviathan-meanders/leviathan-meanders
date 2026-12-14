@@ -35,19 +35,89 @@ mutation_line() {
   printf '%s' "${out:- none}"
 }
 
-# report_job opens, reopens, or comments on the issue for one job. It
-# is called from an || list, where Bash ignores set -e, so every gh
-# call returns 1 on failure by hand.
-report_job() {
-  local job="$1" state="$2" title body nums num view st labels scope files
-  title="[CI] Heavy job failed: $job"
-  scope="${MODE:-unknown} (${REASON:-unknown})"
-  files="${FILES:-none listed}"
-  if [ -z "${MODE:-}" ]; then
-    scope="unknown (the scope job failed; read its log)"
-    files="not listed (the scope job failed; read its log)"
+# is_hex_sha returns 0 when $1 is a 40- or 64-char hex commit SHA.
+is_hex_sha() {
+  local s="${1:-}"
+  case "$s" in
+    "" | *[!0-9a-fA-F]*) return 1 ;;
+  esac
+  [ "${#s}" -eq 40 ] || [ "${#s}" -eq 64 ]
+}
+
+# ggit runs git with the commit graph and replace refs ignored, so
+# neither can rewrite the history that the ancestry check reads.
+ggit() {
+  GIT_NO_REPLACE_OBJECTS=1 git -c core.commitGraph=false "$@"
+}
+
+# last_close_sha reads the close events of issue $1 and sets CLOSE_SHA
+# to the commit of the last close ("" for none, or a hand close).
+# Returns 1 when the events cannot be read or a line is malformed.
+last_close_sha() {
+  local jq_q out
+  CLOSE_SHA=""
+  # gh refuses --slurp with --jq, so each page prints one "c:<sha>"
+  # line per close; the prefix keeps a commit-less close visible.
+  jq_q='.[] | select(.event == "closed") | "c:" + (.commit_id // "")'
+  out=$(gh api --paginate \
+    "repos/$repo/issues/$1/events?per_page=100" --jq "$jq_q") ||
+    return 1
+  [ -n "$out" ] || return 0
+  # grep reads all input (no -q), so pipefail sees no SIGPIPE.
+  if printf '%s\n' "$out" | grep -v '^c:' >/dev/null; then return 1; fi
+  CLOSE_SHA="${out##*$'\n'}"
+  CLOSE_SHA="${CLOSE_SHA#c:}"
+}
+
+# full_history returns 1 unless this is a git repo with no shallow or
+# grafted history.
+full_history() {
+  local git_dir
+  git_dir=$(ggit rev-parse --git-dir 2>/dev/null) || return 1
+  if [ -e "$git_dir/shallow" ] || [ -e "$git_dir/info/grafts" ]; then
+    echo "HEAVY FAIL: shallow or grafted git history." >&2
+    return 1
   fi
-  body=$(printf '%s\n' \
+}
+
+# have_commit makes commit $1 present: it fetches main, then the commit
+# by name. Returns 1 when it is still missing.
+have_commit() {
+  ggit cat-file -e "$1^{commit}" 2>/dev/null && return 0
+  ggit fetch -q --no-tags origin main 2>/dev/null || true
+  ggit cat-file -e "$1^{commit}" 2>/dev/null && return 0
+  ggit fetch -q --no-tags origin "$1" 2>/dev/null || return 1
+  ggit cat-file -e "$1^{commit}" 2>/dev/null
+}
+
+# should_reopen checks whether the closing commit of $1 is an ancestor
+# of GITHUB_SHA. Returns 0 to reopen, 10 for a stale run, 1 on error.
+# No close event, or a close with no commit, reopens (E-33).
+should_reopen() {
+  local close_sha head_sha rc=0
+  STALE_CLOSE=""
+  last_close_sha "$1" || return 1
+  [ -n "$CLOSE_SHA" ] || return 0
+  is_hex_sha "$CLOSE_SHA" || return 1
+  is_hex_sha "$GITHUB_SHA" || return 1
+  close_sha="${CLOSE_SHA,,}"
+  head_sha="${GITHUB_SHA,,}"
+  full_history || return 1
+  ggit cat-file -e "$head_sha^{commit}" 2>/dev/null || return 1
+  have_commit "$close_sha" || return 1
+  ggit merge-base --is-ancestor "$close_sha" "$head_sha" \
+    2>/dev/null || rc=$?
+  case "$rc" in
+    0) return 0 ;;
+    1) STALE_CLOSE="$close_sha"; return 10 ;;
+  esac
+  return 1
+}
+
+# report_body builds the markdown body for one heavy-job issue.
+report_body() {
+  local job="$1" scope="$2" files="$3"
+  printf '%s\n' \
     "The heavy job \`$job\` failed or was cancelled." "" \
     "- Commit: \`$GITHUB_SHA\`" "- Run: $run_url" \
     "- Scope: $scope" "- Changed files: $files" \
@@ -55,13 +125,28 @@ report_job() {
     "  test (when it changes more than documentation); that commit" \
     "  closes this issue, and a later failing run reopens it. A" \
     "  cancelled job needs a re-run." \
-    "- Mutation reports:$(mutation_line)")
+    "- Mutation reports:$(mutation_line)"
+}
+
+# report_job opens, reopens, or comments on the issue for one job. It
+# is called from an || list, where Bash ignores set -e, so every gh
+# call returns 1 on failure by hand.
+report_job() {
+  local job="$1" state="$2" title body nums num view st labels
+  local scope files stale=0 reopen_rc=0
+  title="[CI] Heavy job failed: $job"
+  scope="${MODE:-unknown} (${REASON:-unknown})"
+  files="${FILES:-none listed}"
+  if [ -z "${MODE:-}" ]; then
+    scope="unknown (the scope job failed; read its log)"
+    files="not listed (the scope job failed; read its log)"
+  fi
+  body=$(report_body "$job" "$scope" "$files") || return 1
   nums=$(gh issue list --repo "$repo" --state all --limit 1000 \
     --label ci-failure --json number,title \
     --jq ".[] | select(.title == \"$title\") | .number") || return 1
   if [ "$(printf '%s\n' "$nums" | grep -c .)" -gt 1 ]; then
-    echo "More than one issue is titled $title." >&2
-    return 1
+    echo "More than one issue is titled $title." >&2; return 1
   fi
   num="$nums"
   if [ -z "$num" ]; then
@@ -72,19 +157,24 @@ report_job() {
   view=$(gh issue view "$num" --repo "$repo" --json state,labels \
     --jq '"\(.state) \([.labels[].name | ascii_downcase] | join(","))"') \
     || return 1
-  st="${view%% *}"
-  labels="${view#* }"
+  st="${view%% *}"; labels="${view#* }"
   if [ "$st" != "OPEN" ]; then
-    gh issue reopen "$num" --repo "$repo" || return 1
+    should_reopen "$num" || reopen_rc=$?
+    case "$reopen_rc" in
+      0) gh issue reopen "$num" --repo "$repo" || return 1 ;;
+      10) stale=1
+        body="$body"$'\n'"- Note (E-88): issue stays closed"
+        body="$body because \`$GITHUB_SHA\` does not contain"
+        body="$body closing commit \`$STALE_CLOSE\`." ;;
+      *) return 1 ;;
+    esac
   fi
   gh issue comment "$num" --repo "$repo" --body "$body" || return 1
-  # A new failure means the issue is no longer held for the owner.
-  # A cancel is never re-counted (E-97), so it keeps the label.
-  if [ "$state" = "failure" ]; then
+  # Cancel (E-97) and stale runs (E-88) keep held-for-owner.
+  if [ "$state" = "failure" ] && [ "$stale" -eq 0 ]; then
     case ",${labels,,}," in
-      *,held-for-owner,*)
-        gh issue edit "$num" --repo "$repo" \
-          --remove-label held-for-owner >/dev/null || return 1 ;;
+      *,held-for-owner,*) gh issue edit "$num" --repo "$repo" \
+        --remove-label held-for-owner >/dev/null || return 1 ;;
     esac
   fi
 }

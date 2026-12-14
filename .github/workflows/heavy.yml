@@ -336,7 +336,7 @@ jobs:
       actions: read
     steps:
       # actions/checkout cannot fetch a SHA-256 repository, so plain git
-      # fetches the exact commit under test (spec 00 E-66).
+      # fetches the commit under test and full main history (E-66, E-88).
       - name: Check out the SHA-256 repository
         shell: bash
         env:
@@ -344,8 +344,8 @@ jobs:
         run: |
           git init -q --object-format=sha256 .
           git remote add origin "$REPO_URL"
-          git fetch -q --no-tags --depth=1 origin "$GITHUB_SHA"
-          git checkout -q --detach FETCH_HEAD
+          git fetch -q --no-tags origin "$GITHUB_SHA" main
+          git checkout -q --detach "$GITHUB_SHA"
       - name: Download reports
         continue-on-error: true
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093

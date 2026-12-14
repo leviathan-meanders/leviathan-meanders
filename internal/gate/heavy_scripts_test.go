@@ -40,6 +40,11 @@ func runHeavyScriptIn(t *testing.T, dir, name, fake string,
 		"[ -n \"${FAILFUZZ:-}\" ] && exit 4 ;; esac\n" +
 		"case \" $* \" in *\" -list \"*) printf '%b' " +
 		"\"${REPLY_LIST:-}\"; exit 0 ;; esac\n" +
+		"if [ \"${1:-}\" = \"api\" ]; then\n" +
+		"  case \" $* \" in *\" --slurp \"*\" --jq \"*) exit 1 ;; esac\n" +
+		"  [ -n \"${FAIL_api:-}\" ] && exit 1\n" +
+		"  printf '%b' \"${REPLY_api:-}\"; exit 0\n" +
+		"fi\n" +
 		"case \"${2:-}\" in \"\" | *[!a-z]*) exit 0 ;; esac\n" +
 		"f=\"FAIL_$2\"; [ -n \"${!f:-}\" ] && exit 1\n" +
 		"r=\"REPLY_$2\"; printf '%b' \"${!r:-}\"\n"
@@ -77,7 +82,10 @@ func runHeavyScriptIn(t *testing.T, dir, name, fake string,
 func heavyFreeEnv() []string {
 	return slices.DeleteFunc(os.Environ(), func(kv string) bool {
 		k, _, _ := strings.Cut(kv, "=")
-		return strings.HasPrefix(k, "GITHUB_") ||
+		// GIT_* from a hook (GIT_DIR, GIT_OBJECT_DIRECTORY) would point
+		// the script at the outer repo, so they are dropped too.
+		return strings.HasPrefix(strings.ToUpper(k), "GIT_") ||
+			strings.HasPrefix(k, "GITHUB_") ||
 			strings.HasPrefix(k, "REPLY_") ||
 			strings.HasPrefix(k, "FAIL") || k == "MODE" ||
 			k == "PKGS" || k == "RESULTS" || k == "REASON" ||

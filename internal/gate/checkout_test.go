@@ -20,7 +20,12 @@ var (
 const sha256Checkout = "        run: |\n" +
 	"          git init -q --object-format=sha256 .\n" +
 	"          git remote add origin \"$REPO_URL\"\n" +
-	"          git fetch -q --no-tags --depth="
+	"          git fetch -q --no-tags "
+
+// reportCheckout is the one full-history checkout, allowed only in the
+// heavy report job, which needs main's history for E-88.
+const reportCheckout = sha256Checkout + "origin \"$GITHUB_SHA\" main\n" +
+	"          git checkout -q --detach \"$GITHUB_SHA\"\n"
 
 // workflowJobs splits a workflow into the text of each job.
 func workflowJobs(s string) []string {
@@ -115,7 +120,12 @@ func workflowJobProblem(job string) string {
 	if next := strings.Index(step[1:], "\n      - "); next >= 0 {
 		step = step[:next+2]
 	}
-	if !strings.Contains(step, sha256Checkout) ||
+	// Only the report job may fetch full history and detach the exact
+	// commit by name (E-88); every other job fetches shallow.
+	if name == "report:" && strings.Contains(step, reportCheckout) {
+		return ""
+	}
+	if !strings.Contains(step, sha256Checkout+"--depth=") ||
 		!strings.Contains(step, `origin "$GITHUB_SHA"`) ||
 		!strings.Contains(step, "git checkout -q --detach FETCH_HEAD") {
 		return name + " the first step is not the SHA-256 checkout"
@@ -132,9 +142,21 @@ func TestWorkflowJobCheckRefuses(t *testing.T) {
 			"        run: go test ./...\n",
 		"  sc:\n    steps:\n      - name: X\n        run: echo\n" +
 			"      - uses: ossf/scorecard-action@abc\n",
+		"  report:\n    steps:\n      - name: C\n" + sha256Checkout +
+			"origin \"$GITHUB_SHA\" main\n" +
+			"          git checkout -q --detach main\n" +
+			"      - run: \"$BASH\" scripts/x.sh\n",
+		// The full-history form is refused outside the report job.
+		"  build:\n    steps:\n      - name: C\n" + reportCheckout +
+			"      - run: \"$BASH\" scripts/x.sh\n",
 	} {
 		if workflowJobProblem(job) == "" {
 			t.Errorf("job passed:\n%s", job)
 		}
+	}
+	ok := "  report:\n    steps:\n      - name: C\n" + reportCheckout +
+		"      - run: \"$BASH\" scripts/x.sh\n"
+	if p := workflowJobProblem(ok); p != "" {
+		t.Errorf("report job refused: %s", p)
 	}
 }

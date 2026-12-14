@@ -78,8 +78,8 @@ health inspection. It does not deep-clean between every plate.
    each session, with `Fixes #N` and a regression test when the change
    is more than documentation (ADR-0019), then carry on.
    Pushing the fix closes the issue; the next nightly run reopens it
-   if the job fails again (once the older-commit check is built in 4b,
-   a run on an older commit only comments). A failure with no
+   if the job fails again (since Brick E2a, spec 00 E-88, only a run
+   whose commit contains the fix reopens it). A failure with no
    repository cause, as spec 00 §3.9.1 defines it, gets one re-run of
    that job and an owner alert; an issue holding only such failures
    since it last opened is closed only by the owner, and the release
@@ -165,7 +165,7 @@ Spec 00 owns the exact rules (§3.1, §3.2, §3.3, §3.4, §3.5, §3.9.1,
   job, reopen on repeat) stay. An issue now closes when its `Fixes #N`
   commit with a regression test (or a documentation-only fix) is
   pushed. A later failing run reopens
-  it; once the older-commit check is built (4b), only a run whose
+  it; since Brick E2a (spec 00 E-88), only a run whose
   commit contains the fix does. An issue whose failures since it last
   opened all have no repository cause, as spec 00 §3.9.1 defines it,
   is closed only by the owner (E-97).

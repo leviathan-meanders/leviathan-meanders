@@ -230,6 +230,10 @@ fix has passed. Fix and
 close every open issue; `main` stays red while any is open, apart from
 an issue held for you and labelled `held-for-owner` after a green run,
 which blocks only releases.
+If an old run fails after the fix has already closed an issue, the
+issue stays closed and gets a comment instead, because that run tested
+code from before the fix. Example: a test of yesterday's code cannot
+prove today's fix is broken.
 Then work carries on. No official release is made while an issue is open, so a
 broken version never reaches your install. The README shows the
 number of open failures.

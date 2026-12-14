@@ -1269,7 +1269,8 @@ release; keep red-`main` freeze on latest heavy run on `main`).
   no hosted GPU exists and a self-hosted runner is banned.
 - Each failed heavy job opens its own issue, labelled `ci-failure`,
   `heavy`, and `severity:high`. A repeat failure comments on the open
-  issue and reopens a closed one. A passing run never closes an issue
+  issue and reopens a closed one (only from a run whose commit contains
+  the closing commit, E-88). A passing run never closes an issue
   by itself.
 - A failure with no repository cause is one whose run log shows a
   lost runner, a GitHub service error, or a cancel by a person or by
@@ -1449,14 +1450,27 @@ release; keep red-`main` freeze on latest heavy run on `main`).
 - That nightly or hand-started heavy run checks the fix. If the job fails
   again, its issue reopens (above), so a wrong fix cannot hide. A failing run
   reopens a closed issue only when its commit contains the commit
-  that closed it; a run on an older commit, still going when the fix
-  was pushed, only adds a comment (E-88; planned, 4b). Until that is
-  built, any failing run reopens the issue; an agent who finds an
-  issue reopened by a run whose commit does not contain the fix checks
-  this with `git merge-base --is-ancestor`, then closes it again with
-  a comment naming both commits. This re-close restores the commit
-  close; rulebook section 14 allows it. An issue closed without a commit reopens
-  on any failing run (E-33).
+  that closed it; a run on an older or divergent commit, such as one still
+  running when the fix was pushed, only adds a comment (E-88). This check
+  is built in `scripts/heavy-report.sh`, paired with
+  `.github/workflows/heavy.yml`'s `report` job fetching both `"$GITHUB_SHA"`
+  and `main` with full history: when a matching `ci-failure` issue is
+  closed, `scripts/heavy-report.sh` reads its latest `closed` event
+  `commit_id` via `gh api --paginate` with a per-page `--jq` that prints
+  one `c:<sha>` line per close (gh refuses `--slurp` with `--jq`), checks
+  `git merge-base --is-ancestor`, and reopens the issue only when
+  `$GITHUB_SHA` contains that closing commit (or when closed with no commit
+  or with no close event at all,
+  E-33). On an older or divergent commit it comments only with a note
+  naming both commits and leaves `held-for-owner` untouched. On an
+  unreadable event, bad SHA, shallow or grafted history, or missing commit
+  it fails closed so the fallback `report` issue opens. If an older run
+  ever reopens an issue outside that check, an agent may still re-close it
+  by hand with a comment naming both commits (rulebook section 14 allows
+  it). That re-close has no commit, so the script treats it as a close
+  with no commit (E-33): the next failing run reopens it, whatever its
+  commit. When the closing commit is missing locally, the script fetches
+  `main`, then the closing commit by name, before it fails closed.
 - A red `main` blocks every official release (§3.9.2).
 - The benchmark guard in each full heavy run (§3.9.3) compares HEAD with
   its parent today. Comparing with the commit of the last green heavy
@@ -1475,10 +1489,11 @@ release; keep red-`main` freeze on latest heavy run on `main`).
   it; it never counts as a silent skip (E-96).
 
 Reopening on a repeat failure works today for each per-job issue
-(§3.9.3), on any failing run. The older-commit check (E-88) is planned
-in Baby Step 4b; until then agents apply it by hand. Issues titled
-"[CI] Heavy tests failed", from the time of one combined issue, are
-history.
+(§3.9.3), gated by `scripts/heavy-report.sh` and the full-history `report`
+checkout in `.github/workflows/heavy.yml` so older or divergent commits
+only comment (E-88) while issues closed without a commit reopen on any
+failing run (E-33). Issues titled "[CI] Heavy tests failed", from the
+time of one combined issue, are history.
 
 #### 3.9.2 The release gate
 
@@ -1632,10 +1647,14 @@ the UI exists) run nightly (`schedule`) and on hand-started/release runs
   that starts with `-` cannot read as an option.
 - Each failed or cancelled job, the `scope` job included, opens or
   reopens its own issue, titled "[CI] Heavy job failed: JOB", labelled
-  `ci-failure`, `heavy`, and `severity:high`. A repeat failure
-  comments on the open issue. The body names the commit, the run, the
-  scope and its reason, the changed files when known, and each
-  mutation report, named after its package (`scripts/heavy-report.sh`,
+  `ci-failure`, `heavy`, and `severity:high`. Before reopening a closed
+  issue, `scripts/heavy-report.sh` enforces `E-88` (`should_reopen`),
+  commenting without reopening or removing `held-for-owner` when
+  `$GITHUB_SHA` does not contain the closing commit (using full history
+  for `"$GITHUB_SHA"` and `main` fetched in `.github/workflows/heavy.yml`).
+  A repeat failure comments on the open issue. The body names the commit,
+  the run, the scope and its reason, the changed files when known, and
+  each mutation report, named after its package (`scripts/heavy-report.sh`,
   which refuses to run outside GitHub Actions). If the scope job
   failed, the body says to read its log. If that script or its
   checkout fails, a plain step still opens
@@ -1644,8 +1663,8 @@ the UI exists) run nightly (`schedule`) and on hand-started/release runs
   any open issue keeps `main` red, apart from an issue held for the
   owner (labelled `held-for-owner`) after a green heavy run, which
   blocks only releases (E-97). `scripts/heavy-report.sh` creates the
-  `held-for-owner` label and removes it when that job fails again so
-  the issue becomes blocking.
+  `held-for-owner` label and removes it when that job fails again (and
+  is open or reopened) so the issue becomes blocking.
 - The `race`, `integration`, and `flaky` (shuffle and count flaky-test
   hunt) passes run through `scripts/heavy-go.sh`, which refuses to run
   outside GitHub Actions or without a scope mode. The benchmark, fuzz,
@@ -1753,7 +1772,7 @@ the Rust official run, `scripts/rust-check.sh` with `env -i`,
 `cargo fmt --check`, forbid-level `cargo clippy --all-targets
 --all-features --locked`, and `cargo test -- --include-ignored`
 (3.4.1, Baby Step 4b),
-CUDA evidence (3.5.2), the older-commit reopen check (3.9.1), the
+CUDA evidence (3.5.2), the
 release gate (3.9.2),
 the untrusted-input procedure with `lm-gate check --no-compile`
 (3.2), the Windows Job Object supervisor
@@ -1954,7 +1973,7 @@ journalled, and the commit still needs the signed receipt).
 | TC-145 | Change only the body of a Rust function that a Lean theorem names | The link check passes; the review records that the theorem still describes the function | 0 |
 | TC-146 | Three heavy runs, each 8% slower than the one before; once with a benchmark added after the last release | Each run's guard passes; the comparison with the last released commit fails, so the release is blocked; the new benchmark is recorded as its first baseline and named in the release report; when built (4b) | Release |
 | TC-147 | Prune the Lean toolchain, then commit a proof change, once online, once offline, and once killing the restore mid-unpack before committing again | Online: the pinned archive is fetched, checked, unpacked in a temporary folder, and renamed into place, then the check runs; offline: blocked, naming the restore command; after the kill: the leftover folder is deleted and the restore runs again; when built | 1 |
-| TC-148 | A heavy run that started before a `Fixes #N` push fails after the push | The issue stays closed and gets a comment; only a failing run whose commit contains the fix reopens it; when built (4b) | 3 |
+| TC-148 | A heavy run that started before a `Fixes #N` push fails after the push | The issue stays closed and gets a comment naming both commits and leaves `held-for-owner` untouched; only a failing run whose commit contains the closing commit (or an issue closed without a commit, E-33) reopens it | 3 |
 | TC-149 | Stage a change that adds a Lean library to `proofs/lake-manifest.json` or a package to the UI lockfile before the procedure is built | The author stops before staging and tells the owner; no `lake` or `pnpm` command runs; if it is staged anyway, every reviewer reports FAIL | 0 |
 | TC-150 | Stage a change that adds a Go module (a `require` line in `go.mod`) | The gate-source pin check in `scripts/gate.sh` fails on `go.mod` before anything builds | 1 |
 | TC-151 | On Windows, add `engine_rust/` while the Job Object supervisor does not exist, then commit and push a Rust change; once more, add `engine_cuda/` and start the local CUDA run | Blocked, naming the missing supervisor; never skipped; when built (4b) | 1 |
@@ -1976,7 +1995,7 @@ journalled, and the commit still needs the signed receipt).
 | TC-172 | Pin a new version of a skill file, then re-check commits whose receipts name the old version: with no history line, a line without `upto=`, the `upto=` commit itself, a commit after it (also with `refs/remotes/origin/main` moved onto it), a commit before it, and with a grafts file | Only the `upto=` commit and the commits before it pass; the others are refused as not owner-approved; `pin-gate.sh` writes a history line, with `upto=` set to `HEAD`, only when a skill pin changes and `HEAD` exists | 2 |
 | TC-173 | Run `lm-gate heavy-scope push BASE HEAD` on pushes that change a Markdown file outside every package, one package with no importers, a package that others import (also through a test file), a data file inside a package, a file below a package folder, a new package, the root package, and a chain of importers three deep | Scoped: no package for the Markdown file; otherwise the changed package and every package that imports it, sorted; every changed file is listed; `gotest --only` expects only those packages' tests | 2 |
 | TC-174 | Run the same command on pushes that change `.github/`, `scripts/`, `.opencode/`, `internal/gate/`, `cmd/lm-gate/`, a rulebook, `go.mod`, `go.sum`, `go.work`, `lefthook.yml`, `specs/00-gates.md`, the same paths in another letter case (`Scripts/a.sh`, `claude.md`), a file that is neither Go nor Markdown, a doubtful path, a link, a submodule, and a removed package; then for a nightly run, a run started by hand, a push with no passed heavy run, a last tested commit that cannot be read, one outside the pushed commit's history, a shallow history, and 20,001 changed paths (exactly 20,000 are still read one by one) | Each gives the full run over every package, with a reason naming the first path, the event, or the base problem; 20,001 paths give the path-count reason, "the changed paths cannot be checked one by one" | 2 |
-| TC-175 | Run `scripts/heavy-report.sh` with a stand-in `gh` for two failed jobs, an open issue, a closed issue, an issue labelled `held-for-owner` that fails again, a failing `gh issue edit`, two issues with one title, an odd job name, and outside GitHub Actions; run `scripts/heavy-go.sh` (`race`, `integration`, `flaky`) with a stand-in `go` for a scoped, a full, and an empty scope, a missing mode, a bad pass name, and outside GitHub Actions; run `scripts/heavy-repro.sh` outside GitHub Actions | One issue per failed job, titled "[CI] Heavy job failed: JOB", naming the commit, run, scope, and changed files; a repeat comments on the open issue or reopens the closed one; a failing job removes `held-for-owner` so the issue blocks again, and the label calls are made; a failed `gh` call (list, create, view, reopen, comment, edit), two issues with one title, and an odd job name make the script fail, so the plain fallback issue step runs; outside GitHub Actions, and for a bad pass name or a missing mode, the scripts fail and call nothing | 2 |
+| TC-175 | Run `scripts/heavy-report.sh` with a stand-in `gh` for two failed jobs, an open issue, a closed issue, an issue labelled `held-for-owner` that fails again, a failing `gh issue edit`, two issues with one title, an odd job name, and outside GitHub Actions; verify `E-88` ancestry (`TestHeavyReportE88Ancestry`: closed with an ancestor commit, an older/divergent commit with and without `held-for-owner`, and closed with no commit per `E-33`), `E-88` fail-closed guards (`TestHeavyReportE88FailClosed`: unreadable events, bad SHA, shallow/grafted history, and missing closing commit), and `.github/workflows/heavy.yml` `report` full-history checkout (`TestHeavyReportCheckoutFullHistory`); run `scripts/heavy-go.sh` (`race`, `integration`, `flaky`) with a stand-in `go` for a scoped, a full, and an empty scope, a missing mode, a bad pass name, and outside GitHub Actions; run `scripts/heavy-repro.sh` outside GitHub Actions | One issue per failed job, titled "[CI] Heavy job failed: JOB", naming the commit, run, scope, and changed files; a repeat comments on the open issue or reopens a closed issue only when `$GITHUB_SHA` contains the closing commit (or no closing commit exists, `E-33`); an older or divergent commit comments only, naming both commits, and leaves `held-for-owner` untouched; a failing job that stays open or reopens removes `held-for-owner` so the issue blocks again, and the label calls are made; a failed `gh` call (list, create, view, events API, reopen, comment, edit), bad SHA, shallow/grafted history, missing closing commit, two issues with one title, and an odd job name make the script fail closed so the plain fallback issue step runs; `heavy.yml`'s `report` job fetches `"$GITHUB_SHA"` and `main` without `--depth=1`; outside GitHub Actions, and for a bad pass name or a missing mode, the scripts fail and call nothing | 2 |
 | TC-176 | Start the release gate on a commit whose only passed heavy run was a push run | Release blocked: it needs a nightly run or a run started by hand on that commit, when built (4b) | Release |
 | TC-177 | Fail one canary reviewer, then sign a receipt with only the six canary records | The follow-on reviewers (up to the other 32) never start; the receipt is refused for missing records | 0 |
 | TC-178 | Return a BLOCK finding with no file, a NOTE finding, and a `VERDICT: PASS` with no evidence | The BLOCK is returned for evidence; the NOTE does not block; the bare verdict is refused | 0 |
@@ -2094,7 +2113,7 @@ receipt records the review run and session IDs so a human can audit it.
 | E-85 | The first release finds commits older than the receipt baseline or the receipt-format baseline | Those commits are exempt from what they could not carry and are named in the release report |
 | E-86 | The advisory refresh fails or times out while the network seems up | Counts as no network: a copy up to 7 days old is used with a warning; older fails closed; the next attempt waits 1 hour |
 | E-87 | The pinned Lean toolchain was pruned, is missing, or was left half-unpacked by a killed restore when a proof changes | Online: restored through a temporary folder after its SHA-256 check, then renamed into place; a stalled download or offline: fails closed, naming the restore command |
-| E-88 | A heavy run on a commit older than the fix fails after the `Fixes #N` push closed the issue | It only comments; a run may reopen the issue only when its commit contains the closing commit (`git merge-base --is-ancestor`), when built (4b); until then any failing run reopens it, and an agent re-closes a stale reopen by hand with a comment naming both commits |
+| E-88 | A heavy run on a commit older than (or divergent from) the fix fails after the `Fixes #N` push closed the issue | `scripts/heavy-report.sh` (with `.github/workflows/heavy.yml`'s `report` job fetching `"$GITHUB_SHA"` and `main` without `--depth=1`) reads the latest `closed` event `commit_id` via `gh api --paginate` with a per-page `--jq` printing one `c:<sha>` line per close and taking the last line (gh refuses `--slurp` with `--jq`; a line without the `c:` prefix fails closed) and checks `git merge-base --is-ancestor` (via `should_reopen`). When `$GITHUB_SHA` contains the closing commit (or the issue was closed with no commit or has no close event, `E-33`), it reopens the issue; on an older or divergent commit, it comments only with a note naming both commits and leaves `held-for-owner` untouched; on an unreadable event, bad SHA, shallow/grafted history, or missing commit, it fails closed so the fallback `report` issue opens |
 | E-89 | A change adds a Go dependency, which always edits the pinned `go.mod` | The gate-source pin check fails before anything builds |
 | E-90 | On Windows, a §3.1 native step (the Tier 1 language checks, the warm-up build, the Lean restore, the Tier 2 Rust tests, the local CUDA run, or release packaging) is needed, `engine_rust/`, `engine_cuda/`, or `proofs/` exists, and the Job Object supervisor does not exist yet | The step fails closed, naming the missing supervisor; it is never skipped or run unsupervised; today's `go build` and `go test` keep their inner limits |
 | E-91 | A fork adds a Git hook or a tool config that would run its code | Nothing of the fork is fetched into the working tree or run on the developer PC, so the hook never runs there |

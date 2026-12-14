@@ -136,7 +136,7 @@ Goal: a working gate that can check every later step.
 - [ ] The release gate reads a nightly or hand-started heavy run on
       the release commit, never a push run (spec 00 §3.9.2, E-109;
       with `lm-gate release`).
-- [ ] Reopen a heavy issue only from a run whose commit contains the
+- [x] Reopen a heavy issue only from a run whose commit contains the
       fix (spec 00 E-88).
 - [ ] The untrusted-input review procedure with `lm-gate check
       --no-compile` (spec 00 §3.2). Until it lands, fork pull requests
