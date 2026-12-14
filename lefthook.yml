@@ -1,0 +1,36 @@
+# SPDX-License-Identifier: Apache-2.0
+# The one owner of the Git hooks (ADR-0005). Each hook runs one pinned
+# Bash script from scripts/hooks/. Lefthook starts a command with
+# sh -c, and on Debian and Ubuntu that shell sets no $BASH, so each
+# script is run by its path and its own Bash shebang; inside it every
+# child script starts with "$BASH". The gate reads this file
+# (internal/gate/lefthook.go): only these hooks, keys, and scripts.
+# One command per hook runs, so nothing runs in parallel.
+# no_auto_install keeps Lefthook from rewriting the fail-closed hook
+# files that scripts/hooks/install.sh writes (spec 00 E-118, E-120).
+output:
+  - meta
+  - failure
+  - execution_out
+pre-commit:
+  parallel: false
+  commands:
+    gate:
+      run: scripts/hooks/pre-commit.sh
+commit-msg:
+  parallel: false
+  commands:
+    gate:
+      run: scripts/hooks/commit-msg.sh
+post-commit:
+  parallel: false
+  commands:
+    auto-sync:
+      run: scripts/hooks/post-commit.sh
+pre-push:
+  parallel: false
+  commands:
+    gate:
+      run: scripts/hooks/pre-push.sh
+      use_stdin: true
+no_auto_install: true

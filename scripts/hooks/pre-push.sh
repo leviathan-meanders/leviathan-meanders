@@ -1,21 +1,31 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
 # Verify every ref on stdin before a push leaves the machine.
+# Lefthook runs it at pre-push with the refs on standard input
+# (lefthook.yml, use_stdin, ADR-0005).
 set -u
+if [ "$#" -ge 1 ]; then
+  REMOTE="$1"
+  REMOTE_URL="${2:-}"
+else
+  REMOTE="${LM_HOOK_ARG1:-}"
+  REMOTE_URL="${LM_HOOK_ARG2:-}"
+fi
+unset LM_HOOK_ARGC LM_HOOK_ARG1 LM_HOOK_ARG2
 unset GIT_INDEX_FILE GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR
 unset LM_VAULT LM_DENYLIST GODEBUG
 export GIT_NO_REPLACE_OBJECTS=1
 export GIT_TERMINAL_PROMPT=0
 
 ROOT="$(git rev-parse --show-toplevel)" || exit 1
-if [ "${1:-}" != "origin" ] || [ -z "${2:-}" ]; then
+if [ "$REMOTE" != "origin" ] || [ -z "$REMOTE_URL" ]; then
   echo "GATE FAIL: only the origin remote may be pushed." >&2
   echo "  fix: push origin main." >&2
   exit 1
 fi
 VAULT="$(cd "$ROOT/.." && pwd)/leviathan-meanders-vault"
 PINS="$VAULT/policy/gate-pins.txt"
-TMP="${TMPDIR:-/tmp}"
+TMP="${TMPDIR:-$ROOT/.cache/tmp}"
 
 [ -f "$PINS" ] || {
   echo "GATE FAIL: the gate pins are missing." >&2
@@ -28,9 +38,12 @@ if [ -z "$EXPECTED" ] || [ "$EXPECTED" != "$ACTUAL" ]; then
   echo "  fix: owner review, then re-pin." >&2
   exit 1
 fi
+SCRIPT=""
+T2=""
+trap 'rm -f "$SCRIPT" "$T2"' EXIT
+mkdir -p "$TMP" || exit 1
 SCRIPT="$(mktemp "$TMP/lm-gate.XXXXXX")" || exit 1
 T2="$(mktemp "$TMP/lm-tier2.XXXXXX")" || exit 1
-trap 'rm -f "$SCRIPT" "$T2"' EXIT
 git -C "$ROOT" cat-file blob "$EXPECTED" > "$SCRIPT" || exit 1
 
 T2_EXPECTED="$(awk '$2 == "scripts/tier2.sh" { print $1 }' "$PINS")"
@@ -85,7 +98,7 @@ if printf "%s\n" "$REFS" |
   awk '$1 == "refs/heads/main" { found = 1 } END { exit !found }'
 then
   run_limited 70 "freeze" "$BASH" "$SCRIPT" freeze --push \
-    --url "${2:-}" || exit 1
+    --url "$REMOTE_URL" || exit 1
 fi
 run_limited 1800 "Tier 2" "$BASH" "$T2" || exit 1
 # Tier 2 ran on the live checkout. If a file changed or HEAD moved

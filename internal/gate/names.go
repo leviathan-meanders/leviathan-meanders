@@ -137,27 +137,16 @@ func IsDoc(p string) bool {
 	return strings.HasSuffix(strings.ToLower(p), ".md")
 }
 
-// IsHook reports an extensionless file directly under .githooks.
-func IsHook(p string) bool {
-	if !strings.HasPrefix(p, ".githooks/") {
-		return false
-	}
-	rest := strings.TrimPrefix(p, ".githooks/")
-	if rest == "" || strings.Contains(rest, "/") {
-		return false
-	}
-	return !strings.Contains(rest, ".")
-}
-
-// IsShell reports a Bash script: a .sh or .bash file, or a Git hook.
+// IsShell reports a Bash script: a .sh or .bash file, including
+// scripts/hooks/*.sh run by lefthook.yml (ADR-0005).
 func IsShell(p string) bool {
 	ext := extOf(p)
-	return ext == "sh" || ext == "bash" || IsHook(p)
+	return ext == "sh" || ext == "bash"
 }
 
 // IsSource reports a source file.
 func IsSource(p string) bool {
-	return sourceExt[extOf(p)] || sourceBase[baseOf(p)] || IsHook(p)
+	return sourceExt[extOf(p)] || sourceBase[baseOf(p)]
 }
 
 // IsConfig reports a config file by extension or by base name.

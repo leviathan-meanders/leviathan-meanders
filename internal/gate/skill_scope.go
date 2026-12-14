@@ -39,10 +39,10 @@ var mediumCodeSkills = []string{
 }
 
 var docExcludedPrefixes = []string{
-	".opencode/", "plugins/", "contracts/", ".github/", ".githooks/",
-	"scripts/", "internal/", "cmd/", "modules/", "engine_rust/",
-	"engine_cuda/", "proofs/", "ui/", "wp-plugin/", "xenforo-addon/",
-	"installer/", "specs/", "tests/", "migrations/", "third_party/",
+	".opencode/", "plugins/", "contracts/", ".github/", "scripts/",
+	"internal/", "cmd/", "modules/", "engine_rust/", "engine_cuda/",
+	"proofs/", "ui/", "wp-plugin/", "xenforo-addon/", "installer/",
+	"specs/", "tests/", "migrations/", "third_party/",
 }
 
 var docExcludedBases = []string{
@@ -145,7 +145,7 @@ var areaSkillRules = []skillRule{
 			"license.txt", "notice.txt"}},
 	{skill: "supply-chain-license-review",
 		prefixes: []string{".github/workflows/", "installer/",
-			"scripts/pin-", ".goreleaser", ".githooks/", ".cargo/",
+			"scripts/pin-", ".goreleaser", "scripts/hooks/", ".cargo/",
 			"third_party/"},
 		suffixes: []string{".bzl"},
 		bases: []string{"go.mod", "go.sum", "cargo.toml", "cargo.lock",

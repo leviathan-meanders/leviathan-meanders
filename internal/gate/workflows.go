@@ -8,25 +8,6 @@ import (
 	"strings"
 )
 
-// CheckHooks allows only the four known hooks.
-func CheckHooks(idx *Index, r *Report) {
-	allowed := map[string]bool{
-		"pre-commit": true, "post-commit": true, "pre-push": true,
-		"commit-msg": true,
-	}
-	for p := range idx.Paths {
-		if !strings.HasPrefix(p, ".githooks/") {
-			continue
-		}
-		rest := strings.TrimPrefix(p, ".githooks/")
-		if strings.Contains(rest, "/") || !allowed[rest] {
-			r.Fail(p, 0, "an unapproved hook is staged",
-				"remove it")
-			return
-		}
-	}
-}
-
 // CheckAgentPaths pins every skill and rejects unpinned agent configs.
 func CheckAgentPaths(root string, idx *Index, r *Report) {
 	pins, err := loadSkillPins(root)
@@ -132,7 +113,7 @@ func isAgentConfig(p string) bool {
 // ownerPinnedDirs hold the files an official run executes. Every
 // tracked file under them must be in the owner's pin list.
 var ownerPinnedDirs = []string{
-	"scripts/", ".githooks/", ".github/workflows/", ".github/actions/",
+	"scripts/", ".github/workflows/", ".github/actions/",
 }
 
 // rustToolFiles are the Rust tool configs and build scripts an
@@ -154,13 +135,17 @@ var cargoDirFiles = map[string]bool{
 	"config": true, "config.toml": true, "audit.toml": true,
 }
 
-// isOwnerPinned reports a file the owner must approve by hash: any
-// file under ownerPinnedDirs, any .sh or .bash file, any Rust tool
-// config or build.rs (rustToolFiles), and any file in a .cargo folder
-// that Cargo reads (cargoDirFiles), at any depth. Case is ignored, so
-// Scripts/x and Build.rs cannot slip past on Windows.
+// isOwnerPinned reports a file the owner must approve by hash:
+// lefthook.yml at the root, any file under ownerPinnedDirs, any .sh
+// or .bash file, any Rust tool config or build.rs (rustToolFiles),
+// and any file in a .cargo folder that Cargo reads (cargoDirFiles),
+// at any depth. Case is ignored, so Scripts/x, Lefthook.yml, and
+// Build.rs cannot slip past on Windows.
 func isOwnerPinned(p string) bool {
 	low := strings.ToLower(p)
+	if low == lefthookPath {
+		return true
+	}
 	for _, dir := range ownerPinnedDirs {
 		if strings.HasPrefix(low, dir) {
 			return true

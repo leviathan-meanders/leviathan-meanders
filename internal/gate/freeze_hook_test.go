@@ -13,8 +13,8 @@ import (
 // installHook copies a real hook into a scratch repository.
 func installHook(t *testing.T, dir, name string) {
 	t.Helper()
-	body, err := os.ReadFile(filepath.Join("..", "..", ".githooks",
-		name))
+	body, err := os.ReadFile(filepath.Join("..", "..", "scripts",
+		"hooks", name+".sh"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -87,14 +87,18 @@ func runHook(t *testing.T, dir, name string, args []string,
 		k, v, _ := strings.Cut(kv, "=")
 		over[strings.ToUpper(k)] = v
 	}
+	empty := writeAt(t, t.TempDir(), "empty.gitconfig", "")
 	for _, kv := range os.Environ() {
 		k, _, _ := strings.Cut(kv, "=")
-		if strings.HasPrefix(kv, "GIT_") ||
-			over[strings.ToUpper(k)] != "" {
+		up := strings.ToUpper(k)
+		if _, ok := over[up]; ok || strings.HasPrefix(up, "GIT_") ||
+			strings.HasPrefix(up, "LM_HOOK_ARG") {
 			continue
 		}
 		cmd.Env = append(cmd.Env, kv)
 	}
+	cmd.Env = append(cmd.Env, "GIT_CONFIG_GLOBAL="+empty,
+		"GIT_CONFIG_NOSYSTEM=1")
 	for _, kv := range extra {
 		cmd.Env = append(cmd.Env, kv)
 	}
@@ -149,24 +153,27 @@ func TestCommitMsgHookRefusals(t *testing.T) {
 	}
 }
 
-func TestCommitMsgHookTimeout(t *testing.T) {
-	t.Parallel()
-	dir := commitMsgRepo(t, "exit 0\n")
+func fakeTimeoutPATH(t *testing.T, script string) string {
+	t.Helper()
 	bin := filepath.Join(t.TempDir(), "bin")
 	if err := os.MkdirAll(bin, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	fake := "#!/usr/bin/env bash\n" +
-		"if [ \"${1:-}\" = \"--version\" ]; then\n" +
-		"  echo 'timeout (GNU coreutils) 9.4'\n" +
-		"  exit 0\n" +
-		"fi\n" +
-		"exit \"${LM_FAKE_TIMEOUT_CODE:-124}\"\n"
 	if err := os.WriteFile(filepath.Join(bin, "timeout"),
-		[]byte(fake), 0o755); err != nil {
+		[]byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	path := bin + string(os.PathListSeparator) + os.Getenv("PATH")
+	return bin + string(os.PathListSeparator) + os.Getenv("PATH")
+}
+
+func TestCommitMsgHookTimeout(t *testing.T) {
+	t.Parallel()
+	dir := commitMsgRepo(t, "exit 0\n")
+	fake := "#!/usr/bin/env bash\n" +
+		"if [ \"${1:-}\" = \"--version\" ]; then\n" +
+		"  echo 'timeout (GNU coreutils) 9.4'\n  exit 0\nfi\n" +
+		"exit \"${LM_FAKE_TIMEOUT_CODE:-124}\"\n"
+	path := fakeTimeoutPATH(t, fake)
 	for _, code := range []string{"124", "137"} {
 		out, got := runHook(t, dir, "commit-msg",
 			[]string{messageFile(t, "x\n")}, "",
@@ -186,9 +193,10 @@ func prePushFreezeRepo(t *testing.T, gateBody string) string {
 		"printf '%s\\n' \"$*\" >> \"$LOG\"\n" + gateBody + "\n"
 	tier := "#!/usr/bin/env bash\nprintf 'tier2\\n' >> \"$T2LOG\"\n" +
 		"exit 0\n"
+	writeAt(t, dir, ".gitignore", ".cache/\n")
 	writeAt(t, dir, "scripts/gate.sh", gate)
 	writeAt(t, dir, "scripts/tier2.sh", tier)
-	runGit(t, dir, "add", "scripts")
+	runGit(t, dir, "add", ".gitignore", "scripts")
 	runGit(t, dir, "commit", "-q", "-m", "scripts")
 	writePins(t, dir, "scripts/gate.sh", "scripts/tier2.sh")
 	installHook(t, dir, "pre-push")
@@ -262,33 +270,36 @@ func TestCommitMsgHookArgs(t *testing.T) {
 		"exit 0\n"
 	dir := commitMsgRepo(t, body)
 	msg := messageFile(t, "feat: unique-123\n")
-	log := filepath.Join(t.TempDir(), "log")
-	if out, code := runHook(t, dir, "commit-msg", []string{msg}, "",
-		"LOG="+log); code != 0 {
-		t.Fatalf("args: %d %s", code, out)
-	}
-	data, err := os.ReadFile(log)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(data), "freeze --message "+msg) ||
-		!strings.Contains(string(data), "unique-123") {
-		t.Fatalf("the hook did not pass the mode and message: %s", data)
+	sp := "msg with space.txt"
+	writeAt(t, dir, sp, "feat: space-456\n")
+	for _, c := range []struct {
+		target, want string
+		args, extra  []string
+	}{
+		{msg, "unique-123", []string{msg}, nil},
+		{sp, "space-456", nil, []string{"LM_HOOK_ARG1=" + sp}},
+	} {
+		log := filepath.Join(t.TempDir(), "log")
+		env := append([]string{"LOG=" + log}, c.extra...)
+		if out, code := runHook(t, dir, "commit-msg", c.args, "",
+			env...); code != 0 {
+			t.Fatalf("%s: %d %s", c.target, code, out)
+		}
+		data, err := os.ReadFile(log)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(data), "freeze --message "+c.target) ||
+			!strings.Contains(string(data), c.want) {
+			t.Fatalf("%s: bad log: %s", c.target, data)
+		}
 	}
 }
 
 func TestCommitMsgHookMissingTimeout(t *testing.T) {
 	t.Parallel()
 	dir := commitMsgRepo(t, "exit 0\n")
-	bin := filepath.Join(t.TempDir(), "bin")
-	if err := os.MkdirAll(bin, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(bin, "timeout"),
-		[]byte("#!/usr/bin/env bash\nexit 1\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	path := bin + string(os.PathListSeparator) + os.Getenv("PATH")
+	path := fakeTimeoutPATH(t, "#!/usr/bin/env bash\nexit 1\n")
 	out, code := runHook(t, dir, "commit-msg",
 		[]string{messageFile(t, "x\n")}, "", "PATH="+path)
 	if code != 1 || !strings.Contains(out, "GNU timeout is missing") {
@@ -299,19 +310,11 @@ func TestCommitMsgHookMissingTimeout(t *testing.T) {
 func TestCommitMsgHookTimeoutArgs(t *testing.T) {
 	t.Parallel()
 	dir := commitMsgRepo(t, "exit 0\n")
-	bin := filepath.Join(t.TempDir(), "bin")
-	if err := os.MkdirAll(bin, 0o755); err != nil {
-		t.Fatal(err)
-	}
 	fake := "#!/usr/bin/env bash\n" +
 		"if [ \"${1:-}\" = \"--version\" ]; then\n" +
 		"  echo 'timeout (GNU coreutils) 9.4'\n  exit 0\nfi\n" +
 		"printf '%s\\n' \"$@\" >> \"$TLOG\"\nexit 0\n"
-	if err := os.WriteFile(filepath.Join(bin, "timeout"),
-		[]byte(fake), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	path := bin + string(os.PathListSeparator) + os.Getenv("PATH")
+	path := fakeTimeoutPATH(t, fake)
 	tlog := filepath.Join(t.TempDir(), "timeout.log")
 	out, code := runHook(t, dir, "commit-msg",
 		[]string{messageFile(t, "x\n")}, "", "PATH="+path,
@@ -333,22 +336,14 @@ func TestPrePushFreezeTimeoutArgs(t *testing.T) {
 	dir := prePushFreezeRepo(t, "exit 0")
 	head := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD"))
 	zero := strings.Repeat("0", len(head))
-	bin := filepath.Join(t.TempDir(), "bin")
-	if err := os.MkdirAll(bin, 0o755); err != nil {
-		t.Fatal(err)
-	}
 	fake := "#!/usr/bin/env bash\n" +
 		"if [ \"${1:-}\" = \"--version\" ]; then\n" +
 		"  echo 'timeout (GNU coreutils) 9.4'\n  exit 0\nfi\n" +
 		"printf '%s\\n' \"$@\" >> \"$TLOG\"\nexit 0\n"
-	if err := os.WriteFile(filepath.Join(bin, "timeout"),
-		[]byte(fake), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	path := bin + string(os.PathListSeparator) + os.Getenv("PATH")
-	tlog := filepath.Join(t.TempDir(), "timeout.log")
-	log := filepath.Join(t.TempDir(), "args.log")
-	t2 := filepath.Join(t.TempDir(), "tier2.log")
+	path := fakeTimeoutPATH(t, fake)
+	tmp := t.TempDir()
+	tlog := filepath.Join(tmp, "timeout.log")
+	log, t2 := filepath.Join(tmp, "args.log"), filepath.Join(tmp, "t2.log")
 	main := "refs/heads/main " + head + " refs/heads/main " + zero + "\n"
 	if out, code := runHook(t, dir, "pre-push", []string{"origin", "x"},
 		main, "PATH="+path, "TLOG="+tlog, "LOG="+log,
@@ -366,8 +361,8 @@ func TestPrePushFreezeTimeoutArgs(t *testing.T) {
 
 func TestPostCommitBudget(t *testing.T) {
 	t.Parallel()
-	body, err := os.ReadFile(filepath.Join("..", "..", ".githooks",
-		"post-commit"))
+	body, err := os.ReadFile(filepath.Join("..", "..", "scripts",
+		"hooks", "post-commit.sh"))
 	if err != nil {
 		t.Fatal(err)
 	}

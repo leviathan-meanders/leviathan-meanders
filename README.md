@@ -62,7 +62,7 @@ agents commit nothing but the fix ([ADR-0020](docs/adr/0020-nightly-heavy-ts-mut
 | CPU hot paths | Rust ([ADR-0001](docs/adr/0001-rust-cpu-hot-paths-and-cuda-only-cpp.md)) |
 | GPU kernels | C++23 CUDA only |
 | Build graph | Buck2, pinned, local only ([ADR-0002](docs/adr/0002-buck2-top-level-build-graph.md)) |
-| Git hooks | `.githooks/` today; lefthook, pinned, from Baby Step 4b ([ADR-0005](docs/adr/0005-lefthook-replaces-githooks.md)) |
+| Git hooks | `lefthook.yml` and `scripts/hooks/`, run by the pinned lefthook ([ADR-0005](docs/adr/0005-lefthook-replaces-githooks.md)) |
 | Release packaging | GoReleaser, under Buck2 ([ADR-0006](docs/adr/0006-goreleaser-packages-releases-under-buck2.md)) |
 | Database | PostgreSQL 19 with Apache AGE and pgvector |
 | Messages and workflows | NATS JetStream, Temporal |
@@ -85,19 +85,25 @@ Linux. Do not use cmd, PowerShell, or WSL: there a bare `bash` can
 start WSL, which is banned
 ([ADR-0010](docs/adr/0010-wsl-is-banned.md)).
 
-Clone the repository from its GitHub page, then:
+Clone the repository from its GitHub page, change into
+`leviathan-meanders`, put the pinned Lefthook binary
+([ADR-0005](docs/adr/0005-lefthook-replaces-githooks.md)) under
+`.cache/tools/lefthook-2.3.2/` (`lefthook_2.3.2_Windows_x86_64.exe` on
+Windows or `lefthook_2.3.2_Linux_x86_64` on Linux), then:
 
 ```bash
-cd leviathan-meanders
-git config core.hooksPath .githooks
+"$BASH" scripts/hooks/install.sh
 ./scripts/tier2.sh
 ./scripts/gate.sh
 ```
 
 `tier2.sh` runs vet, the tests, and the 95% coverage check, and keeps
-every Go cache inside `./.cache/`. The `git config` line enables the
-hooks once per clone. The hooks need `gh auth login` once, because the
-red-`main` freeze check reads GitHub before each commit and push.
+every Go cache inside `./.cache/`. The `install.sh` line checks the
+Lefthook SHA-256 pin, makes the binary read-only so the 7-day prune
+keeps it, resets any old hook-folder setting, and installs the four
+fail-closed hooks once per clone. The hooks need `gh auth login` once,
+because the red-`main` freeze check reads GitHub before each commit and
+push.
 
 To commit, stage everything with `git add -A`, then run a plain
 `git commit -s`. The gate refuses `git commit -a`, `git commit -o`,

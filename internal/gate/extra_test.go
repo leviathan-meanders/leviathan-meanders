@@ -131,13 +131,3 @@ func TestDenyListVault(t *testing.T) {
 		t.Fatalf("got %q", got)
 	}
 }
-
-func TestHookDetection(t *testing.T) {
-	if !IsHook(".githooks/pre-commit") {
-		t.Fatal("a hook should be a hook")
-	}
-	if IsHook(".githooks/README.md") ||
-		IsHook(".githooks/lib.sh") {
-		t.Fatal("docs and libs are not hooks")
-	}
-}

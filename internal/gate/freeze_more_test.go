@@ -121,8 +121,9 @@ func TestRedactCreds(t *testing.T) {
 }
 
 func TestHooksDropGoDebug(t *testing.T) {
-	files := []string{".githooks/pre-commit", ".githooks/post-commit",
-		".githooks/pre-push", ".githooks/commit-msg",
+	files := []string{"scripts/hooks/pre-commit.sh",
+		"scripts/hooks/post-commit.sh", "scripts/hooks/pre-push.sh",
+		"scripts/hooks/commit-msg.sh",
 		"scripts/gate.sh", "scripts/tier2.sh", "scripts/ci-check.sh",
 		"scripts/review-pack.sh", "scripts/review-sync.sh"}
 	for _, f := range files {

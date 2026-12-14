@@ -23,8 +23,8 @@ type HeavyScope struct {
 }
 
 // fullAreas are the folders whose change needs the full heavy run.
-var fullAreas = []string{".github/", ".githooks/", ".opencode/",
-	"scripts/", "internal/gate/", "cmd/lm-gate/"}
+var fullAreas = []string{".github/", ".opencode/", "scripts/",
+	"internal/gate/", "cmd/lm-gate/"}
 
 // fullFiles are the files whose change needs the full heavy run. The
 // gate's own tests read spec 00, so it is one of them.

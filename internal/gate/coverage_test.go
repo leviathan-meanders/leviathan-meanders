@@ -33,7 +33,7 @@ func TestIsPinnedUses(t *testing.T) {
 func TestIsOwnerPinned(t *testing.T) {
 	t.Parallel()
 	yes := []string{".github/workflows/ci.yml", "scripts/ci-check.sh",
-		"scripts/notes.txt", ".githooks/pre-commit", "a/b/x.sh",
+		"scripts/notes.txt", "scripts/hooks/pre-commit.sh", "a/b/x.sh",
 		"tools/run.BASH", ".github/actions/a/action.yml",
 		"Scripts/x.txt"}
 	no := []string{"README.md", ".github/dependabot.yml", "x.shx",

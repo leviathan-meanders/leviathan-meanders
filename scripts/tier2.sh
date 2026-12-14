@@ -82,7 +82,7 @@ trap 'rm -f "$COV" "$EVENTS"' EXIT
 COV="$(mktemp "$ROOT/.cache/cover.XXXXXX")" || exit 1
 EVENTS="$(mktemp "$ROOT/.cache/cover.json.XXXXXX")" || exit 1
 go vet ./... || exit 1
-# -timeout stays below the 1800 s hard stop in .githooks/pre-push, so a
+# -timeout stays below the 1800 s hard stop in scripts/hooks/pre-push.sh, so a
 # hung test binary ends on its own (spec 00 section 3.1).
 # This official run is the authority on skipped Go tests: the -json
 # events are read by lm-gate gotest, which prints every failure,

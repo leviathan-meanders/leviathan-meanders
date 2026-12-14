@@ -2,7 +2,14 @@
 # SPDX-License-Identifier: Apache-2.0
 # Refuse a commit while main is red unless it is the fix (spec 00
 # §3.9.1). The state read is bounded and fails closed.
+# Lefthook runs it at commit-msg (lefthook.yml, ADR-0005).
 set -u
+if [ "$#" -ge 1 ]; then
+  MSG_FILE="$1"
+else
+  MSG_FILE="${LM_HOOK_ARG1:-}"
+fi
+unset LM_HOOK_ARGC LM_HOOK_ARG1 LM_HOOK_ARG2
 # The pre-commit hook already refuses a partial index (a different
 # GIT_INDEX_FILE), so the index read by the freeze check is the one the
 # commit will hold.
@@ -14,7 +21,7 @@ export GIT_TERMINAL_PROMPT=0
 ROOT="$(git rev-parse --show-toplevel)" || exit 1
 VAULT="$(cd "$ROOT/.." && pwd)/leviathan-meanders-vault"
 PINS="$VAULT/policy/gate-pins.txt"
-TMP="${TMPDIR:-/tmp}"
+TMP="${TMPDIR:-$ROOT/.cache/tmp}"
 
 [ -f "$PINS" ] || {
   echo "GATE FAIL: the gate pins are missing." >&2
@@ -27,18 +34,20 @@ if [ -z "$EXPECTED" ] || [ "$EXPECTED" != "$ACTUAL" ]; then
   echo "  fix: owner review, then re-pin." >&2
   exit 1
 fi
-if [ "$#" -ne 1 ]; then
+if [ -z "$MSG_FILE" ]; then
   echo "GATE FAIL: commit-msg needs the message file." >&2
   exit 1
 fi
-SCRIPT="$(mktemp "$TMP/lm-gate.XXXXXX")" || exit 1
+SCRIPT=""
 trap 'rm -f "$SCRIPT"' EXIT
+mkdir -p "$TMP" || exit 1
+SCRIPT="$(mktemp "$TMP/lm-gate.XXXXXX")" || exit 1
 git -C "$ROOT" cat-file blob "$EXPECTED" > "$SCRIPT" || exit 1
 if ! timeout --version 2>/dev/null | grep -q "GNU"; then
   echo "GATE FAIL: GNU timeout is missing." >&2
   exit 1
 fi
-timeout --kill-after=5 70 "$BASH" "$SCRIPT" freeze --message "$1"
+timeout --kill-after=5 70 "$BASH" "$SCRIPT" freeze --message "$MSG_FILE"
 status=$?
 if [ "$status" -eq 124 ] || [ "$status" -eq 137 ]; then
   echo "GATE FAIL: the freeze check took longer than 70 seconds." >&2

@@ -14,9 +14,9 @@ import (
 func commitAll(t *testing.T, dir, msg string) {
 	t.Helper()
 	runGit(t, dir, "add", "-A")
-	runGit(t, dir, "-c", "core.hooksPath=/dev/null", "-c",
-		"commit.gpgSign=false", "-c", "user.email=t@example.com", "-c",
-		"user.name=t", "commit", "-q", "-m", msg)
+	runGit(t, dir, "-c", "commit.gpgSign=false", "-c",
+		"user.email=t@example.com", "-c", "user.name=t",
+		"commit", "-q", "-m", msg)
 }
 
 // TC-169: a pushed commit's needed skills come from the paths it
@@ -330,9 +330,8 @@ func TestLoadCommitAmend(t *testing.T) {
 	if requiredFor(idx)[misraReview] != "" {
 		t.Fatal("the staged edit alone does not touch engine_cuda/")
 	}
-	runGit(t, dir, "-c", "core.hooksPath=/dev/null", "-c",
-		"user.email=t@example.com", "-c", "user.name=t", "commit", "-q",
-		"--amend", "--no-edit")
+	runGit(t, dir, "-c", "user.email=t@example.com", "-c", "user.name=t",
+		"commit", "-q", "--amend", "--no-edit")
 	pushed, err := LoadCommit(dir, "HEAD")
 	if err != nil {
 		t.Fatal(err)
@@ -354,9 +353,8 @@ func TestLoadCommitSubmoduleAndBadRef(t *testing.T) {
 	sha := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD"))
 	runGit(t, dir, "update-index", "--add", "--cacheinfo",
 		"160000,"+sha+",sub")
-	runGit(t, dir, "-c", "core.hooksPath=/dev/null", "-c",
-		"user.email=t@example.com", "-c", "user.name=t", "commit", "-q",
-		"-m", "sub")
+	runGit(t, dir, "-c", "user.email=t@example.com", "-c", "user.name=t",
+		"commit", "-q", "-m", "sub")
 	runGit(t, dir, "config", "diff.ignoreSubmodules", "all")
 	idx, err := LoadCommit(dir, "HEAD")
 	if err != nil {

@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
 # Run the commit gate from the index, after the vault pins match.
+# Lefthook runs it at pre-commit (lefthook.yml, ADR-0005).
 set -u
+unset LM_HOOK_ARGC LM_HOOK_ARG1 LM_HOOK_ARG2
 # Git always sets GIT_INDEX_FILE for this hook. A plain commit uses the
 # main index; -a, -o, and pathspec commits use a lock or temp index
 # that the gate would not see, so they are refused.
@@ -26,16 +28,20 @@ export GIT_NO_REPLACE_OBJECTS=1
 ROOT="$(git rev-parse --show-toplevel)" || exit 1
 VAULT="$(cd "$ROOT/.." && pwd)/leviathan-meanders-vault"
 PINS="$VAULT/policy/gate-pins.txt"
-TMP="${TMPDIR:-/tmp}"
+TMP="${TMPDIR:-$ROOT/.cache/tmp}"
 
 [ -f "$PINS" ] || {
   echo "GATE FAIL: the gate pins are missing." >&2
   exit 1
 }
+ACT=""
+EXP=""
+SCRIPT=""
+trap 'rm -f "$ACT" "$EXP" "$SCRIPT"' EXIT
+mkdir -p "$TMP" || exit 1
 ACT="$(mktemp "$TMP/lm-act.XXXXXX")" || exit 1
 EXP="$(mktemp "$TMP/lm-exp.XXXXXX")" || exit 1
 SCRIPT="$(mktemp "$TMP/lm-gate.XXXXXX")" || exit 1
-trap 'rm -f "$ACT" "$EXP" "$SCRIPT"' EXIT
 
 git -C "$ROOT" ls-files -s -- go.mod cmd/lm-gate internal/gate |
   awk '{ print $2 "  " $4 }' | sort > "$ACT" || exit 1

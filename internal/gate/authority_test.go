@@ -11,7 +11,7 @@ import (
 
 // TC-115, E-41: the flag-name rule refuses a line that names a Rust or Go
 // flag variable, unless the line only clears it. It runs on .sh,
-// .bash, Git hooks, .yml, and .yaml files.
+// .bash (the Git hooks too), .yml, and .yaml files.
 func TestFlagNameRule(t *testing.T) {
 	t.Parallel()
 	runRound9(t, []round9Case{
@@ -21,7 +21,8 @@ func TestFlagNameRule(t *testing.T) {
 		{"a.bash", "#!/usr/bin/env bash\nexport RUSTFLAGS=-Aw\n",
 			r9Name},
 		{"a.bash", "unset RUSTFLAGS\n", ""},
-		{".githooks/pre-push", "RUSTC_BOOTSTRAP=1 cargo b\n", r9Name},
+		{"scripts/hooks/pre-push.sh", "RUSTC_BOOTSTRAP=1 cargo b\n",
+			r9Name},
 		{".github/actions/x/action.yaml", "env:\n  GOFLAGS: x\n",
 			r9Name},
 		{"ci.yml", "steps:\n  - run: go vet ./...\n", ""},
@@ -38,13 +39,13 @@ func TestFlagNameRule(t *testing.T) {
 // TC-58: .bash files are scanned source, never silently skipped.
 func TestBashIsScannedSource(t *testing.T) {
 	t.Parallel()
-	for _, p := range []string{"a.bash", "a.sh", ".githooks/x"} {
+	for _, p := range []string{"a.bash", "a.sh", "scripts/hooks/x.sh"} {
 		if !IsShell(p) || !IsSource(p) {
 			t.Errorf("%s must be a scanned shell source", p)
 		}
 	}
-	if IsShell("a.bashrc") || IsShell(".githooks/a.b") {
-		t.Error("only .sh, .bash, and hooks are shell")
+	if IsShell("a.bashrc") || IsShell(".githooks/pre-commit") {
+		t.Error("only .sh and .bash files are shell")
 	}
 	if !allowedExt["bash"] {
 		t.Error(".bash must be an allowed extension")

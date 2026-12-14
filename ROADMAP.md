@@ -114,7 +114,11 @@ Goal: a working gate that can check every later step.
       `lm-gate freeze`.
 - [x] One-cache-root check, home-write unit audit (`TestCacheAuditNoHomeWrites`), and prune tests (the automated Tier 3 CI cache audit remains planned per spec 00 §3.4 and `docs/adr/0003-one-cache-root-4gb-7-day-prune.md`).
 - [x] Buck2, lefthook, and GoReleaser pin checks; local-only checks.
-- [ ] Move `.githooks/` to `lefthook.yml` and `scripts/hooks/`.
+- [x] Move `.githooks/` to `lefthook.yml` and `scripts/hooks/` (Brick E1,
+      ADR-0005: four hooks `pre-commit`, `commit-msg`, `post-commit`,
+      and `pre-push`; `LM_HOOK_ARG*` env handoff; `no_auto_install: true`;
+      fail-closed `stubs.sh`; `core.hooksPath` ban outside
+      `scripts/hooks/install.sh`; read-only `.cache/tools/` unit survival).
 - [x] Claude plugin pin list; plugin hooks blocked unless pinned.
 - [x] README-only slug check.
 - [x] Move Go Tier 3 heavy checks (`gremlins` mutation, race, fuzz,

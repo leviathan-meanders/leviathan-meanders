@@ -438,7 +438,7 @@ specs/                numbered specifications
 contracts/            OpenAPI, JSON Schema, plugin protocol, fixtures
 docs/                 ADRs, runbooks, lessons, traceability
 scripts/              Bash helpers and the gate
-.githooks/            Git hooks (Bash), until lefthook replaces them
+scripts/hooks/        Git hook scripts (Bash), run by lefthook.yml
 .opencode/            repository skills
 .cache/               {CACHE_ROOT} in development (not in Git)
 ```
@@ -446,8 +446,9 @@ scripts/              Bash helpers and the gate
 `engine_cpp/` is retired. No folder may hold a C++ CPU hot path. The
 Buck2 root files (`.buckconfig`, `BUCK`, the prelude pin) and
 `rust-toolchain.toml` sit at the repository root; spec 01 owns their
-exact names. When Baby Step 4b lands, `lefthook.yml` and
-`scripts/hooks/` replace `.githooks/` (ADR-0005).
+exact names. `lefthook.yml` at the root is the one Git hook config.
+It runs the Bash scripts in `scripts/hooks/`. The old `.githooks/`
+folder is retired (ADR-0005).
 
 ## 9. The one tech stack
 
@@ -462,8 +463,10 @@ exact names. When Baby Step 4b lands, `lefthook.yml` and
   `go`, `nvcc`, and `pnpm` with the Angular CLI. No Bazel, no Gradle,
   no containers, no remote execution, no self-hosted runner. See
   ADR-0002.
-- Git hooks: lefthook, pinned by release and SHA-256, replaces
-  `.githooks/` in Baby Step 4b. Hook logic stays Bash. See ADR-0005.
+- Git hooks: Lefthook, pinned by release and SHA-256. `lefthook.yml`
+  runs `scripts/hooks/pre-commit.sh`, `commit-msg.sh`,
+  `post-commit.sh`, and `pre-push.sh`. Hook logic stays Bash. See
+  ADR-0005.
 - Release packaging: GoReleaser (open-source edition), pinned, run
   after Buck2 builds. It packages and checksums; it never compiles,
   builds containers, or uploads. See ADR-0006.
@@ -699,8 +702,10 @@ At commit, the gate passes:
 
 - No `.ps1`, `pwsh`, or `powershell`.
 - No Python, Java, Gradle, container, Bazel, or Dagger file, no remote
-  execution or remote cache, no unpinned build-tool download, and no
-  `lefthook.yml` bypass (`skip` or `only`).
+  execution or remote cache, no unpinned build-tool download, no
+  `lefthook.yml` bypass (`skip` or `only`), no second or local
+  Lefthook config, no `.githooks/` file, no `LEFTHOOK*` bypass switch,
+  and no `core.hooksPath` write outside `scripts/hooks/install.sh`.
 - UTF-8, no BOM, LF only.
 - Code, scripts, and configs within 400 lines and 80 characters.
   Pinned `uses:` lines in workflows may be longer.
@@ -811,18 +816,28 @@ a written, time-limited waiver, and it must live in `docs/waivers/`.
 - Commit messages use Conventional Commits, subject 72 characters or
   less.
 - Sign off every commit with `git commit -s`.
-- Every commit runs `.githooks/post-commit`, which pushes `main` and
-  tags to `origin`.
+- Every commit runs `scripts/hooks/post-commit.sh` through Lefthook,
+  which verifies receipts and pushes `main` and tags to `origin`.
 - Never force-push, never rewrite pushed history, never use
   `--no-verify`.
 - Pull with rebase before work: `git pull --rebase`.
-- Enable hooks once per clone:
-  `git config core.hooksPath .githooks`. Sign in to `gh` once with
-  `gh auth login`, because the freeze check reads GitHub. When Baby
-  Step 4b lands, lefthook replaces this: `lefthook install`, with the
-  pinned binary
-  (ADR-0005). `LEFTHOOK=0` is a hook bypass and is banned like
-  `--no-verify`.
+- Enable hooks once per clone. Put the pinned Lefthook binary from the
+  official release in `{CACHE_ROOT}/tools/lefthook-<version>/`, then
+  run `"$BASH" scripts/hooks/install.sh`. It checks the binary against
+  its SHA-256 pin, makes it read-only (`chmod 0555`) so the 7-day
+  prune keeps it, resets any old `core.hooksPath`, and installs the
+  four fail-closed hooks (ADR-0005). Sign in to `gh` once with
+  `gh auth login`, because the freeze check reads GitHub. Example: a
+  binary changed by one byte is refused, and no hook is installed.
+- Never set `core.hooksPath` yourself. Only
+  `scripts/hooks/install.sh` may change it. The gate refuses any other
+  file that sets it, because Git would then run no hook at all.
+  Reading it with `git config --get core.hooksPath` is fine.
+- `LEFTHOOK=0`, or any other Lefthook switch that skips hooks
+  (`LEFTHOOK` set to any value, `LEFTHOOK_EXCLUDE`, `LEFTHOOK_CONFIG`,
+  `LEFTHOOK_BIN`), is a hook bypass. It is banned like `--no-verify`.
+  The gate refuses it in files, and the hook files refuse to run while
+  it is set.
 
 ### 13.1 Advisory pull requests
 
@@ -918,7 +933,7 @@ a written, time-limited waiver, and it must live in `docs/waivers/`.
 - The reviewer uses a separate session and did not write the change.
 - A reviewer returns BLOCK or NOTE findings and a final
   `VERDICT: PASS` or `VERDICT: FAIL`. No silent passes.
-- Agents never edit `.githooks/`, `lefthook.yml`, `scripts/hooks/`,
+- Agents never edit `lefthook.yml`, `scripts/hooks/`,
   `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `.opencode/skills/`,
   `scripts/gate.sh`, `internal/gate/`, the plugin hooks, or
   `plugins/claude-leviathan/skills/checks/` without the owner's

@@ -9,18 +9,20 @@ import (
 	"testing"
 )
 
-// hookRepo makes a repository whose pre-commit hook is the real one.
-// There is no vault beside it, so a commit that passes the index check
-// stops at "the gate pins are missing".
+// hookRepo makes a repository whose pre-commit hook is the real
+// scripts/hooks/pre-commit.sh, which lefthook.yml runs. The hook is
+// copied into .git/hooks, so the test never sets the hook folder
+// setting (REQ-00-125). There is no vault beside it, so a commit that
+// passes the index check stops at "the gate pins are missing".
 func hookRepo(t *testing.T) string {
 	t.Helper()
-	hook, err := os.ReadFile(filepath.Join("..", "..", ".githooks",
-		"pre-commit"))
+	dir := plainRepo(t)
+	hook, err := os.ReadFile(filepath.Join("..", "..", "scripts",
+		"hooks", "pre-commit.sh"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	dir := filepath.Join(t.TempDir(), "repo")
-	hooks := filepath.Join(dir, "hooks")
+	hooks := filepath.Join(dir, ".git", "hooks")
 	if err := os.MkdirAll(hooks, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -28,23 +30,48 @@ func hookRepo(t *testing.T) string {
 		0o755); err != nil {
 		t.Fatal(err)
 	}
+	return dir
+}
+
+// plainRepo makes an empty repository with no hook.
+func plainRepo(t *testing.T) string {
+	t.Helper()
+	dir := filepath.Join(t.TempDir(), "repo")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
 	runGit(t, dir, "init", "-q")
-	runGit(t, dir, "config", "core.hooksPath", "hooks")
 	runGit(t, dir, "config", "user.email", "t@example.invalid")
 	runGit(t, dir, "config", "user.name", "t")
 	runGit(t, dir, "config", "core.autocrlf", "false")
 	return dir
 }
 
+func isolatedHookEnv(t *testing.T) []string {
+	t.Helper()
+	empty := filepath.Join(t.TempDir(), "empty.gitconfig")
+	if err := os.WriteFile(empty, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var env []string
+	for _, kv := range os.Environ() {
+		name, _, _ := strings.Cut(kv, "=")
+		if !strings.HasPrefix(strings.ToUpper(name), "GIT_") {
+			env = append(env, kv)
+		}
+	}
+	return append(env, "GIT_CONFIG_GLOBAL="+empty,
+		"GIT_CONFIG_NOSYSTEM=1", "GIT_TERMINAL_PROMPT=0")
+}
+
+// commitOutput commits with the hook in .git/hooks. Git reads no
+// global or system config here, so a hook folder set on the machine
+// cannot hide the hook under test.
 func commitOutput(t *testing.T, dir string, args ...string) string {
 	t.Helper()
 	cmd := exec.Command("git", append([]string{"-C", dir, "commit",
 		"-q", "-m", "x"}, args...)...)
-	for _, kv := range os.Environ() {
-		if !strings.HasPrefix(kv, "GIT_") {
-			cmd.Env = append(cmd.Env, kv)
-		}
-	}
+	cmd.Env = isolatedHookEnv(t)
 	out, err := cmd.CombinedOutput()
 	if err == nil {
 		t.Fatal("the commit must stop: there is no vault")
@@ -80,7 +107,11 @@ func TestPreCommitIndexCheck(t *testing.T) {
 // checkout checks.
 func pushRepo(t *testing.T) string {
 	t.Helper()
-	dir := hookRepo(t)
+	dir := plainRepo(t)
+	if err := os.WriteFile(filepath.Join(dir, ".gitignore"),
+		[]byte(".cache/\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.MkdirAll(filepath.Join(dir, "scripts"),
 		0o755); err != nil {
 		t.Fatal(err)
@@ -92,8 +123,7 @@ func pushRepo(t *testing.T) string {
 		}
 	}
 	runGit(t, dir, "add", "-A")
-	runGit(t, dir, "-c", "core.hooksPath=/dev/null", "commit", "-q",
-		"-m", "x")
+	runGit(t, dir, "commit", "-q", "-m", "x")
 	pins := ""
 	for _, s := range []string{"scripts/gate.sh", "scripts/tier2.sh"} {
 		out, err := exec.Command("git", "-C", dir, "rev-parse",
@@ -118,7 +148,7 @@ func pushRepo(t *testing.T) string {
 func prePush(t *testing.T, dir, stdin string) string {
 	t.Helper()
 	cmd := exec.Command(gitBash(t), filepath.Join("..", "..",
-		".githooks", "pre-push"), "origin", "x")
+		"scripts", "hooks", "pre-push.sh"), "origin", "x")
 	abs, err := filepath.Abs(cmd.Args[1])
 	if err != nil {
 		t.Fatal(err)
@@ -126,11 +156,7 @@ func prePush(t *testing.T, dir, stdin string) string {
 	cmd.Args[1] = abs
 	cmd.Dir = dir
 	cmd.Stdin = strings.NewReader(stdin)
-	for _, kv := range os.Environ() {
-		if !strings.HasPrefix(kv, "GIT_") {
-			cmd.Env = append(cmd.Env, kv)
-		}
-	}
+	cmd.Env = isolatedHookEnv(t)
 	out, err := cmd.CombinedOutput()
 	if err == nil {
 		t.Fatal("the push must be blocked")

@@ -12,9 +12,14 @@ import (
 	"time"
 )
 
-func isolatedBareEnv() []string {
+func isolatedBareEnv(t *testing.T) []string {
+	t.Helper()
+	empty := filepath.Join(t.TempDir(), "empty.gitconfig")
+	if err := os.WriteFile(empty, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	return append(safeEnv(),
-		"GIT_CONFIG_GLOBAL=/dev/null",
+		"GIT_CONFIG_GLOBAL="+empty,
 		"GIT_CONFIG_NOSYSTEM=1",
 		"GIT_TERMINAL_PROMPT=0",
 	)
@@ -29,7 +34,7 @@ func runBareGit(t *testing.T, dir string, args ...string) string {
 		full = append([]string{"-C", dir}, args...)
 	}
 	cmd := exec.CommandContext(ctx, "git", full...)
-	cmd.Env = isolatedBareEnv()
+	cmd.Env = isolatedBareEnv(t)
 	cmd.WaitDelay = waitDelay
 	out, err := cmd.CombinedOutput()
 	if err != nil {
@@ -54,6 +59,10 @@ func setupBareSHA256Stub(t *testing.T, stub string) (string, string, string) {
 	runBareGit(t, work, "config", "user.email", "t@example.invalid")
 	runBareGit(t, work, "config", "user.name", "t")
 	runBareGit(t, work, "config", "core.autocrlf", "false")
+	if err := os.WriteFile(filepath.Join(work, ".gitignore"),
+		[]byte(".cache/\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	scripts := filepath.Join(work, "scripts")
 	if err := os.MkdirAll(scripts, 0o755); err != nil {
 		t.Fatal(err)
@@ -65,8 +74,7 @@ func setupBareSHA256Stub(t *testing.T, stub string) (string, string, string) {
 		}
 	}
 	runBareGit(t, work, "add", "-A")
-	runBareGit(t, work, "-c", "core.hooksPath=/dev/null", "commit",
-		"-q", "-m", "init")
+	runBareGit(t, work, "commit", "-q", "-m", "init")
 	runBareGit(t, work, "push", "-q", "origin", "HEAD:refs/heads/main")
 	writeGatePins(t, tmp, work)
 	return tmp, bare, work
@@ -92,16 +100,23 @@ func writeGatePins(t *testing.T, tmp, work string) {
 func runPrePushHook(t *testing.T, work, remote, url,
 	stdin string) (string, int) {
 	t.Helper()
-	hook, err := filepath.Abs(filepath.Join("..", "..", ".githooks",
-		"pre-push"))
+	return runPrePushHookArgs(t, work, []string{remote, url}, stdin)
+}
+
+func runPrePushHookArgs(t *testing.T, work string, args []string,
+	stdin string, extra ...string) (string, int) {
+	t.Helper()
+	hook, err := filepath.Abs(filepath.Join("..", "..", "scripts",
+		"hooks", "pre-push.sh"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, gitBash(t), hook, remote, url)
+	cmd := exec.CommandContext(ctx, gitBash(t),
+		append([]string{hook}, args...)...)
 	cmd.Dir = work
-	cmd.Env = isolatedBareEnv()
+	cmd.Env = append(isolatedBareEnv(t), extra...)
 	cmd.Stdin = strings.NewReader(stdin)
 	cmd.WaitDelay = waitDelay
 	out, err := cmd.CombinedOutput()
@@ -199,5 +214,10 @@ func TestHookBarePrePushCleanPass(t *testing.T) {
 	out, code := runPrePushHook(t, work, "origin", bare, stdin)
 	if code != 0 {
 		t.Fatalf("clean pre-push pass: exit %d\n%s", code, out)
+	}
+	out, code = runPrePushHookArgs(t, work, nil, stdin,
+		"LM_HOOK_ARG1=origin", "LM_HOOK_ARG2="+bare)
+	if code != 0 {
+		t.Fatalf("env-arg pre-push pass: exit %d\n%s", code, out)
 	}
 }

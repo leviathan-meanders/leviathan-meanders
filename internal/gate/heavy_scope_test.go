@@ -160,15 +160,15 @@ func TestScopeHeavyFull(t *testing.T) {
 		"go.mod": func(dir string) {
 			writeAt(t, dir, "go.mod", "module example.com/m\n\ngo 1.23\n")
 		},
-		"LICENSE":           edit("LICENSE"),
-		"docs/a~.md":        edit("docs/a~.md"),
-		"Scripts/a.sh":      edit("Scripts/a.sh"),
-		"claude.md":         edit("claude.md"),
-		".githooks/x":       edit(".githooks/x"),
-		"go.sum":            edit("go.sum"),
-		"go.work":           edit("go.work"),
-		"lefthook.yml":      edit("lefthook.yml"),
-		"Specs/00-gates.md": edit("Specs/00-gates.md"),
+		"LICENSE":                     edit("LICENSE"),
+		"docs/a~.md":                  edit("docs/a~.md"),
+		"Scripts/a.sh":                edit("Scripts/a.sh"),
+		"claude.md":                   edit("claude.md"),
+		"scripts/hooks/pre-commit.sh": edit("scripts/hooks/pre-commit.sh"),
+		"go.sum":                      edit("go.sum"),
+		"go.work":                     edit("go.work"),
+		"lefthook.yml":                edit("lefthook.yml"),
+		"Specs/00-gates.md":           edit("Specs/00-gates.md"),
 		"removed package": func(dir string) {
 			if err := os.Remove(filepath.Join(dir, "e", "e.go")); err != nil {
 				t.Fatal(err)

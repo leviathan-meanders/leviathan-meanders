@@ -164,7 +164,7 @@ func r7GoodOther() []r7Case {
 		{"e.sh", "grep -A 3 x f\n"},
 		{"f.sh", "export GOFLAGS=\nunset RUSTFLAGS RUSTDOCFLAGS\n" +
 			"  RUSTC_WRAPPER=\n"},
-		{".githooks/pre-commit", "#!/bin/sh\n" +
+		{"scripts/hooks/pre-commit.sh", "#!/bin/sh\n" +
 			"cargo clippy -- -D warnings\n"},
 		{".github/workflows/ci.yml", r7GoodWorkflow},
 		{"a.rs", "#[cfg(test)]\nmod t {}\nfn allow_list() {}\n"},

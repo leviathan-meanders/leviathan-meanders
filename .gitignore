@@ -62,7 +62,6 @@ jetstream/
 # is never committed (ADR-0004).
 *.zip
 .env
-lefthook-local.yml
 .env.*
 *.key
 *.pem

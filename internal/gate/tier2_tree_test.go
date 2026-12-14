@@ -67,8 +67,7 @@ func newTier2Repo(t *testing.T) (string, string) {
 	runGit(t, dir, "config", "user.name", "t")
 	runGit(t, dir, "config", "core.autocrlf", "false")
 	runGit(t, dir, "add", "-A")
-	runGit(t, dir, "-c", "core.hooksPath=/dev/null", "commit", "-q",
-		"-m", "init")
+	runGit(t, dir, "commit", "-q", "-m", "init")
 	return dir, filepath.Join(root, "env.log")
 }
 

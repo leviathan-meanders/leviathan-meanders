@@ -74,7 +74,7 @@ func TestCheckPHP(t *testing.T) {
 
 func TestCheckMode(t *testing.T) {
 	t.Parallel()
-	hook := Entry{Path: ".githooks/pre-commit", NewMode: "100644"}
+	hook := Entry{Path: "scripts/hooks/pre-commit.sh", NewMode: "100644"}
 	r := &Report{}
 	CheckMode(hook, r)
 	if r.OK() {
@@ -103,15 +103,15 @@ func TestCheckMode(t *testing.T) {
 func TestCheckModes(t *testing.T) {
 	t.Parallel()
 	idx := &Index{Modes: map[string]string{
-		".githooks/pre-commit": "100644",
-		"scripts/gate.sh":      "100755",
+		"scripts/hooks/pre-commit.sh": "100644",
+		"scripts/gate.sh":             "100755",
 	}}
 	r := &Report{}
 	CheckModes(idx, r)
 	if r.OK() {
 		t.Fatal("644 hook should fail")
 	}
-	idx.Modes[".githooks/pre-commit"] = "100755"
+	idx.Modes["scripts/hooks/pre-commit.sh"] = "100755"
 	r = &Report{}
 	CheckModes(idx, r)
 	if !r.OK() {
@@ -160,7 +160,7 @@ func TestCheckRequired(t *testing.T) {
 	if !r.OK() {
 		t.Fatalf("full set should pass: %v", r.Findings)
 	}
-	for _, p := range []string{"LICENSE", ".githooks/commit-msg"} {
+	for _, p := range []string{"LICENSE", "scripts/hooks/commit-msg.sh"} {
 		delete(idx.Paths, p)
 		r = &Report{}
 		CheckRequired(idx, r)

@@ -194,19 +194,22 @@ func buildFixture(t *testing.T) string {
 
 func fixtureFiles(spdx, sh string) map[string]string {
 	files := map[string]string{
-		"LICENSE":               "Apache License\nVersion 2.0\n",
-		".gitattributes":        "* text=auto eol=lf\n",
-		"AGENTS.md":             "# Rules\n",
-		"CLAUDE.md":             "# Rules\n",
-		"GEMINI.md":             "# Rules\n",
-		"go.mod":                "module x\n\ngo 1.27.0\n",
-		"specs/00-gates.md":     goodSpec,
-		".githooks/pre-commit":  sh + "exit 0\n",
-		".githooks/post-commit": sh + "exit 0\n",
-		".githooks/pre-push":    sh + "exit 0\n",
-		".githooks/commit-msg":  sh + "exit 0\n",
-		"scripts/gate.sh":       sh + "exit 0\n",
-		"cmd/lm-gate/main.go":   spdx + "package main\n",
+		"LICENSE":                      "Apache License\nVersion 2.0\n",
+		".gitattributes":               "* text=auto eol=lf\n",
+		"lefthook.yml":                 goodLefthook,
+		"AGENTS.md":                    "# Rules\n",
+		"CLAUDE.md":                    "# Rules\n",
+		"GEMINI.md":                    "# Rules\n",
+		"go.mod":                       "module x\n\ngo 1.27.0\n",
+		"specs/00-gates.md":            goodSpec,
+		"scripts/hooks/pre-commit.sh":  sh + "exit 0\n",
+		"scripts/hooks/commit-msg.sh":  sh + "exit 0\n",
+		"scripts/hooks/post-commit.sh": sh + "exit 0\n",
+		"scripts/hooks/pre-push.sh":    sh + "exit 0\n",
+		"scripts/hooks/install.sh":     sh + "exit 0\n",
+		"scripts/hooks/stubs.sh":       sh + "exit 0\n",
+		"scripts/gate.sh":              sh + "exit 0\n",
+		"cmd/lm-gate/main.go":          spdx + "package main\n",
 	}
 	for _, p := range requiredFiles {
 		if strings.HasPrefix(p, "internal/gate/") {

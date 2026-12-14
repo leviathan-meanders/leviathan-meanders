@@ -90,7 +90,7 @@ func TestRound10PinGateIgnoresCase(t *testing.T) {
 		"scripts/pin-gate.sh":         string(src),
 		"tools/x.SH":                  "echo x\n",
 		"docs/run.Bash":               "echo y\n",
-		".GitHooks/h":                 "echo h\n",
+		"LefTHook.YML":                "pre-commit:\n",
 		"docs/readme.txt":             "plain\n",
 		".opencode/skills/a/SKILL.md": "# a\n",
 	}
@@ -123,7 +123,7 @@ func TestRound10PinGateIgnoresCase(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, p := range []string{"tools/x.SH", "docs/run.Bash",
-		".GitHooks/h", "scripts/pin-gate.sh"} {
+		"LefTHook.YML", "scripts/pin-gate.sh"} {
 		if !strings.Contains(string(pins), "  "+p+"\n") {
 			t.Errorf("%s is not pinned:\n%s", p, pins)
 		}

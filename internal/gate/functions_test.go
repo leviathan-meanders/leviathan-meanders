@@ -106,7 +106,7 @@ func TestShellHookFunction(t *testing.T) {
 	}
 	b.WriteString("}\n")
 	r := &Report{}
-	CheckFunctions(Entry{Path: ".githooks/pre-commit",
+	CheckFunctions(Entry{Path: "scripts/hooks/pre-commit.sh",
 		Content: []byte(b.String())}, r)
 	if r.OK() {
 		t.Fatal("hooks are checked too")

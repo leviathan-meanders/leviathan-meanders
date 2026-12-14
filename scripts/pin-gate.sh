@@ -84,14 +84,14 @@ exec_records() {
   done
 }
 
-# Pin the scripts, .githooks, and .github folders, every *.sh or
+# Pin the scripts and .github folders, lefthook.yml, every *.sh or
 # *.bash file, every Rust tool config, every build.rs, and every
 # executable file anywhere. The gate refuses such a file when it is
 # not in this list (isOwnerPinned), so a new one needs owner review.
 # Case is ignored, as the gate ignores it.
 {
   "${GIT[@]}" ls-files -s -z -- LICENSE .gitattributes \
-    ':(icase).githooks' ':(icase)scripts' ':(icase).github' \
+    ':(icase)lefthook.yml' ':(icase)scripts' ':(icase).github' \
     ':(icase)*.sh' ':(icase)*.bash' \
     ':(icase)rust-toolchain' ':(icase)*/rust-toolchain' \
     ':(icase)rust-toolchain.toml' ':(icase)*/rust-toolchain.toml' \

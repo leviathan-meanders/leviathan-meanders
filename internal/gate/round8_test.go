@@ -40,7 +40,8 @@ const wfPath8 = ".github/workflows/x.yml"
 func badShell8() []sup8 {
 	sh := func(body string) sup8 { return sup8{"x.sh", body + "\n"} }
 	hook := func(body string) sup8 {
-		return sup8{".githooks/pre-push", "#!/bin/sh\n" + body + "\n"}
+		return sup8{"scripts/hooks/pre-push.sh",
+			"#!/bin/sh\n" + body + "\n"}
 	}
 	return []sup8{
 		sh(`export RUSTFLAGS=-''Awarnings`),
@@ -66,7 +67,7 @@ func badShell8() []sup8 {
 		sh(`declare -x RUSTDOCFLAGS=-Aw`),
 		sh(`env RUSTFLAGS=-Aw cargo build`),
 		sh(`cat <<EOF >> "$GITHUB_ENV"` + "\nRUSTFLAGS=-Aw\nEOF"),
-		{".githooks/pre-commit", "export RUSTFLAGS=-Aw\n"},
+		{"scripts/hooks/pre-commit.sh", "export RUSTFLAGS=-Aw\n"},
 		hook(`export RUSTC_WRAPPER=scripts/w.sh`),
 		hook(`GOFLAGS=-count=0 go test ./...`),
 	}
@@ -139,7 +140,7 @@ func good8() []sup8 {
 		sh("cargo rustc -- -D warnings\nrustc --version"),
 		sh("cargo +nightly fuzz run parse"),
 		sh("go test -run TestX ./..."),
-		{".githooks/pre-commit", "#!/bin/sh\ngit add -A\n"},
+		{"scripts/hooks/pre-commit.sh", "#!/bin/sh\ngit add -A\n"},
 		{wfPath8, wf8("", "      - run: |\n"+
 			"          cat <<'EOF'\n          Don't panic\n"+
 			"          EOF\n          cargo build\n"+
@@ -224,7 +225,7 @@ func rand8Input(g *lcg8) string {
 // TC-115 round 8: no reader panics on odd input.
 func TestRound8NoPanicOnRandomInput(t *testing.T) {
 	paths := []string{"x.sh", "x.yml", "Cargo.toml", "x.rs",
-		".githooks/pre-commit"}
+		"scripts/hooks/pre-commit.sh"}
 	g := &lcg8{s: 0x5eed}
 	for i := 0; i < 2000; i++ {
 		in := rand8Input(g)

@@ -2,7 +2,6 @@
 * text=auto eol=lf
 
 *.sh text eol=lf
-.githooks/* text eol=lf
 *.md text eol=lf
 *.go text eol=lf
 *.ts text eol=lf

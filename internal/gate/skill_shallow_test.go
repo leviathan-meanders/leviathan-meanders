@@ -42,9 +42,8 @@ func TestLinkTurnedIntoFileNeedsMisra(t *testing.T) {
 		"docs/a.md"))
 	runGit(t, dir, "update-index", "--add", "--cacheinfo",
 		"120000,"+blob+",docs/l")
-	runGit(t, dir, "-c", "core.hooksPath=/dev/null", "-c",
-		"user.email=t@example.com", "-c", "user.name=t", "commit", "-q",
-		"-m", "link")
+	runGit(t, dir, "-c", "user.email=t@example.com", "-c", "user.name=t",
+		"commit", "-q", "-m", "link")
 	writeAt(t, dir, "docs/l", "plain\n")
 	runGit(t, dir, "add", "docs/l")
 	idx, err := LoadIndex(dir)
@@ -54,9 +53,8 @@ func TestLinkTurnedIntoFileNeedsMisra(t *testing.T) {
 	if !strings.Contains(requiredFor(idx)[misraReview], "is a link") {
 		t.Fatal("the staged change must need the MISRA review")
 	}
-	runGit(t, dir, "-c", "core.hooksPath=/dev/null", "-c",
-		"user.email=t@example.com", "-c", "user.name=t", "commit", "-q",
-		"-m", "file")
+	runGit(t, dir, "-c", "user.email=t@example.com", "-c", "user.name=t",
+		"commit", "-q", "-m", "file")
 	pushed, err := LoadCommit(dir, "HEAD")
 	if err != nil {
 		t.Fatal(err)

@@ -101,9 +101,9 @@ func TestVerifyRefPreviousSubmodule(t *testing.T) {
 	sha := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD"))
 	runGit(t, dir, "update-index", "--add", "--cacheinfo",
 		"160000,"+sha+",sub")
-	runGit(t, dir, "-c", "core.hooksPath=/dev/null", "-c",
-		"commit.gpgSign=false", "-c", "user.email=t@example.com", "-c",
-		"user.name=t", "commit", "-q", "-m", "sub")
+	runGit(t, dir, "-c", "commit.gpgSign=false", "-c",
+		"user.email=t@example.com", "-c", "user.name=t",
+		"commit", "-q", "-m", "sub")
 	idx, err := LoadCommit(dir, "HEAD")
 	if err != nil {
 		t.Fatal(err)
@@ -146,9 +146,9 @@ func TestReceiptNeedsMisraForSubmodule(t *testing.T) {
 	if err := validateReviews(dir, idx, &rev); err != nil {
 		t.Fatalf("the MISRA review must make it signable: %v", err)
 	}
-	runGit(t, dir, "-c", "core.hooksPath=/dev/null", "-c",
-		"commit.gpgSign=false", "-c", "user.email=t@example.com", "-c",
-		"user.name=t", "commit", "-q", "-m", "sub")
+	runGit(t, dir, "-c", "commit.gpgSign=false", "-c",
+		"user.email=t@example.com", "-c", "user.name=t",
+		"commit", "-q", "-m", "sub")
 	runGit(t, dir, "update-index", "--force-remove", "sub")
 	idx, err = LoadIndex(dir)
 	if err != nil {

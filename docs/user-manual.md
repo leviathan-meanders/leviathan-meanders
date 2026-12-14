@@ -272,6 +272,99 @@ Three more cases come to you while work is stopped:
   or the project turned red first. The agent keeps the work, saves nothing
   new, and asks you what to do with it.
 
+## Git hooks (for contributors)
+
+The project checks every commit and every push on your own machine.
+Lefthook, a small program, runs these checks. Think of it as one
+alarm clock with four alarms: before a commit, on the commit message,
+after a commit, and before a push.
+
+- `lefthook.yml` lists the four alarms (`pre-commit`, `commit-msg`,
+  `post-commit`, and `pre-push`, with `no_auto_install: true`). Each
+  one runs one Bash script in `scripts/hooks/`: `pre-commit.sh` runs
+  the commit check, `commit-msg.sh` runs the red-`main` freeze check,
+  `post-commit.sh` checks the review receipt and pushes `main`, and
+  `pre-push.sh` checks every pushed commit, repeats the freeze check,
+  and runs the push tests.
+- Set it up once per clone. Put the pinned Lefthook file
+  (`lefthook_2.3.2_Windows_x86_64.exe` on Windows or
+  `lefthook_2.3.2_Linux_x86_64` on Linux) in
+  `.cache/tools/lefthook-2.3.2/` (download it only from the official
+  Lefthook v2.3.2 release), then run `"$BASH" scripts/hooks/install.sh`
+  in Git Bash on Windows or in a Linux terminal. The script checks the
+  file's SHA-256 fingerprint against the pin in ADR-0005 and stops if
+  it differs. Example: a file that was changed by one byte is refused,
+  and no hook is set up.
+- The install makes the Lefthook file read-only (`chmod 0555`), so the
+  7-day whole-unit cache clean-up keeps it. It also resets any old
+  `core.hooksPath` and writes four small hook files into Git's own
+  folder (`scripts/hooks/stubs.sh`). Each one runs only the pinned
+  Lefthook file, checks its SHA-256 fingerprint every time, passes
+  Git's positional arguments safely through `LM_HOOK_ARG*` environment
+  variables, and stops with `"HOOK FAIL"` if anything is wrong. A hook
+  never passes silently.
+- Moving an old clone: if your clone used `.githooks/` before, run
+  `"$BASH" scripts/hooks/install.sh` right after you pull the change
+  that deletes that folder, before your next commit. Until you do, Git
+  still looks in the old folder and runs no hook at all.
+- Never set `core.hooksPath` yourself. Only
+  `scripts/hooks/install.sh` may change it. The commit check refuses
+  any other file that sets it: a `git config` line, `git -c`, a
+  `GIT_CONFIG_*` variable, or a `[core]` section in a config file.
+  Example: a script that commits with that setting pointed at
+  `/dev/null` is refused, because that commit would run no hook.
+- Never turn the hooks off. Setting the `LEFTHOOK` switch to any value,
+  `LEFTHOOK_EXCLUDE`, `LEFTHOOK_CONFIG`, `LEFTHOOK_BIN`, a `skip` or
+  `only` key, and a `lefthook-local.yml` file are all hook bypasses,
+  like `--no-verify`. The commit check refuses them in any file it
+  reads, and the hook files refuse to start while one of those
+  switches is set in your terminal. If a hook is skipped anyway, your
+  commit stays on your machine: the next push is refused because the
+  commit has no review receipt.
+- Do not run `lefthook self-update` or install another `lefthook` on
+  your `PATH`. `scripts/hooks/install.sh` refuses to run while an
+  unpinned `lefthook` is on `PATH` (because running `lefthook install`
+  with it would overwrite the fail-closed hook files), and `lefthook
+  self-update` would alter the pinned file so the SHA-256 check stops
+  the hooks with `"HOOK FAIL"`.
+
+Troubleshooting:
+
+- `"lefthook skip and only keys are hook bypasses"`: remove the key from
+  `lefthook.yml`. Every hook runs every time.
+- `"a lefthook local or second config is a hook bypass"`, or `"... sits
+  in the worktree"`: delete that file. `lefthook.yml` is the only hook
+  config.
+- `"lefthook.yml uses YAML the gate cannot read"`: write plain
+  `key: value` lines with two-space indents, no quotes, no tabs, and no
+  comment at the end of a line.
+- `"the .githooks folder is retired; lefthook.yml owns the hooks"`:
+  delete `.githooks/`. If an old clone still points `core.hooksPath` at
+  `.githooks`, run `"$BASH" scripts/hooks/install.sh`; it resets that
+  setting.
+- `"only scripts/hooks/install.sh may set core.hooksPath"`: remove the
+  line that sets it. Git runs the hooks from the folder that setting
+  names, so setting it anywhere else turns every hook off. Reading it
+  with `git config --get` is fine.
+- `"the pinned Lefthook is missing"` or `"does not match its SHA-256
+  pin"`: download the file again from the official release into
+  `.cache/tools/lefthook-2.3.2/`, then run the install again.
+- `"HOOK FAIL: ... is missing or differs from its pin"`: the Lefthook
+  file was deleted or changed, for example because `./.cache` was
+  deleted. Download it again into `.cache/tools/lefthook-2.3.2/`, then
+  run the install again.
+- `"HOOK FAIL: a Lefthook switch is set"`: run `unset LEFTHOOK
+  LEFTHOOK_EXCLUDE LEFTHOOK_CONFIG LEFTHOOK_BIN`, then retry. Also
+  remove the line that sets it from your shell profile.
+- If no hook output appears when you commit, run the install again.
+- During a commit, Lefthook briefly hides the changes you did not
+  stage in a file you staged only in part, then puts them back. If a
+  commit is stopped by force, look for them with `git stash list`: the
+  entry is named `"lefthook auto backup"`.
+- An empty commit (`git commit --allow-empty`) skips `pre-commit`,
+  because no file changed. `commit-msg`, `post-commit`, and `pre-push`
+  still run, and the push check still checks its receipt.
+
 ## Troubleshooting
 
 - The app does not start: run `lm status`, then `lm logs`.

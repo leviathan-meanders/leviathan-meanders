@@ -45,7 +45,8 @@ func Check(root string, idx *Index, r *Report, o Options) {
 	CheckRequired(idx, r)
 	CheckCopies(root, idx, r)
 	CheckGateFiles(root, r)
-	CheckHooks(idx, r)
+	CheckHooks(root, idx, r)
+	CheckLefthookDisk(root, r)
 	if !o.CI {
 		CheckGatePins(root, idx, r)
 		CheckAgentPaths(root, idx, r)
@@ -99,6 +100,7 @@ func checkEntry(e Entry, m *denyMatcher, r *Report) {
 	CheckFunctions(e, r)
 	CheckShell(e, r)
 	CheckSuppressions(e, r)
+	CheckHooksPath(e, r)
 }
 
 func loadDeny(root string) (*denyMatcher, error) {
@@ -144,8 +146,8 @@ func hiddenFlag(rec string) (string, bool) {
 // CheckGateFiles confirms the gate's own files are clean.
 func CheckGateFiles(root string, r *Report) {
 	paths := []string{
-		".gitattributes", ".githooks", "scripts/gate.sh",
-		"cmd/lm-gate", "internal/gate",
+		".gitattributes", "lefthook.yml", "scripts/hooks",
+		"scripts/gate.sh", "cmd/lm-gate", "internal/gate",
 	}
 	args := append([]string{"ls-files", "-v", "-z", "--"}, paths...)
 	flags, err := git(root, args...)
@@ -182,7 +184,7 @@ func CheckGateFiles(root string, r *Report) {
 		return
 	}
 	out, err := git(root, "ls-files", "--others", "--",
-		".githooks", "cmd/lm-gate", "internal/gate")
+		"scripts/hooks", "cmd/lm-gate", "internal/gate")
 	if err != nil {
 		r.Fail("internal/gate", 0, "cannot list new gate files",
 			"check the Git repository")

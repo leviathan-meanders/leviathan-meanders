@@ -192,6 +192,18 @@ var suppressionAny = []*regexp.Regexp{
 	regexp.MustCompile(cat(`(?i)#pragma\s+gcc\s+diagnostic\s+`,
 		"ignored")),
 	regexp.MustCompile(cat(`(?i)golangci`, "-lint:disable")),
+	regexp.MustCompile(cat(`(?i)\blef`, `thook\s*[:=]`)),
+	regexp.MustCompile(cat(`(?i)(?:^|[^a-z0-9_])["']lef`,
+		`thook["']\s*=`)),
+	regexp.MustCompile(cat(`(?i)(setenv|set_var|putenv)\s*\(\s*`,
+		`["']lef`, `thook["']`)),
+	regexp.MustCompile(cat(`(?i)\blef`,
+		`thook_(exclude|config|bin)\b`)),
+}
+
+var suppressionYAML = []*regexp.Regexp{
+	regexp.MustCompile(cat(`(?i)(?:^|[^a-z0-9_])["']lef`,
+		`thook["']\s*:`)),
 }
 
 var suppressionGo = []*regexp.Regexp{
@@ -229,7 +241,7 @@ var suppressionLits = [][]byte{
 	[]byte("golangci"), []byte("allow"), []byte("expect"),
 	[]byte(`"-a`), []byte(`'-a`), []byte("flags"),
 	[]byte("rustfmt"), []byte("cargo"), []byte("clippy"),
-	[]byte("rustc"), []byte("cfg"),
+	[]byte("rustc"), []byte("cfg"), []byte("lefthook"),
 }
 
 // CheckSuppressions bans suppression tokens in code and config.
@@ -259,6 +271,8 @@ func CheckSuppressions(e Entry, r *Report) {
 		patterns = append(patterns, suppressionGo...)
 	case "ts", "tsx":
 		patterns = append(patterns, suppressionJS...)
+	case "yml", "yaml", "json":
+		patterns = append(patterns, suppressionYAML...)
 	}
 	for _, re := range patterns {
 		if at := re.FindIndex(e.Content); at != nil {
@@ -272,9 +286,10 @@ func CheckSuppressions(e Entry, r *Report) {
 }
 
 // structuredFinding runs the fail-closed TOML reader, the Rust
-// attribute reader, and the simple flag-name rule for shell scripts,
-// Git hooks, and YAML files. They always run, because a banned form
-// can be written without any of the prefilter words.
+// attribute reader, and the simple flag-name rule for shell scripts
+// (including scripts/hooks/*.sh) and YAML files. They always run,
+// because a banned form can be written without any of the prefilter
+// words.
 func structuredFinding(e Entry) (int, string, string) {
 	switch ext := extOf(e.Path); {
 	case ext == "toml":

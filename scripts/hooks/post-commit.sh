@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
 # Push main and tags only when every pushed commit has a receipt.
+# Lefthook runs it after every commit (lefthook.yml, ADR-0005).
 set -u
+unset LM_HOOK_ARGC LM_HOOK_ARG1 LM_HOOK_ARG2
 unset GIT_INDEX_FILE GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR
 unset LM_VAULT LM_DENYLIST GODEBUG
 export GIT_NO_REPLACE_OBJECTS=1
@@ -10,7 +12,9 @@ export GIT_TERMINAL_PROMPT=0
 ROOT="$(git rev-parse --show-toplevel)" || exit 1
 VAULT="$(cd "$ROOT/.." && pwd)/leviathan-meanders-vault"
 PINS="$VAULT/policy/gate-pins.txt"
-TMP="${TMPDIR:-/tmp}"
+# Temp files live under {CACHE_ROOT}/tmp (./.cache/tmp in development),
+# never in the system /tmp (ADR-0003).
+TMP="${TMPDIR:-$ROOT/.cache/tmp}"
 
 git_dir="$(git rev-parse --git-dir 2>/dev/null)" || exit 0
 for marker in rebase-merge rebase-apply MERGE_HEAD CHERRY_PICK_HEAD \
@@ -45,8 +49,10 @@ if [ -z "$EXPECTED" ] || [ "$EXPECTED" != "$ACTUAL" ]; then
   echo "[auto-sync] fix: owner review, then re-pin." >&2
   exit 1
 fi
-SCRIPT="$(mktemp "$TMP/lm-gate.XXXXXX")" || exit 1
+SCRIPT=""
 trap 'rm -f "$SCRIPT"' EXIT
+mkdir -p "$TMP" || exit 1
+SCRIPT="$(mktemp "$TMP/lm-gate.XXXXXX")" || exit 1
 git -C "$ROOT" cat-file blob "$EXPECTED" > "$SCRIPT" || exit 1
 
 if ! timeout --version 2>/dev/null | grep -q "GNU"; then

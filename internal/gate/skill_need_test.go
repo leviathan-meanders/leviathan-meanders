@@ -289,9 +289,9 @@ func TestLoadIndexSubmoduleToFile(t *testing.T) {
 	sha := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD"))
 	runGit(t, dir, "update-index", "--add", "--cacheinfo",
 		"160000,"+sha+",sub")
-	runGit(t, dir, "-c", "core.hooksPath=/dev/null", "-c",
-		"commit.gpgSign=false", "-c", "user.email=t@example.com", "-c",
-		"user.name=t", "commit", "-q", "-m", "sub")
+	runGit(t, dir, "-c", "commit.gpgSign=false", "-c",
+		"user.email=t@example.com", "-c", "user.name=t",
+		"commit", "-q", "-m", "sub")
 	blob := strings.TrimSpace(gitOut(t, dir, "rev-parse",
 		"HEAD:docs/a.md"))
 	runGit(t, dir, "update-index", "--add", "--cacheinfo",

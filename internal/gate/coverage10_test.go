@@ -110,6 +110,7 @@ func TestCheckAgentPaths(t *testing.T) {
 	}
 }
 
+// TC-187: a file in the retired .githooks folder is refused.
 func TestCheckHooksBad(t *testing.T) {
 	t.Parallel()
 	dir := buildFixture(t)
@@ -120,9 +121,9 @@ func TestCheckHooksBad(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := &Report{}
-	CheckHooks(idx, r)
-	if r.OK() {
-		t.Fatal("an unapproved hook must fail")
+	CheckHooks(dir, idx, r)
+	if r.OK() || r.Findings[0].Rule != lefthookRetiredMsg {
+		t.Fatalf("a .githooks file must be refused: %+v", r.Findings)
 	}
 }
 

@@ -165,12 +165,13 @@ func buildFixtureTemplate() (string, string, error) {
 }
 
 func writeFixtureRepoFiles(dir, vault, spdx, sh string) error {
+	chmod := []string{"update-index", "--chmod=+x"}
 	for rel, body := range fixtureFiles(spdx, sh) {
 		if err := tplWrite(dir, rel, body); err != nil {
 			return err
 		}
-		if strings.HasPrefix(rel, ".githooks/") ||
-			rel == "scripts/gate.sh" {
+		if strings.HasPrefix(rel, "scripts/") {
+			chmod = append(chmod, rel)
 			p := filepath.Join(dir, filepath.FromSlash(rel))
 			if err := os.Chmod(p, 0o755); err != nil {
 				return err
@@ -180,12 +181,7 @@ func writeFixtureRepoFiles(dir, vault, spdx, sh string) error {
 	if err := tplAddSkillsAndPins(dir, vault); err != nil {
 		return err
 	}
-	if err := tplGitAll(dir, [][]string{
-		{"add", "-A"},
-		{"update-index", "--chmod=+x", ".githooks/pre-commit",
-			".githooks/post-commit", ".githooks/pre-push",
-			".githooks/commit-msg", "scripts/gate.sh"},
-	}); err != nil {
+	if err := tplGitAll(dir, [][]string{{"add", "-A"}, chmod}); err != nil {
 		return err
 	}
 	idx, err := LoadIndex(dir)

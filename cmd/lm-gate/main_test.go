@@ -160,7 +160,19 @@ func writeScope(t *testing.T, dir, rel, body string) {
 // gitScope runs one git command in dir and fails the test on error.
 func gitScope(t *testing.T, dir string, args ...string) {
 	t.Helper()
+	empty := filepath.Join(t.TempDir(), "empty.gitconfig")
+	if err := os.WriteFile(empty, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
 	cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
+	for _, kv := range os.Environ() {
+		name, _, _ := strings.Cut(kv, "=")
+		if !strings.HasPrefix(strings.ToUpper(name), "GIT_") {
+			cmd.Env = append(cmd.Env, kv)
+		}
+	}
+	cmd.Env = append(cmd.Env, "GIT_CONFIG_GLOBAL="+empty,
+		"GIT_CONFIG_NOSYSTEM=1", "GIT_TERMINAL_PROMPT=0")
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("git %v: %v: %s", args, err, out)
 	}
@@ -190,8 +202,7 @@ func newScopeRepo(t *testing.T) (string, string) {
 		writeScope(t, dir, rel, body)
 	}
 	for _, g := range [][]string{{"init", "-q"}, {"add", "-A"},
-		{"-c", "core.hooksPath=/dev/null", "-c",
-			"commit.gpgSign=false", "-c", "user.name=t", "-c",
+		{"-c", "commit.gpgSign=false", "-c", "user.name=t", "-c",
 			"user.email=t@example.test", "commit", "-q", "-m",
 			"base"}} {
 		gitScope(t, dir, g...)
@@ -204,9 +215,8 @@ func commitScope(t *testing.T, dir, rel, body, msg string) {
 	t.Helper()
 	writeScope(t, dir, rel, body)
 	gitScope(t, dir, "add", "-A")
-	gitScope(t, dir, "-c", "core.hooksPath=/dev/null", "-c",
-		"commit.gpgSign=false", "-c", "user.name=t", "-c",
-		"user.email=t@example.test", "commit", "-q", "-m", msg)
+	gitScope(t, dir, "-c", "commit.gpgSign=false", "-c", "user.name=t",
+		"-c", "user.email=t@example.test", "commit", "-q", "-m", msg)
 }
 
 // captureStdout runs f with standard output on a pipe and returns

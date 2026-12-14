@@ -1,10 +1,10 @@
 # ADR-0005: Lefthook replaces the `.githooks/` folder
 
-Status: Accepted
+Status: Accepted (live; Brick E1, 2026-12-14)
 Date: 2026-12-10
 Decided by: Owner
-Replaces: the `.githooks/` Bash hooks and the
-`git config core.hooksPath .githooks` step in `AGENTS.md` section 13.
+Replaces: the `.githooks/` Bash hooks and the manual hook-folder setting
+step in `AGENTS.md` section 13.
 
 ## Owner decision
 
@@ -18,42 +18,60 @@ and delete `.githooks/`.
 
 ## Context
 
-Today four Bash files in `.githooks/` run the gate: `pre-commit` runs
-Tier 1, `post-commit` verifies the receipt and auto-pushes `main`,
-`pre-push` verifies every commit in the push range and runs the freeze
-check and Tier 2, and `commit-msg` runs the red-`main` freeze check
-before the commit is made. Each clone
-must set `core.hooksPath` by hand. Lefthook is a small, single-binary
-Git hook manager (MIT licence) that installs the hooks from one
-checked-in config file, `lefthook.yml`.
+Before Baby Step 4b (Brick E1), four Bash files in `.githooks/` ran the
+gate: `pre-commit` ran Tier 1, `commit-msg` ran the red-`main` freeze
+check before the commit was made, `post-commit` verified the receipt
+and auto-pushed `main`, and `pre-push` verified every commit in the
+push range and ran the freeze check and Tier 2. Each clone had to set
+`core.hooksPath` by hand. Lefthook is a small, single-binary Git hook
+manager (MIT licence) that runs the hooks from one checked-in config
+file, `lefthook.yml`.
 
-Example: today each hook is a separate alarm clock you wind by hand.
+Example: earlier each hook was a separate alarm clock you wound by hand.
 Lefthook is one clock radio with every alarm on one panel.
 
 ## Decision
 
-1. `lefthook.yml` at the repository root is the one owner of the Git
-   hooks: `pre-commit`, `post-commit`, `pre-push`, and `commit-msg`.
-2. `.githooks/` is deleted in the same commit that adds
-   `lefthook.yml`. There is never a second hook set.
-3. Every hook command stays Bash. Logic longer than a few lines lives
-   in `scripts/hooks/*.sh` under the 400/60/80 law, and `lefthook.yml`
-   only calls it. No PowerShell, no other shell.
-4. The hook commands keep today's behaviour exactly: Tier 1 with the
-   GNU `timeout` guard at commit, the red-`main` freeze check in
-   `commit-msg`, receipt check and auto-push after commit, receipt
-   check of the whole push range, the freeze check, and the Tier 2
-   tests and coverage at push.
-5. Lefthook is pinned by release and SHA-256 and installed only from
-   the official release page. Its files live under `{CACHE_ROOT}`
-   (ADR-0003).
-6. `lefthook.yml`, `scripts/hooks/*.sh`, and the lefthook pin join the
-   vault gate pins. Agents need the owner's written yes to edit them,
-   as for `.githooks/` today.
-7. The lefthook skip switches (the `LEFTHOOK=0` environment variable,
-   `skip` and `only` options, and a local override file) are hook
-   bypasses. The gate rejects a tracked `lefthook-local.yml` and any
-   `skip` or `only` key in `lefthook.yml`.
+1. `lefthook.yml` at the repository root is the one owner of the four
+   Git hooks: `pre-commit`, `commit-msg`, `post-commit`, and `pre-push`.
+   It includes `no_auto_install: true` so Lefthook never overwrites the
+   fail-closed hook files.
+2. `.githooks/` is deleted in the same commit that adds `lefthook.yml`
+   and `scripts/hooks/`. There is never a second hook set.
+3. Every hook command stays Bash. Logic lives in `scripts/hooks/*.sh`
+   under the 400/60/80 law, and `lefthook.yml` calls each script by its
+   path (so its `#!/usr/bin/env bash` starts Bash even when `sh` is
+   `dash`), starting child scripts with `"$BASH"`. Git hook positional
+   arguments (`commit-msg` message file, `pre-push` remote name and URL)
+   pass through `LM_HOOK_ARGC`, `LM_HOOK_ARG1`, and `LM_HOOK_ARG2`
+   environment variables exported by the hook stubs instead of Lefthook
+   `{1}`/`{2}` placeholders (avoiding unquoted `sh -c` word-splitting
+   and shell injection). No PowerShell, no other shell.
+4. The hook commands keep the same behaviour: Tier 1 with the GNU
+   `timeout` guard at `pre-commit`, the red-`main` freeze check at
+   `commit-msg`, receipt check and auto-push at `post-commit`, and
+   receipt check of the whole push range, freeze check, and Tier 2 tests
+   and coverage at `pre-push`.
+5. Lefthook is pinned by release and SHA-256 and downloaded only from
+   the official release page into `{CACHE_ROOT}/tools/lefthook-2.3.2/`
+   (`./.cache/tools/lefthook-2.3.2/` in development, ADR-0003).
+   `scripts/hooks/install.sh` checks the SHA-256 pin, makes the binary
+   read-only (`chmod 0555`) so the 7-day whole-unit cache prune keeps
+   it, refuses an unpinned `lefthook` on `PATH`, runs
+   `lefthook install --reset-hooks-path`, and verifies `core.hooksPath`
+   is unset.
+6. `scripts/hooks/stubs.sh` replaces the four hook files Lefthook wrote
+   with fail-closed files that refuse any `LEFTHOOK*` bypass switch in
+   the environment, verify the pinned binary's SHA-256 on every run
+   (ignoring `PATH`), export `LM_HOOK_ARG*`, and `exec` only the pinned
+   binary.
+7. `lefthook.yml`, `scripts/hooks/*.sh`, and the lefthook pin are in the
+   vault gate pins. Agents need the owner's written yes to edit them.
+8. Bypass guards: the gate rejects any `skip` or `only` key in
+   `lefthook.yml` (via a strict line reader), any second or local
+   Lefthook config (tracked or on disk), any `.githooks/` file, any
+   `LEFTHOOK*` bypass token in scanned files, and any `core.hooksPath`
+   write outside `scripts/hooks/install.sh`.
 
 ### The pin
 
@@ -71,14 +89,13 @@ size.
 ## Cost
 
 - One more pinned binary, about 15 MB per platform.
-- The move is gate code. It is done in Baby Step 4b, with tests, new
-  pins, and a fresh review. Until it lands, `.githooks/` stays live and
-  `AGENTS.md` says so.
-- A new bypass to guard: `LEFTHOOK=0` skips every hook, the same as
-  `--no-verify`. The local backstop is unchanged and still weak: a
-  skipped hook is caught only by the next hooked push, and only remote
-  branch protection can block a push that skips every hook (TC-22 and
-  TC-64 in `specs/00-gates.md`).
+- Landed in Baby Step 4b (Brick E1) with tests, pins, and review.
+- `LEFTHOOK=0` or other `LEFTHOOK*` environment switches are stopped
+  fail-closed by the `stubs.sh` hook files (`HOOK FAIL`). If hooks are
+  skipped completely (`--no-verify` or a missing install), a local commit
+  is caught by the next hooked push, and remote branch protection on
+  GitHub remains the final backstop (TC-22 and TC-64 in
+  `specs/00-gates.md`).
 
 ## Alternatives considered
 
@@ -89,19 +106,22 @@ size.
 - **pre-commit (the Python framework).** Banned. It needs Python.
 - **Husky.** Needs Node.js at the repository root and a `package.json`
   just for hooks.
+- **Lefthook `{1}`/`{2}` placeholders.** Rejected because Lefthook
+  interpolates them unquoted into `sh -c`; `LM_HOOK_ARG*` env vars from
+  `stubs.sh` pass positional arguments safely.
 
 ## Consequences
 
-- Easier: one config file, `lefthook install` sets up a clone.
-- Harder: `CheckBuildTools` (`internal/gate/build_tools_cfg.go`,
-  `REQ-00-093`, `TC-99`) is now live at Tier 1 to enforce `lefthook`
-  bypass and pin checks, while moving `.githooks/` to `lefthook.yml`
-  and `scripts/hooks/` remains planned in Baby Step 4b.
-- `AGENTS.md` section 13 changes from `core.hooksPath` to
-  `lefthook install` when the move lands in Baby Step 4b.
+- Easier: one config file, `"$BASH" scripts/hooks/install.sh` sets up
+  a clone and resets any old `core.hooksPath`.
+- Harder: the gate enforces `CheckBuildTools` (`REQ-00-093`, `TC-99`),
+  `CheckHooks` and `CheckLefthookDisk` (`internal/gate/lefthook.go`,
+  `lefthook_read.go`), and `CheckHooksPath` (`internal/gate/hookspath.go`).
+- `AGENTS.md` section 13 now points to `"$BASH" scripts/hooks/install.sh`
+  and bans setting `core.hooksPath` anywhere else.
 
 ## Rollback
 
-Restore `.githooks/` from Git history, delete `lefthook.yml`, re-pin,
-and set `core.hooksPath` again. The Bash logic is unchanged, so the
-rollback is a file move.
+Restore `.githooks/` from Git history, delete `lefthook.yml` and
+`scripts/hooks/`, re-pin, and point `core.hooksPath` at `.githooks/`
+again. The Bash logic is unchanged, so the rollback is a file move.

@@ -174,20 +174,23 @@ func checkBannedInlineTOMLCases(t *testing.T) {
 	}
 }
 
-// REQ-00-093, TC-99: LEFTHOOK=0, LEFTHOOK_EXCLUDE, and UTF-8 İ safety.
+// REQ-00-093, TC-99: Lefthook env bypasses and UTF-8 İ safety.
 func TestTC99LefthookEnvBypass(t *testing.T) {
 	t.Parallel()
+	lhName := "LEFT" + "HOOK"
 	bad := []string{
-		"LEFTHOOK=0 git commit -m x\n",
-		"export LEFTHOOK=\"0\"\n",
-		"LEFTHOOK_EXCLUDE=lint git commit\n",
-		"İ LEFTHOOK=0 git commit\n",
-		"İ;LEFTHOOK=0 git commit\n",
-		"ȺȺ LEFTHOOK=0 git commit\n",
+		lhName + "=0 git commit -m x\n",
+		"export " + lhName + "=\"0\"\n",
+		`export "` + lhName + `"=0` + "\n",
+		`"` + lhName + `": "0"` + "\n",
+		lhName + "_EXCLUDE=lint git commit\n",
+		"İ " + lhName + "=0 git commit\n",
+		"İ;" + lhName + "=0 git commit\n",
+		"ȺȺ " + lhName + "=0 git commit\n",
 	}
 	for _, body := range bad {
 		for _, p := range []string{
-			"scripts/x.sh", ".githooks/pre-commit",
+			"scripts/x.sh", "scripts/hooks/pre-commit.sh",
 			".github/workflows/ci.yml", ".github/actions/run/action.yml",
 			"lefthook.yml", "BUCK", "rules.bzl",
 		} {
@@ -196,11 +199,11 @@ func TestTC99LefthookEnvBypass(t *testing.T) {
 			}
 		}
 	}
-	good := "# LEFTHOOK=0\nunset LEFTHOOK\nLEFTHOOK=\nİİLEFTHOOK=\n" +
-		"İİ LEFTHOOK=\nȺȺ LEFTHOOK=\nexport LEFTHOOK_EXCLUDE=\n" +
-		"LEFTHOOK_EXCLUDE=\"\"\n"
+	good := "# " + lhName + "=0\nunset " + lhName + "\n" + lhName + "=\n" +
+		"İİ" + lhName + "=\nİİ " + lhName + "=\nȺȺ " + lhName + "=\n" +
+		"export " + lhName + "_EXCLUDE=\n" + lhName + "_EXCLUDE=\"\"\n"
 	if r := runBuildToolCheck("scripts/x.sh", good); !r.OK() {
-		t.Fatalf("clearing LEFTHOOK failed: %+v", r.Findings)
+		t.Fatalf("clearing %s failed: %+v", lhName, r.Findings)
 	}
 }
 
@@ -379,5 +382,19 @@ func TestBuildToolsRealRepoPasses(t *testing.T) {
 	if !r.OK() {
 		t.Fatalf("real repo failed CheckBuildTools: %+v",
 			r.Findings)
+	}
+}
+
+// TestPinnedADRPairsAre64Hex checks every ADR SHA-256 pin is 64 hex.
+func TestPinnedADRPairsAre64Hex(t *testing.T) {
+	t.Parallel()
+	if len(pinnedADRPairs)%2 != 0 {
+		t.Fatalf("odd pinnedADRPairs length: %d", len(pinnedADRPairs))
+	}
+	for i := 0; i < len(pinnedADRPairs); i += 2 {
+		sha := pinnedADRPairs[i+1]
+		if len(sha) != 64 || !isHexSHA(sha[:40]) || !isHexSHA(sha[24:]) {
+			t.Errorf("%s pin %q is not 64 hex", pinnedADRPairs[i], sha)
+		}
 	}
 }

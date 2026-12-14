@@ -174,14 +174,6 @@ func TestIsRuleDocNonMD(t *testing.T) {
 	}
 }
 
-func TestIsHookEdges(t *testing.T) {
-	t.Parallel()
-	if IsHook(".githooks/a/b") || IsHook(".githooks/x.y") ||
-		!IsHook(".githooks/x") {
-		t.Fatal("hook detection is wrong")
-	}
-}
-
 func TestCheckShebangEnvNoArg(t *testing.T) {
 	t.Parallel()
 	r := &Report{}

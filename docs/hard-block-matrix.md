@@ -31,7 +31,7 @@ hook. `n/a` means the rule does not apply to this repository.
 | Code security scan | yes | yes | CodeQL | ci |
 | Benchmarks on hot paths | yes | yes | matcher only | nightly (10% guard in full nightly/release runs) |
 | One branch, no force-push | yes | yes | yes | policy |
-| No hook bypass | yes | yes | yes (`lefthook.yml` `skip`/`only`, `lefthook-local.*`, `LEFTHOOK=0`, and `LEFTHOOK_EXCLUDE` at gate; `--no-verify` by policy) | gate (lefthook bypass) / policy |
+| No hook bypass | yes | yes | yes (Lefthook runs the 4 hooks from `lefthook.yml` with `no_auto_install: true` and `LM_HOOK_ARG*` handoff, ADR-0005; strict reader, `skip`/`only`, second/local configs tracked or on disk, `.githooks/`, `LEFTHOOK*` switches, and `core.hooksPath` writes outside `scripts/hooks/install.sh` are refused at gate; fail-closed hook stubs check env + SHA-256; `--no-verify` by policy) | gate, hook / policy |
 | Deterministic builds | yes | yes | `scripts/heavy-repro.sh` (`heavy.yml`) | nightly |
 | Rust safety evidence (clippy, deny, audit, fuzz, mutants, Miri, Kani) | no | no | planned: fast checks at commit, heavy checks nightly and at release (ADR-0018, ADR-0020) | later |
 | MISRA C++:2023 (rule-mapped clang-tidy profile plus the misra-safety-rules review) | no | yes | planned: every commit that changes CUDA code, a changed link or submodule, a doubtful path, or an unknown change (ADR-0018) | later |
@@ -42,7 +42,7 @@ hook. `n/a` means the rule does not apply to this repository.
 | One cache root, 4 GB, 7-day prune | no cap found | 2 GB | 4,000,000,000 bytes | gate |
 | Build and test outputs inside the cache budget; whole-unit prune; 80% warning | not covered | not covered | ADR-0003 items 9 to 16 (Tier 1 checks incl. stray `target`/`dist`/`engine_rust/target`/`ui/dist` + `TMPDIR`/`GOTMPDIR` + home-write unit audit; Tier 3 CI audit and installed cache later) | gate (Tier 3 CI audit: later) |
 | No shipped crate with hidden C, C++, or assembly | not covered | not covered | ADR-0011, `cargo deny` bans | later (engine) |
-| Pinned build tools (spec 00 §3.4 Build pins row) | no | no | yes (Buck2/lefthook/GoReleaser pins, unpinned download, local-only, hook-bypass, and GoReleaser packaging-only checks incl. explicit `release.disable: true`) | gate |
+| Pinned build tools (spec 00 §3.4 Build pins row) | no | no | yes (Buck2/lefthook/GoReleaser pins, unpinned download, local-only, hook-bypass, and GoReleaser packaging-only checks incl. explicit `release.disable: true`; Lefthook binary SHA-256 checked on install and every hook run with read-only `chmod 0555` unit survival) | gate, hook (Lefthook) |
 | Reproducible release | yes | yes | planned | later |
 | Open P0/P1 issues block | yes | no | no | n/a |
 | Heavy-run failure blocks all | yes | no | freezes every commit except its fix until `main` is green (latest nightly/manual heavy run passed + no blocking issue), and blocks releases (ADR-0020); built in 4b as the commit-msg and pre-push hooks | hook (release gate: later) |

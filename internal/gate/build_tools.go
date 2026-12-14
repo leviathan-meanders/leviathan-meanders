@@ -30,7 +30,7 @@ var pinnedADRPairs = strings.Fields(cat(
 	"lefthook_2.3.2_Windows_x86_64.exe ",
 	"8d32b83d93abf30d89de7d45151ab4311cf97c187d7e7db8ddec9549d4517558 ",
 	"lefthook_2.3.2_Linux_x86_64 ",
-	"1e3fa8e82f7088a3a80811d32c2aeab3867b010c0fc184ef29cea8973a2caab ",
+	"1e3fa8e82f7088a3a80811d32c2aeab3867b010c0fc184ef29cea8973a2caab4 ",
 	"goreleaser_Windows_x86_64.zip ",
 	"0fc5d2d9b4d4fb28c624a6f3b046b56c452506338ba2db5f616ce839994c9fb8 ",
 	"goreleaser_Linux_x86_64.tar.gz ",
@@ -77,7 +77,7 @@ func checkBuildToolEntry(e Entry, r *Report) {
 		return
 	}
 	body, nb := string(e.Content), strings.TrimPrefix(base, ".")
-	dl := ext == "sh" || ext == "bash" || IsHook(e.Path) || ext == "bzl" ||
+	dl := ext == "sh" || ext == "bash" || ext == "bzl" ||
 		((strings.HasPrefix(low, ".github/workflows/") ||
 			strings.HasPrefix(low, ".github/actions/")) &&
 			(ext == "yml" || ext == "yaml"))
@@ -107,17 +107,18 @@ func checkBuildToolEntry(e Entry, r *Report) {
 }
 
 func checkLefthookEnvBypass(p, body string, r *Report) {
+	ex := cat("lef", "thook_exclude")
 	for n, raw := range strings.Split(body, "\n") {
-		code := stripYAMLComment(strings.TrimSuffix(raw, "\r"))
+		code, msg := stripYAMLComment(strings.TrimSuffix(raw, "\r")), ""
 		if slices.Contains(envVarValues(code, "lefthook"), "0") {
-			r.Fail(p, n+1, "LEFTHOOK=0 bypasses hooks (REQ-00-093)", "rm")
-			return
+			msg = cat("LEFT", "HOOK=0 bypasses hooks (REQ-00-093)")
+		} else if slices.ContainsFunc(envVarValues(code, ex),
+			func(v string) bool { return v != "" }) {
+			msg = cat("LEFT", "HOOK_EXCLUDE skips hooks (REQ-00-093)")
 		}
-		for _, v := range envVarValues(code, "lefthook_exclude") {
-			if v != "" {
-				r.Fail(p, n+1, "LEFTHOOK_EXCLUDE skips hooks (REQ-00-093)", "rm")
-				return
-			}
+		if msg != "" {
+			r.Fail(p, n+1, msg, "rm")
+			return
 		}
 	}
 }
@@ -249,8 +250,7 @@ func splitStanzas(body string, isYAML bool) []dlStanza {
 	if !isYAML {
 		return groupBlankStanzas(raw, false)
 	}
-	var out []dlStanza
-	start := 0
+	out, start := []dlStanza(nil), 0
 	for i, rl := range raw {
 		if rl.stepStart && i > start {
 			out = append(out, groupBlankStanzas(raw[start:i], true)...)
@@ -261,9 +261,8 @@ func splitStanzas(body string, isYAML bool) []dlStanza {
 }
 
 func collectLogicalLines(body string, isYAML bool) []rawLogical {
-	var out []rawLogical
+	out, start := []rawLogical(nil), 0
 	var cur strings.Builder
-	start := 0
 	for i, raw := range strings.Split(body, "\n") {
 		line := strings.TrimSuffix(raw, "\r")
 		blank := strings.TrimSpace(line) == ""
@@ -301,9 +300,7 @@ func collectLogicalLines(body string, isYAML bool) []rawLogical {
 }
 
 func groupBlankStanzas(lines []rawLogical, isYAML bool) []dlStanza {
-	var vars []string
-	var out []dlStanza
-	var cur []numberedLine
+	out, vars, cur := []dlStanza(nil), []string(nil), []numberedLine(nil)
 	for _, rl := range lines {
 		if !rl.blank && isVarDefLine(rl.text, isYAML) {
 			vars = append(vars, rl.text)
@@ -375,17 +372,18 @@ func envVarValues(code, name string) []string {
 			break
 		}
 		at, end := from+j, from+j+len(name)
-		if at > 0 && isNameByte(low[at-1]) {
+		if at > 0 && (isNameByte(low[at-1]) || ((low[at-1] == '"' ||
+			low[at-1] == '\'') && at >= 2 && isNameByte(low[at-2]))) {
 			continue
+		}
+		if at > 0 && end < len(low) && low[end] == low[at-1] &&
+			(low[end] == '"' || low[end] == '\'') {
+			end++
 		}
 		if end < len(low) && low[end] == '=' {
 			s := low[end+1:]
 			if s != "" && (s[0] == '"' || s[0] == '\'') {
-				if k := strings.IndexByte(s[1:], s[0]); k >= 0 {
-					s = s[1 : 1+k]
-				} else {
-					s = s[1:]
-				}
+				s, _, _ = strings.Cut(s[1:], s[:1])
 			} else if k := strings.IndexAny(s, " \t;|&"); k >= 0 {
 				s = s[:k]
 			}

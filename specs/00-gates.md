@@ -2,10 +2,12 @@
 
 ## 1. Status, owner, and related specs
 
-Status: Approved by the owner (2026-12-11; updated 2026-12-13). The
-2026-12-11 changes add the changed-files heavy scope and the canary
-review protocol; the 2026-12-13 update adds path-scoped reviews (gate
-A1A6, Medium profile) and `wordpress-connector-review`.
+Status: Approved by the owner (2026-12-11; updated 2026-12-13,
+2026-12-14). The 2026-12-11 changes add the changed-files heavy scope
+and the canary review protocol; the 2026-12-13 update adds path-scoped
+reviews (gate A1A6, Medium profile) and `wordpress-connector-review`;
+the 2026-12-14 update records the Lefthook migration (§3.6.1,
+ADR-0005).
 Owner: project maintainer.
 License: Apache-2.0.
 Related: `AGENTS.md`, `ROADMAP.md`, `docs/spec-rewrite-plan.md`.
@@ -99,8 +101,8 @@ supervisor and is never skipped (E-90).
 The gate module (the root `go.mod`) has no dependencies, so the pinned
 snapshot needs no `go.sum`. The change that adds its first dependency
 must add `go.sum` to the pin set and the snapshot (`scripts/gate.sh`,
-`scripts/pin-gate.sh`, and the hooks) in the same commit; Baby Step 4b
-carries this rule into lefthook.
+`scripts/pin-gate.sh`, and the hooks in `scripts/hooks/`) in the same
+commit.
 Tier 1 runs locally through `scripts/gate.sh`. Tier 2 runs at push
 through `scripts/tier2.sh` and `.github/workflows/ci.yml`. Tier 3 runs
 on GitHub nightly (`schedule`) and on demand/release
@@ -484,15 +486,15 @@ adversarial session equal to the author session.
 | Docs size | Markdown has no line or length limit | 1 |
 | Size cap | Code and config 5 MB, docs and assets 50 MB | 1 |
 | Path safety | No control characters, Windows reserved names, or case collisions | 1 |
-| Index modes | Hooks and `scripts/*.sh` are `100755`; no symlink or gitlink | 1 |
-| Scripts | A `.sh`, `.bash`, or hook file starts with a Bash shebang | 1 |
+| Index modes | `scripts/*.sh`, the hooks in `scripts/hooks/` included, are `100755`; no symlink or gitlink | 1 |
+| Scripts | A `.sh` or `.bash` file, the hooks included, starts with a Bash shebang | 1 |
 | Cache | One root; at most 4,000,000,000 bytes, 200,000 entries, 7-day prune | 1 |
 | Cache root | A second tracked cache root is rejected | 1 |
 | Cache audit | No build writes a cache outside `{CACHE_ROOT}` | 3 (planned; home-write unit audit at 2) |
-| Build pins | Buck2, lefthook, and GoReleaser pins (ADR-0002, ADR-0005, ADR-0006) and unpinned-download checks (including `rustup`/`elan` auto-install guards) are live at Tier 1; spec-01 tool pins (`reindeer`, Kani with its CBMC bundle, `clang-tidy` and `clang-format`, `cargo-deny`, `cargo-audit`, `cargo-fuzz`, `cargo-mutants`, and the CUDA toolkit `nvcc` and compute-sanitizer) and §3.5.4 restore rules (own time-out, temporary folder then rename, a completion marker, and missing-or-mismatched tool refusal) join when those folders land | 1 (ADR-0002/0005/0006 pins and unpinned downloads live; spec-01 tool pins and §3.5.4 restore planned) |
+| Build pins | Buck2, lefthook, and GoReleaser pins (ADR-0002, ADR-0005, ADR-0006) and unpinned-download checks (including `rustup`/`elan` auto-install guards) are live at Tier 1 (lefthook install & stub pin check built: `scripts/hooks/install.sh`, `scripts/hooks/stubs.sh`, TC-195, TC-196); spec-01 tool pins (`reindeer`, Kani with its CBMC bundle, `clang-tidy` and `clang-format`, `cargo-deny`, `cargo-audit`, `cargo-fuzz`, `cargo-mutants`, and the CUDA toolkit `nvcc` and compute-sanitizer) and §3.5.4 restore rules (own time-out, temporary folder then rename, a completion marker, and missing-or-mismatched tool refusal) join when those folders land | 1 (ADR-0002/0005/0006 pins and unpinned downloads live; lefthook install/stubs live; spec-01 tool pins and §3.5.4 restore planned) |
 | Local only | No remote execution, remote cache, container, Bazel, Dagger, or self-hosted runner | 1 |
 | Plugin pins | Claude plugin files match the owner plugin pin list; plugin hooks blocked unless pinned | 1 |
-| Hook bypass | `lefthook.yml` has no `skip` or `only`; no tracked `lefthook-local.yml`; `LEFTHOOK=0` refused | 1 |
+| Hook bypass | `lefthook.yml` is the one hook config: exactly `pre-commit`, `commit-msg`, `post-commit`, and `pre-push`, each running its own `scripts/hooks/*.sh`, read by a strict reader; no `skip` or `only` key in any letter case; no second or local Lefthook config, tracked at any depth or on disk where Lefthook reads it; no `.githooks/` file; the Lefthook switch tokens are banned; no file but `scripts/hooks/install.sh` sets `core.hooksPath` (§3.6.1) | 1 |
 | Badge slug | The public `owner/repo` slug appears only inside badge/link URLs in `README.md` | 1 |
 | Secrets | No keys, tokens, `.env`, or private paths | 1 |
 | Privacy | No real domain or site name; use the private deny-list | 1 |
@@ -594,8 +596,9 @@ warnings` in their own terminal, but that run proves nothing; only the
 owner-pinned scripts and workflows produce evidence.
 
 **Official runs are the pinned files.** The pinned set is every tracked
-file under `scripts/`, `.githooks/`, `.github/workflows/`, and
-`.github/actions/`, plus these tracked files anywhere, in any case:
+file under `scripts/`, `.github/workflows/`, and `.github/actions/`,
+the root `lefthook.yml` (the Git hooks, ADR-0005), plus these tracked
+files anywhere, in any case:
 
 - every `*.sh` or `*.bash` file;
 - every Rust tool config the official run reads: `rust-toolchain`,
@@ -639,7 +642,7 @@ rules below still run on the pinned configs, as defence in depth.
   can audit every approval there. Each step report also lists every
   pinned file that changed.
 - The gate fails closed on an unpinned file. Every tracked
-  `scripts/*`, `*.sh`, `*.bash`, `.githooks/*`, `.github/workflows/*`,
+  `scripts/*`, `*.sh`, `*.bash`, `lefthook.yml`, `.github/workflows/*`,
   and `.github/actions/*` file, every Rust tool config and `build.rs`
   named above, and every executable file must appear in the pin list.
   An unpinned one is refused with "this script, workflow, or tool
@@ -657,7 +660,7 @@ Go or Rust tools clears inherited tool settings first.
   tool inside the worktree or vault is refused by `CheckToolPaths`
   (§3.11). `scripts/gate.sh`,
   `scripts/tier2.sh`, `scripts/ci-check.sh`, `scripts/review-pack.sh`,
-  `scripts/review-sync.sh`, and `.githooks/*` do this today. The CI, Heavy, and Security
+  `scripts/review-sync.sh`, and `scripts/hooks/*` do this today. The CI, Heavy, and Security
   workflows set `GOENV`, `GOWORK`, and `GO111MODULE` the same way at
   workflow level. `GOFLAGS` is never set to a value; a step may clear
   it, so the Test step clears it with `export GOFLAGS=`, and a fresh
@@ -843,8 +846,9 @@ TOML (every `.toml` file, including `Cargo.toml`,
   runner), or `--no-run`.
 
 **Simple rule for scripts and workflows (defence in depth).** Every
-`.sh`, `.bash`, Git hook, `.yml`, and `.yaml` file is read one line at
-a time, in linear time. There is no word reader and no quote chasing.
+`.sh`, `.bash`, `.yml`, and `.yaml` file (including `scripts/hooks/*.sh`)
+is read one line at a time, in linear time. There is no word reader and
+no quote chasing.
 A line is refused when it names a flags variable, unless the line only
 clears it. Message: "Rust and Go flag variables may only be cleared in
 scripts and workflows".
@@ -1065,20 +1069,119 @@ check, add an axiom, or move a toolchain without the owner's re-pin
 - Execution is local only. The gate rejects remote execution, remote
   caches, containers, Bazel files, Dagger files, and self-hosted
   runners.
-- Lefthook replaces `.githooks/` (ADR-0005). The gate rejects a
-  `skip` or `only` key in `lefthook.yml` and a tracked
-  `lefthook-local.yml`. `LEFTHOOK=0` is a hook bypass, like
-  `--no-verify`.
+- Lefthook replaces `.githooks/` (ADR-0005). §3.6.1 owns the hook
+  rules.
 - GoReleaser only packages prebuilt Buck2 output. Docker, publishing,
   and upload features stay off (ADR-0006).
 - `lm stop` stops any Buck2 daemon. Stopped means 0% CPU, RAM, and
   VRAM.
 
-These Tier 1 checks (`Build pins`, `Local only`, `Hook bypass`, and the
-GoReleaser packaging-only guard) are live in the gate. Moving
-`.githooks/` to `lefthook.yml` and `scripts/hooks/`, and `lm stop`
-stopping a Buck2 daemon once Buck2 is wired, remain planned (`ROADMAP.md`
-Baby Step 4b / spec 10).
+These Tier 1 checks (`Build pins`, `Local only`, `Hook bypass` including
+§3.6.1, and the GoReleaser packaging-only guard) are live in the gate.
+`lm stop` stopping a Buck2 daemon once Buck2 is wired remains planned
+(`ROADMAP.md` spec 10).
+
+#### 3.6.1 Lefthook hooks
+
+- `lefthook.yml` at the root is the one hook config. It names exactly
+  `pre-commit`, `commit-msg`, `post-commit`, and `pre-push`. Each has
+  one command whose `run` is exactly `scripts/hooks/<hook>.sh`. The
+  only other keys are `output` (a list of output sections),
+  `parallel: false`, `use_stdin` (`pre-push` passes the pushed refs to
+  its script), and the required top key `no_auto_install: true`, which
+  stops Lefthook from rewriting the fail-closed hook files (E-120).
+- The gate reads `lefthook.yml` with its own strict line reader
+  (`internal/gate/lefthook.go`, `lefthook_read.go`): `key:` and
+  `key: value` lines with two-space indents, `- item` lines, and
+  whole-line comments. Tabs, quotes, anchors, aliases, flow maps, block
+  text, a document marker, an odd indent, or a repeated key are refused
+  with "lefthook.yml uses YAML the gate cannot read". So Lefthook never
+  reads a key the gate did not see.
+- A `skip` or `only` key anywhere in `lefthook.yml`, in any letter case,
+  quoted or in a flow map, is refused with "lefthook skip and only keys
+  are hook bypasses". Lefthook matches key names without case
+  (E-114).
+- A tracked Lefthook config other than the root `lefthook.yml` is
+  refused at any depth and in any letter case: `lefthook`,
+  `.lefthook`, `lefthook-local`, or `.lefthook-local` with a `.yml`,
+  `.yaml`, `.json`, `.jsonc`, or `.toml` type, and any file in a
+  `.lefthook/` or `.lefthook-local/` folder. A config on disk where
+  Lefthook reads it (the root and `.config/`), tracked or not, ignored
+  or not, is refused too (E-115).
+- A tracked file under `.githooks/`, in any letter case, is refused:
+  "the .githooks folder is retired; lefthook.yml owns the hooks".
+- The Lefthook switches that skip hooks are banned tokens in every
+  scanned source and config file, like `--no-verify`: `LEFTHOOK` set to
+  any value (with `=` or a YAML colon), because a value read from a
+  variable, as in `${OFF:-0}`, can still be `0`; `LEFTHOOK` set
+  through a `setenv`, `set_var`, or `putenv` call; and
+  `LEFTHOOK_EXCLUDE`, `LEFTHOOK_CONFIG`, and `LEFTHOOK_BIN`. Markdown
+  may name them. A switch typed in a terminal is refused by the hook
+  files (E-121); the receipts at `post-commit` and `pre-push` are the
+  backstop for a hook that never starts (TC-22, TC-64).
+- `lefthook.yml` and `scripts/hooks/` are gate files: a hidden index
+  flag, a difference between the worktree and the index, or an
+  untracked file in `scripts/hooks/` is refused, because Lefthook reads
+  them from the worktree (E-119, E-122). `lefthook.yml` is
+  owner-pinned (§3.4.1); the hook scripts are pinned as `scripts/`
+  files.
+- Lefthook starts each command with `sh -c`. On Debian and Ubuntu that
+  shell is `dash` and sets no `$BASH`, so `lefthook.yml` runs each
+  script by its path and its own Bash shebang, and the script starts
+  every child script with `"$BASH"`. To avoid Lefthook's `{1}`/`{2}`
+  placeholders (which interpolate unquoted into `sh -c` and risk
+  word-splitting or shell injection), the hook files export Git's
+  positional arguments via `LM_HOOK_ARGC`, `LM_HOOK_ARG1`, and
+  `LM_HOOK_ARG2`, and `scripts/hooks/commit-msg.sh` and
+  `scripts/hooks/pre-push.sh` read and `unset` them (E-116).
+- `scripts/hooks/install.sh` installs the hooks. It refuses WSL,
+  checks the binary under `.cache/tools/lefthook-<version>/` against
+  the SHA-256 pin it holds (which a test compares with the ADR-0005
+  table), sets `chmod 0555` so the read-only `.cache/tools/` unit
+  survives the 7-day whole-unit cache prune (ADR-0003, E-38), refuses
+  an unpinned `lefthook` on `PATH`, runs `lefthook install
+  --reset-hooks-path` and checks `git config --get core.hooksPath` is
+  unset, calls `scripts/hooks/stubs.sh`, and checks that all four hooks
+  were written (E-118).
+- `scripts/hooks/stubs.sh`, run by the install, replaces the four hook
+  files Lefthook wrote. Each new hook file rejects any
+  `LEFTHOOK(_EXCLUDE|_CONFIG|_BIN)?=` environment variable (ignoring
+  letter case), checks the pinned binary's SHA-256 on every run
+  (ignoring `PATH` and every override), exports `LM_HOOK_ARGC`,
+  `LM_HOOK_ARG1`, and `LM_HOOK_ARG2`, and runs only the pinned binary
+  (`exec "$bin" run "<hook>" "$@"`). It fails closed with "HOOK FAIL"
+  when the binary is missing or changed, or when a Lefthook switch is
+  set in the environment (E-118, E-121). Example: after `./.cache` is
+  deleted, a commit stops with "HOOK FAIL" instead of passing with no
+  check.
+- Moving a clone from `.githooks/`: Git keeps reading the old
+  `core.hooksPath`, so no hook runs until `scripts/hooks/install.sh` is
+  run (E-123).
+- No file but `scripts/hooks/install.sh` (and rule documents) may set
+  `core.hooksPath` (`internal/gate/hookspath.go`). Git runs the hooks
+  from the folder that setting names, so a set anywhere else turns
+  every hook off, `post-commit` and `pre-push` too. The gate reads
+  every staged text file except `scripts/hooks/install.sh` and the rule
+  documents and refuses, in any letter case: `git config` with a value,
+  at any scope (`--local`, `--global`, `--system`, `--worktree`,
+  `--file`) or with `set` or `--add`; `git -c` and `--config-env`;
+  `GIT_CONFIG_KEY_<n>` set to the key; `GIT_CONFIG_PARAMETERS` on a
+  line that names it; and a `hooksPath` key in a `[core]` section of
+  any config or include file, bare or after the header on the same
+  line. Quotes and backslashes are dropped first, so split keys match.
+  A read requires an explicit flag (`--get`, `get`, `--get-all`,
+  `--get-regexp`, `--get-urlmatch`), list (`--list`, `-l`, `list`), or
+  unset (`--unset`, `--unset-all`, `unset`); a bare `git config
+  core.hooksPath` without an explicit flag is refused so empty-quote,
+  blank-quote, trailing-comma, and backslash-wrap writes cannot pass
+  as reads. In code, scripts, workflows, configs, and text files, any
+  other use of the key, such as a variable or a comment, is refused too,
+  because the gate cannot tell that it is not a set; Markdown may name
+  it in prose. The message is "only scripts/hooks/install.sh may set
+  core.hooksPath" (E-124, E-125).
+  Example: passing `-c` or `git config` with `core.hooksPath` without
+  an explicit read/unset/list flag is refused; `git config --get
+  core.hooksPath` passes.
 
 ### 3.7 Claude plugin gate
 
@@ -1304,7 +1407,7 @@ release; keep red-`main` freeze on latest heavy run on `main`).
   changes the GitHub `owner/repo` slug: the freeze check refuses a
   commit or a `main` push when it has none, several, a `pushInsteadOf`
   rewrite, or a slug-changing `insteadOf` rewrite, and `pre-push`
-  passes the resolved push URL (`$2`) to
+  passes the resolved push URL (`$2` / `LM_HOOK_ARG2`) to
   `lm-gate freeze --push --url URL` to confirm it matches origin's
   single resolved push URL (a tag-only
   push skips the freeze).
@@ -1492,7 +1595,7 @@ the UI exists) run nightly (`schedule`) and on hand-started/release runs
   selects `full` when no heavy run on `main` has passed, or its commit
   cannot be read, is not in HEAD's history, or the history has grafts
   or is shallow; when more than 20,000 paths changed; and when any
-  changed path is in `.github/`, `.githooks/`, `.opencode/`,
+  changed path is in `.github/`, `.opencode/`,
   `scripts/`, `internal/gate/`, or `cmd/lm-gate/`, is `go.mod`, `go.sum`,
   `go.work`, `lefthook.yml`, `specs/00-gates.md` (the gate's own tests
   read it), or a rulebook (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`), in any
@@ -1608,9 +1711,10 @@ freeze check in 3.9.1, and the signed
 receipt in 3.3. The receipt is bound to every path, mode, and blob in
 the tree, and checked before commit and before push. A missing or
 invalid receipt exits with code 2 and blocks the commit. The pre-commit
-hook can be skipped with `--no-verify`, so the post-commit and pre-push
-hooks verify every commit in the push range and refuse to publish one
-without a receipt.
+hook can be skipped with `--no-verify`, a `skip` key under
+`pre-commit` (`E-126`), or an un-installed clone (`E-123`), so the
+`post-commit` and `pre-push` hooks verify every commit in the push
+range and refuse to publish one without a receipt.
 
 Tier 1 does not run tests, coverage, mutation, the repository-wide
 dependency-licence audit, the full requirement trace, overlap checks,
@@ -1793,7 +1897,7 @@ journalled, and the commit still needs the signed receipt).
 | TC-96 | Change a pinned Claude plugin file without re-pinning | Blocked | 1 |
 | TC-97 | Add an unpinned Claude plugin hook | Blocked | 1 |
 | TC-98 | Add a spreadsheet or local ledger to the Claude plugin | Blocked by review | 0 |
-| TC-99 | Add `skip` or `only` to `lefthook.yml`, or track `lefthook-local.yml` | Blocked | 1 |
+| TC-99 | Add `skip` or `only` to `lefthook.yml`, or track `lefthook-local.yml` | Blocked (TC-188, TC-189) | 1 |
 | TC-100 | Put the public `owner/repo` slug outside badge/link URLs in `README.md` or in any other file | Blocked | 1 |
 | TC-101 | Fail one heavy job on `main` | One `ci-failure` issue for that job, reopened if closed (§3.9.3) | 3 |
 | TC-102 | Commit and push a feature while a blocking `ci-failure` issue is open (not one held for the owner under E-97), and once while the latest heavy run on `main` failed (even on an earlier commit); compare with an earlier passed heavy run and no blocking issue | The commit-msg hook refuses a feature commit on a red or incomplete run or blocking issue (only `Fixes #N` plus a regression test is allowed when a blocking issue is open, or a test fix without a closing keyword when none is open); a passed latest run on an earlier commit allows normal feature commits; a release always stays blocked without a passed run on the release commit | 1 |
@@ -1812,7 +1916,7 @@ journalled, and the commit still needs the signed receipt).
 | TC-115 | Write each suppression form from §3.4.1. Rust (`.rs` and `build.rs`): `#[allow]`, `#[expect]`, `r#allow`, `#[ignore]`, `cfg_attr` forms, `rustfmt::skip`, `cfg(any())`, `cfg(all())`, `cfg(true)`, `cfg(false)`; a comment between the tokens (`#/**/[allow(x)]`, `#[/**/allow(x)]`, `#[allow /**/ (x)]`, a `//` line comment, `#[/**/ignore]`, `#/**/[cfg_attr(...)]`); a decoy `"#[cfg("` in a string or comment before a real `cfg_attr` allow; a macro fragment (`#[$x]`, `#[cfg_attr(c, $x(y))]`, `#[cfg($c)]`); `#[path = "x.txt"]`, also inside `cfg_attr`; `include!("x.txt")` and `include!(concat!(...))`; a shebang first line that is not `#![`; U+000B, U+0085, U+200E, U+200F, U+2028, or U+2029 in code; `xbr"\" "` or `abr#"x"` before a real allow (edition 2018); `use core::include as inc;`, `$i!("x.txt")`, and `m!(include)`; `# $t` and a bare `[ignore]`, `[allow(`, or `[rustfmt::skip]` group; `cfg(clippy)`, `cfg(not(clippy))`, `cfg_attr(test, rustfmt::skip)`, `cfg_attr(rustfmt, rustfmt::skip)`, and `rustfmt_skip`; a string or comment that never ends. TOML (`Cargo.toml`, `.cargo/config.toml`, `clippy.toml`, `rust-toolchain.toml`, `deny.toml`): a backslash or triple-quoted string, an unclosed array or inline table, a non-string or allow/expect lint level (table, dotted, or inline), `test`/`doctest`/`autotests = false`, also inside an array of inline tables (`bin = [{ test = false }]`), `build.rustc*`, `target.<any>.runner`, `build.rustdoc`, a top-level `include`, a lint, `[env]`, or flags key inside an array, a banned `[env]` key, a banned flag in any `rustflags`/`rustdocflags` key or `[alias]`, including `--force-warn` and `--force-warn=x`; `--skip`, `--test-args` (any form), or `--no-run` in any flags value or alias; `harness = false` under `[lib]`, `[[test]]`, `[[bin]]`, `[[example]]`, or an inline `test = [{ harness = false }]`; `[package] build = "src/gen.rs"`, `package = { build = "x.rs" }`, and `build = "./build.rs"`. Scripts, hooks, and YAML: a line that sets `RUSTFLAGS`, `RUSTDOCFLAGS`, `GOFLAGS`, a `CARGO_ALIAS_*`, `RUSTC_WRAPPER`, `RUSTC_WORKSPACE_WRAPPER`, `RUSTC_BOOTSTRAP`, or `CARGO_BUILD_RUSTC*` to a value, `RUSTC=x`, `RUSTFLAGS+=`, a YAML key `RUSTFLAGS: ""`, `GOFLAGS=-x go test` on one line, `CARGO_TARGET_<triple>_RUNNER=true`, `RUSTDOC=x`, `CARGO_BUILD_RUSTDOC=x`, `CLIPPY_ARGS=x`, `CLIPPY_CONF_DIR=x`, and a comment or `echo` that names a flags variable | Each is blocked, and the message names the token or the rule ("Rust and Go flag variables may only be cleared in scripts and workflows" for the line rule, and "a build script must be named build.rs so the owner pins it" for `package.build`); forbid, deny, and warn levels, a cargo-deny allow policy, `export GOFLAGS=`, `RUSTFLAGS=` alone on a line, `unset RUSTFLAGS RUSTDOCFLAGS`, `rustc --version`, `rustdoc --version`, `export CLIPPY_ARGS=`, `cargo --locked test`, `--allow-dirty`, and `git add -A` all pass; so do a doc comment that shows `#[cfg(any())]`, `"#[allow(x)]"` in a string, `#[doc = $d]` in a macro, `#[path = "a.rs"]`, `include!("gen.rs")`, `include_str!("a.txt")`, `include_bytes!`, `$a != $b`, `#![forbid(...)]` and `#! [forbid(...)]` on the first line, odd whitespace inside a string or comment, `br"x\"`, `cr#"z"#`, `feature = "clippy"`, `[[bench]] harness = false`, `harness = true`, `build = "build.rs"`, `build = false`, `-W x` in rustflags, lifetimes, `[[test]] required-features`, and the manifest `cargo fuzz init` writes (`[[bin]] test = false` with `cargo-fuzz = true`, at `fuzz/Cargo.toml`); the same `test = false` outside a fuzz manifest, or under `[lib]`, is blocked | 1 |
 | TC-116 | Change a staged blob, or stage a path that matched HEAD, between the gate's two index reads | Fails with "the index changed while the gate read it; retry" | 1 |
 | TC-117 | Fill the cache past the entry cap with old files after new ones, or with old empty folders | The old files and folders are pruned; only kept entries count | 1 |
-| TC-118 | Stage a new `scripts/x.sh`, a `tools/y.bash`, a `.githooks/` file, a `.github/workflows/` or `.github/actions/` file, a `rust-toolchain`, `rust-toolchain.toml`, `.cargo/config`, `.cargo/config.toml`, `.cargo/audit.toml`, `audit.toml`, `clippy.toml`, `.clippy.toml`, `rustfmt.toml`, `.rustfmt.toml`, `deny.toml`, `.deny.toml`, `deny.exceptions.toml`, `.deny.exceptions.toml`, or `build.rs` at any depth and in any case, or any file with mode `100755` (such as `tools/ld.conf`), that is not in the owner pin list; then change a pinned file without a re-pin; then run `scripts/pin-gate.sh` twice with no change, once after one change, with a `PIN_ACTOR` holding a blank, newline, `;`, or non-ASCII letter, and with an old pin list that cannot be read | Each unpinned file is blocked with "this script, workflow, or tool config is not approved by the owner" and the fix "ask the owner to review it and run scripts/pin-gate.sh"; `engine_rust/src/build_x.rs`, a root `config.toml`, and `Cargo.toml` are not pinned kinds; the changed file is blocked by the gate pin check; after the owner re-pins, both pass. pin-gate.sh pins every new kind and not a plain doc; the second no-change run journals `changed=none`; one change journals only that path; a bad `PIN_ACTOR` or an unreadable old list fails loudly and writes no pins and no journal line | 1 |
+| TC-118 | Stage a new `scripts/x.sh`, a `tools/y.bash`, a `lefthook.yml`, a `.github/workflows/` or `.github/actions/` file, a `rust-toolchain`, `rust-toolchain.toml`, `.cargo/config`, `.cargo/config.toml`, `.cargo/audit.toml`, `audit.toml`, `clippy.toml`, `.clippy.toml`, `rustfmt.toml`, `.rustfmt.toml`, `deny.toml`, `.deny.toml`, `deny.exceptions.toml`, `.deny.exceptions.toml`, or `build.rs` at any depth and in any case, or any file with mode `100755` (such as `tools/ld.conf`), that is not in the owner pin list; then change a pinned file without a re-pin; then run `scripts/pin-gate.sh` twice with no change, once after one change, with a `PIN_ACTOR` holding a blank, newline, `;`, or non-ASCII letter, and with an old pin list that cannot be read | Each unpinned file is blocked with "this script, workflow, or tool config is not approved by the owner" and the fix "ask the owner to review it and run scripts/pin-gate.sh"; `engine_rust/src/build_x.rs`, a root `config.toml`, and `Cargo.toml` are not pinned kinds; the changed file is blocked by the gate pin check; after the owner re-pins, both pass. pin-gate.sh pins every new kind and not a plain doc; the second no-change run journals `changed=none`; one change journals only that path; a bad `PIN_ACTOR` or an unreadable old list fails loudly and writes no pins and no journal line | 1 |
 | TC-119 | Stage `.toml` files whose arrays, inline tables, or both mixed nest 65 levels deep, and ones that nest 64 levels | Each 65-level file is blocked as nested more than 64 deep, in linear time (a 100,000-deep array too); each 64-level file passes; the readers are timed as a ratio: each case builds a 100 KB and a 600 KB input from one pattern, both pass, and they are timed back to back as a pair, so a busy moment slows both alike; a majority of up to three pairs decides: the case passes when two pairs have the large one within 18 times the small one (with a 2 ms floor on the small time) and fails when two do not, so one noisy pair can neither fail a linear reader on a slow CI machine nor pass a quadratic one | 1 |
 | TC-120 | Sign with a gate key that others can read: a world-readable key on Linux, or a key readable by Everyone on Windows; then with an owner-only key | The open key is refused and signing stops, naming what makes it open (the file mode on Linux, the trustee on Windows); the owner-only key is read; when the owner is the built-in Administrator (RID 500), Windows names it `LA` and that alias counts as the owner | 1 |
 | TC-121 | Hide a Go test from `go test ./...`: an `ignore ./sub` line in `go.mod`, a `_test.go` file in `package documentation`, a cgo test file in a cgo-off run; and list the tests of an integration file with and without the tag | The official run names each hidden test with "test <package> <Test> never ran in the official run"; the `ignore` line is also refused at commit with "a go.mod ignore line hides packages from go test ./..." and the documentation file with "Go never builds a file in package documentation, so its tests never run"; an integration file is expected only when the run passes `--tags integration` | 1, 2 |
@@ -1841,7 +1945,7 @@ journalled, and the commit still needs the signed receipt).
 | TC-136 | Add a 15% slowdown in the first of three commits made in one day | The heavy-run guard, comparing with the last green heavy-run commit, fails and names the commit range, when built (4b) | 3 |
 | TC-137 | Start the reviewers for a trusted change without Tier 1 and Tier 2 results, or with results for another tree hash | Each reviewer returns `VERDICT: FAIL` | 0 |
 | TC-138 | Commit a Rust change with the local advisory database 2 days old and the network up; 8 days old and no network; 3 days old and no network | The first fetches a fresh copy and passes; the second is blocked, naming the fetch command; the third: the advisory check passes offline with a warning, but the commit itself is not made, because the freeze cannot read GitHub (E-09, TC-163) and the commit-msg hook refuses it | 1 |
-| TC-139 | A fork pull request arrives before the untrusted-input procedure is built, adding `.githooks/post-index-change` and a `build.rs` that writes a file | It is closed with a note; nothing of it is fetched into the working tree or run on the developer PC; nothing is written there | 0 |
+| TC-139 | A fork pull request arrives before the untrusted-input procedure is built, adding a hook script under `scripts/hooks/` and a `build.rs` that writes a file | It is closed with a note; nothing of it is fetched into the working tree or run on the developer PC; nothing is written there | 0 |
 | TC-140 | Run the fast checks for a review with an unstaged edit or an untracked `.go` file, and once with a file that changes during the run | The author does not use the results, because they do not match the frozen tree; the Tier 2 script refuses the run, names the file, and labels its results with the `git write-tree` hash it tested | 0, 2 |
 | TC-141 | Commit a Rust change after a fresh clone, once with the network up and once offline; then prune the pinned Rust toolchain and commit again, online and offline, and once killing the restore mid-unpack | Online: `cargo fetch --locked` and one warm-up build run first under the 30-minute limit, then the check passes; offline: blocked, naming `cargo fetch --locked`  (or `rustup toolchain install` for a missing toolchain); after the kill: the leftover folder is deleted and the restore runs again; when built | 1 |
 | TC-142 | Stage a change that adds a third-party crate to `Cargo.lock` before the untrusted-input procedure is built | The author stops before staging and tells the owner; nothing is staged, built, or checked; if it is staged anyway, every reviewer reports FAIL | 0 |
@@ -1871,7 +1975,7 @@ journalled, and the commit still needs the signed receipt).
 | TC-171 | Check a commit at the receipt-format baseline whose receipt is from A1A5 (all 43 with tree and wave), A1A4 (all 42 with tree and wave), A1A3 (all 42 with the older need set, with both tree and wave or neither, never only one), and A1A2 (the 18); then a later commit with each receipt; then a bad baseline | All four baseline receipts pass by their own older rule; the later commits and the bad baseline read as stale | 2 |
 | TC-172 | Pin a new version of a skill file, then re-check commits whose receipts name the old version: with no history line, a line without `upto=`, the `upto=` commit itself, a commit after it (also with `refs/remotes/origin/main` moved onto it), a commit before it, and with a grafts file | Only the `upto=` commit and the commits before it pass; the others are refused as not owner-approved; `pin-gate.sh` writes a history line, with `upto=` set to `HEAD`, only when a skill pin changes and `HEAD` exists | 2 |
 | TC-173 | Run `lm-gate heavy-scope push BASE HEAD` on pushes that change a Markdown file outside every package, one package with no importers, a package that others import (also through a test file), a data file inside a package, a file below a package folder, a new package, the root package, and a chain of importers three deep | Scoped: no package for the Markdown file; otherwise the changed package and every package that imports it, sorted; every changed file is listed; `gotest --only` expects only those packages' tests | 2 |
-| TC-174 | Run the same command on pushes that change `.github/`, `scripts/`, `.opencode/`, `internal/gate/`, `cmd/lm-gate/`, a rulebook, `go.mod`, `go.sum`, `go.work`, `lefthook.yml`, `.githooks/`, `specs/00-gates.md`, the same paths in another letter case (`Scripts/a.sh`, `claude.md`), a file that is neither Go nor Markdown, a doubtful path, a link, a submodule, and a removed package; then for a nightly run, a run started by hand, a push with no passed heavy run, a last tested commit that cannot be read, one outside the pushed commit's history, a shallow history, and 20,001 changed paths (exactly 20,000 are still read one by one) | Each gives the full run over every package, with a reason naming the first path, the event, or the base problem; 20,001 paths give the path-count reason, "the changed paths cannot be checked one by one" | 2 |
+| TC-174 | Run the same command on pushes that change `.github/`, `scripts/`, `.opencode/`, `internal/gate/`, `cmd/lm-gate/`, a rulebook, `go.mod`, `go.sum`, `go.work`, `lefthook.yml`, `specs/00-gates.md`, the same paths in another letter case (`Scripts/a.sh`, `claude.md`), a file that is neither Go nor Markdown, a doubtful path, a link, a submodule, and a removed package; then for a nightly run, a run started by hand, a push with no passed heavy run, a last tested commit that cannot be read, one outside the pushed commit's history, a shallow history, and 20,001 changed paths (exactly 20,000 are still read one by one) | Each gives the full run over every package, with a reason naming the first path, the event, or the base problem; 20,001 paths give the path-count reason, "the changed paths cannot be checked one by one" | 2 |
 | TC-175 | Run `scripts/heavy-report.sh` with a stand-in `gh` for two failed jobs, an open issue, a closed issue, an issue labelled `held-for-owner` that fails again, a failing `gh issue edit`, two issues with one title, an odd job name, and outside GitHub Actions; run `scripts/heavy-go.sh` (`race`, `integration`, `flaky`) with a stand-in `go` for a scoped, a full, and an empty scope, a missing mode, a bad pass name, and outside GitHub Actions; run `scripts/heavy-repro.sh` outside GitHub Actions | One issue per failed job, titled "[CI] Heavy job failed: JOB", naming the commit, run, scope, and changed files; a repeat comments on the open issue or reopens the closed one; a failing job removes `held-for-owner` so the issue blocks again, and the label calls are made; a failed `gh` call (list, create, view, reopen, comment, edit), two issues with one title, and an odd job name make the script fail, so the plain fallback issue step runs; outside GitHub Actions, and for a bad pass name or a missing mode, the scripts fail and call nothing | 2 |
 | TC-176 | Start the release gate on a commit whose only passed heavy run was a push run | Release blocked: it needs a nightly run or a run started by hand on that commit, when built (4b) | Release |
 | TC-177 | Fail one canary reviewer, then sign a receipt with only the six canary records | The follow-on reviewers (up to the other 32) never start; the receipt is refused for missing records | 0 |
@@ -1881,6 +1985,20 @@ journalled, and the commit still needs the signed receipt).
 | TC-181 | Give a reviewer no pack, and once a pack for another tree | Both return `VERDICT: FAIL` | 0 |
 | TC-182 | Reuse a reviewer session, or show one reviewer another reviewer's verdict | Refused: sessions must be distinct and verdicts are independent | 0 |
 | TC-183 | Present an A1A5 or A1A4 receipt carrying a record no gate version needs, and an A1A4 receipt with exactly the needed records | The first is refused, naming the skill and the gate; the second passes | 2 |
+| TC-187 | Stage a file under `.githooks/`, in any letter case | Blocked: "the .githooks folder is retired; lefthook.yml owns the hooks"; a doc that names the folder passes | 1 |
+| TC-188 | Track `lefthook-local.yml`, `LEFTHOOK-LOCAL.YML`, `docs/lefthook-local.yml`, `.lefthook-local.yaml`, `.config/lefthook-local.toml`, `.lefthook.yml`, `LEFTHOOK.yml`, `.config/lefthook.yml`, `lefthook.jsonc`, or a file in a `.lefthook/` or `.lefthook-local/` folder | Each blocked: "a lefthook local or second config is a hook bypass"; the root `lefthook.yml`, `docs/lefthook.md`, and `lefthook-local.md` pass; a staged path is reported before the content of `lefthook.yml`; a `lefthook.yml` blob that cannot be read is refused | 1 |
+| TC-189 | Add `skip` or `only` to `lefthook.yml`: under a hook, under a command, in upper or mixed case, quoted, in a flow map, or as a list item | Each blocked on its line: "lefthook skip and only keys are hook bypasses"; a whole-line comment that names `skip:`, and the keys `skip_lfs` and `exclude_skip`, are not bypass keys | 1 |
+| TC-190 | Change `lefthook.yml`: add a hook (`prepare-commit-msg`), a top key (`extends`, `rc`), a second command, a command key (`glob`, `env`), `parallel: true`, an unknown output section, a value on a hook, or a list item where a key belongs; drop a hook (`commit-msg` or another) or its `run`; point a `run` at another script | Each blocked: "lefthook.yml may only run scripts/hooks/<hook>.sh for pre-commit, commit-msg, post-commit, and pre-push"; the shipped `lefthook.yml` passes | 1 |
+| TC-191 | Write `lefthook.yml` with a tab, a quoted value, an anchor, an alias, a merge key, a flow map or list, block text, an odd indent, a jump of two levels, a child under a value or an item, a repeated key or item, a document marker, an inline comment, a CRLF line end, an upper-case key, or two spaces after a colon | Each blocked on its line: "lefthook.yml uses YAML the gate cannot read" | 1 |
+| TC-192 | Write `LEFTHOOK=0`, `LEFTHOOK=false`, `LEFTHOOK='0'`, `LEFTHOOK: "0"`, `LEFTHOOK = FALSE`, `LEFTHOOK=1`, `LEFTHOOK=00`, `LEFTHOOK="${OFF:-0}"`, `export LEFTHOOK=$X`, `os.Setenv("LEFTHOOK", v)`, `std::env::set_var("lefthook", "0")`, `LEFTHOOK_EXCLUDE`, `LEFTHOOK_CONFIG`, or `LEFTHOOK_BIN` in a script, workflow, Go, or Rust file | Each blocked as a banned suppression; `LEFTHOOK_VERBOSE`, `MYLEFTHOOK=0`, `lefthook install`, a test such as `[ "$LEFTHOOK" = 1 ]`, a Go map key `"lefthook": true`, and Markdown that names a switch pass | 1 |
+| TC-193 | Put `lefthook-local.yml`, `.config/lefthook-local.toml`, `.lefthook.yaml`, `.config/lefthook.yml`, or `lefthook.json` on disk, untracked or ignored | Each blocked: "a lefthook local or second config sits in the worktree"; the root `lefthook.yml` and a nested `docs/lefthook-local.yml` on disk pass this check (TC-188 covers the nested one when tracked) | 1 |
+| TC-194 | Set assume-unchanged on `lefthook.yml`, edit it without staging, or leave an untracked file in `scripts/hooks/`; read the pin and required-file lists | Each blocked; `lefthook.yml` in any case and every `scripts/hooks/` file are owner-pinned; `lefthook.yml`, the four hook scripts (`pre-commit.sh`, `commit-msg.sh`, `post-commit.sh`, `pre-push.sh`), `install.sh`, and `stubs.sh` are required files; no `.githooks/` path is required or pinned | 1 |
+| TC-195 | Run `scripts/hooks/install.sh` with no binary, and with a binary whose SHA-256 differs from the pin; compare its pins with the ADR-0005 table; read its steps; prune a cache with an old read-only binary under `tools/lefthook-2.3.2/` | Both refused, and no hook is written; the version and both SHA-256 values equal the ADR-0005 table; the script makes the binary read-only (`chmod 0555`) before `lefthook install --reset-hooks-path` and writes the four fail-closed hook files after it; the prune keeps the read-only `.cache/tools/` unit whole and still removes an old writable file | 2 |
+| TC-196 | Run `scripts/hooks/stubs.sh` with a stand-in binary, then run each of the four hook files (`pre-commit`, `commit-msg`, `post-commit`, `pre-push`): as written, with a `lefthook` first on `PATH`, with each Lefthook switch that skips hooks set (`LEFTHOOK=0`, `LEFTHOOK=` empty, `LEFTHOOK_EXCLUDE`, `LEFTHOOK_BIN`, `LEFTHOOK_CONFIG`), with `LEFTHOOK_VERBOSE` set, with the binary changed, and with it deleted; run `stubs.sh` with a path outside `.cache/tools/`, a path with `..` or a quote, a bad pin, or one argument | Each hook file exports `LM_HOOK_ARGC`, `LM_HOOK_ARG1`, and `LM_HOOK_ARG2` and runs the pinned binary with `run <hook>` and Git's arguments, also with the other `lefthook` on `PATH` and with `LEFTHOOK_VERBOSE`; every switch, a changed binary, and a missing binary stop the hook with "HOOK FAIL"; each bad `stubs.sh` call fails with "HOOKS FAIL" and writes no hook file | 2 |
+| TC-197 | Drop `no_auto_install: true` from `lefthook.yml`, set it to `false`, leave it with no value, or put it inside a command | Each blocked: "lefthook.yml may only run scripts/hooks/<hook>.sh for pre-commit, commit-msg, post-commit, and pre-push"; the shipped file, which ends with `no_auto_install: true`, passes | 1 |
+| TC-198 | Stage a script, workflow, Go file, config, text file, or Markdown page that sets `core.hooksPath` or uses `git config` without a read/unset/list flag: `git config` with a value, empty/blank quotes (`""`, `''`, `" "`), a bare `git config core.hooksPath` without `--get`, a trailing `\` line wrap or shell `\<LF>` split key (`core.\` + newline `hooksPath` in `git config`, `git -c`, or `GIT_CONFIG_KEY_0`, including 3-line and 3-backslash wraps and after even `\\` or indented `#`), a subshell before `$(` (`git config --get $(echo ...)` or `--get $(echo x) core.hooksPath`) or backtick command substitution after `git config` in shell/YAML (`git config ` + `` `get` `` + ` core.hooksPath`, `git config --get ` + `` `echo` `` + ` core.hooksPath`, and `git config ` + `` `echo` `` + ` config --get core.hooksPath`), `--` without a read flag (`git config -- core.hooksPath`), a value-taking flag holding a read word or quoted/escaped/unclosed `config --get` / shell separator (`--comment get`, `set --comment get`, `--comment "x;config --get"`, `--comment "a\";config --get"`, `--comment 'x;config --get'`, `--file get`, `--file "config --get"`, `--file="config --get"`, `--get --file "core.hooksPath`, `--get --file core.hooksPath`), an explicit write flag alongside `--get` (`--get --add`, `--get -- --add`), at the default, `--local`, `--global`, `--system`, or `--worktree` scope, with `set`, `--add`, or `--file`, in lower, upper, or mixed case, after a read (of another key or `core.hooksPath`) on the same line, two `config` words in one segment, split by quotes (including with `--get`), or as Go arguments (including multi-line Go calls); `git -c` or `--config-env`, plain, quoted, split, or as Go arguments; `GIT_CONFIG_KEY_<n>` in a script, in YAML, or in a `setenv` call; `GIT_CONFIG_PARAMETERS` in a script or YAML; each `-c`, `--config-env`, and `GIT_CONFIG_*` form again in Markdown; a `hooksPath` key in a `[core]` section of a `.gitconfig` or include file (including chained `[other][core]` and `[core "a]b"][core]` headers, even `\\`, `#`/`;` comment lines ending in `\`, `\`-continued multi-line double-quoted values containing `# [other]`, and 1- or 3-line `\` continuations), in any case, bare, or on the header line, also in a Markdown code block (even after a stray `"` in prose); the key kept in a variable or named in a comment in a script, or named in a text file; the same set in `Scripts/hooks/install.sh` or `docs/AGENTS.md`; and a set run through the full per-file check | Each blocked on its line: "only scripts/hooks/install.sh may set core.hooksPath" | 1 |
+| TC-199 | Stage an explicit read with `--get`, `--get-all`, `get`, `--\get`, `'core.hooksPath'`, multi-line `--get \` continuation, `--get -- core.hooksPath`, `--file=.git/config --get`, `--get --file config`, in a script, a `--get` or backtick-wrapped read (`v=$(git config --get ...)` or ``v=`git config --get ...` ``), or Go arguments (including raw backtick `` `--get` ``), also before `;`, `\|\|`, or a redirect; a list with `--list`, `-l`, or `list`; an unset with `--unset`, `--unset-all`, or `unset`; a `--get` or `--unset` with a value pattern after the key; Markdown prose or a Markdown read (even after `config` prose before a backtick) that names the key; a `hooksPath` key in another section, in `[core][other]`, in a `[core "x"]` subsection, in a `[core]` value `\` continuation (`x = \` or `x = "a # b" \` or `x = "a \" # b" \` + newline `hooksPath = x`), in a comment, or as a longer key; another `--config-env` key; and a set in `scripts/hooks/install.sh` or a rule document | Each passes | 1 |
+| TC-200 | In throwaway repositories: install with the pinned binary, make a commit that passes, stage each refused change above, put a `skip` key under `pre-commit`, commit with the Lefthook main switch at 0, then push to a local bare remote | The hooks install; the good commit passes Tier 1, `commit-msg` freeze, `post-commit`, and `pre-push`; each bad commit is blocked by the gate; the switched-off and pre-commit-skipped commits land locally only, and the next hooked push refuses them for a missing receipt; `pre-push` runs `verify-push`, freeze, and Tier 2 and the good push lands | 0 (evidence in the step report) |
 
 Tier 0 means a review-process rule that the gate cannot observe. The
 receipt records the review run and session IDs so a human can audit it.
@@ -2002,6 +2120,19 @@ receipt records the review run and session IDs so a human can audit it.
 | E-111 | The review pack cannot be built | No reviewer starts; fix the pack and rebuild |
 | E-112 | The tree is edited after the canary passed | Every canary PASS is invalid; restart at the canary |
 | E-113 | A reviewer returns more than 20 BLOCK findings | The change is split; no review PASS is recorded |
+| E-114 | Lefthook reads key names without regard to case: `SKIP: true` under a hook skips it, though `lefthook validate` rejects the key | The bypass rule matches `skip` and `only` in any letter case, quoted or not; the strict reader also refuses every upper-case key |
+| E-115 | Lefthook reads `lefthook-local.yml` and its other config names from disk at the root and in `.config/`, even when Git ignores them, and on Windows in any letter case | The gate checks those exact names on disk, with no tree walk (`CheckLefthookDisk`); `lefthook-local.yml` is no longer in `.gitignore`, so `git add -A` stages it and the tracked rule refuses it |
+| E-116 | Lefthook starts each command with `sh -c`; on Debian and Ubuntu `sh` is `dash` and `$BASH` is empty, so a `run` line of `"$BASH" script` would start nothing, and Lefthook `{1}`/`{2}` placeholders interpolate unquoted into `sh -c` | `lefthook.yml` runs each script by its path; its `#!/usr/bin/env bash` line starts Bash, and the script starts child scripts with `"$BASH"`. Hook stubs export `LM_HOOK_ARGC`, `LM_HOOK_ARG1`, and `LM_HOOK_ARG2`, and `commit-msg.sh` and `pre-push.sh` read and `unset` them instead of `{1}`/`{2}` |
+| E-117 | Lefthook skips a `pre-commit` command when no file is staged (`git commit --allow-empty`, or an amend that only changes the message) | Known difference from the old hook: Tier 1 does not run, but the tree is one that was already gated; `commit-msg`, `post-commit`, and `pre-push` still run, so a tree with no receipt is never pushed |
+| E-118 | The hook file Lefthook writes looks for `LEFTHOOK_BIN`, then a `lefthook` on `PATH`, then the pinned path it was installed from, then package-manager runners (`node_modules`, `go tool`, `pnpm`, and others); when it finds none it prints "Can't find lefthook in PATH" and exits 0, so every hook passes silently. The 7-day cache prune would delete the downloaded binary, and the cache fix text tells the user to delete `./.cache` | `stubs.sh` replaces all four hook files with fail-closed wrappers that run only the pinned binary after a SHA-256 check and fail with "HOOK FAIL" (TC-196). `install.sh` makes the binary read-only (`chmod 0555`), so the `.cache/tools/` unit survives the 7-day whole-unit prune (E-38, TC-195); deleting `./.cache` stops the next commit with "HOOK FAIL" until the binary is downloaded again and the install is rerun |
+| E-119 | Lefthook reads `lefthook.yml` and the hook scripts from the worktree, not the index, so an unstaged edit would run while the gate checks the staged copy | `lefthook.yml` and `scripts/hooks/` are gate files (`CheckGateFiles`): a worktree difference, a hidden index flag, or an untracked file there is refused |
+| E-120 | When `lefthook.yml` changes, the next `lefthook run` rewrites the hook files with Lefthook's own, which pass silently when the binary is missing (E-118); measured with Lefthook 2.3.2 | `lefthook.yml` must hold `no_auto_install: true` (TC-197); with it, a changed `lefthook.yml` leaves the fail-closed hook files in place. A new hook needs the install to be run again |
+| E-121 | `LEFTHOOK=0` or `LEFTHOOK=false` typed in a terminal, `LEFTHOOK_EXCLUDE`, or `LEFTHOOK_CONFIG` would skip hooks, and the token rule cannot see a terminal | Each of the four hook files refuses to start Lefthook while `LEFTHOOK`, `LEFTHOOK_EXCLUDE`, `LEFTHOOK_CONFIG`, or `LEFTHOOK_BIN` is set (case-insensitive check), even empty (TC-196). Lefthook sets none of them for the commands it runs, so the push that `post-commit` starts is not refused |
+| E-122 | At `pre-commit`, Lefthook hides the unstaged part of a partly staged file in a stash and puts it back after the hook, so the gate cannot see that part; there is no setting to turn this off | Known difference from the old hook, limited to a gate file that is staged and also edited: the hidden edit comes back after the commit, and `pre-push` refuses a push from a checkout with any change. The hidden part is never committed |
+| E-123 | A clone set up for `.githooks/` keeps `core.hooksPath` pointed at `.githooks`. After the commit that deletes the folder is checked out, Git finds no hook there and runs none, silently; the commit that lands this change would run no pre-commit hook the same way | Run `"$BASH" scripts/hooks/install.sh` right after the pull, before the next commit; it resets `core.hooksPath`. The commit that lands the move runs the install after staging and before `git commit`. The user manual says so |
+| E-124 | Git reads `core.hooksPath` from many places, and key names have no letter case: `git config` at any scope, `git -c`, `--config-env`, the `GIT_CONFIG_KEY_<n>` and `GIT_CONFIG_PARAMETERS` variables, and a `[core]` section in any config or include file. One set anywhere points Git away from the hook files, so no hook runs, not even `commit-msg`, `post-commit`, or `pre-push` | The rule (`internal/gate/hookspath.go`) matches each of those forms in any letter case, after dropping quotes and backslashes. Outside Markdown, any use of the key but a plain read is refused, so a key kept in a variable or a comment is caught too |
+| E-125 | A text rule cannot see a key built at run time (for example from two variables), a section renamed with `git config --rename-section`, or a hook folder set by hand in a terminal | Known limit. Every script and workflow is owner-pinned (REQ-00-106), so the owner review reads it; `scripts/hooks/install.sh` refuses to finish while `core.hooksPath` is set at any scope; the gate's own tests copy a hook into `.git/hooks` instead of setting the key |
+| E-126 | A `skip` key under `pre-commit` turns off the commit hook itself, so the gate never reads the staged `lefthook.yml` that holds it | The commit lands locally only: `post-commit` `verify-push` and `pre-push` refuse a tree with no receipt, and the owner review of the pinned `lefthook.yml` is the authority (§3.13) |
 
 ## 6. BDD scenarios
 
@@ -2207,6 +2338,33 @@ And a change touching `scripts/tier2.sh` produces "full",
 And `.github/workflows/heavy.yml` triggers only nightly (`schedule`) and
 on demand (`workflow_dispatch`, ADR-0020) in full mode.
 
+**BDD-31: A skip key in lefthook.yml.**
+Given a contributor adds `skip: true` under `pre-push` in `lefthook.yml`,
+When they commit,
+Then the gate blocks the commit with "lefthook skip and only keys are
+hook bypasses" and names the line.
+
+**BDD-32: Hooks switched off.**
+Given a developer commits with the Lefthook main switch set to 0,
+When Git starts the pre-commit hook file,
+Then the hook file stops with "HOOK FAIL" and the commit is not made,
+and a script or workflow that sets the switch is refused at commit.
+If a hook never starts at all, the commit lands locally only and the
+next hooked push is refused because the commit has no receipt.
+
+**BDD-33: The pinned Lefthook is deleted.**
+Given the hooks are installed and `./.cache` is then deleted,
+When the developer commits,
+Then the hook file stops with "HOOK FAIL" and names the missing
+binary, instead of passing with no check.
+
+**BDD-34: A script turns the hooks off through Git.**
+Given a contributor adds a `git -c` command setting `core.hooksPath`
+to `/dev/null` in a script,
+When they commit,
+Then the gate blocks the commit with "only scripts/hooks/install.sh
+may set core.hooksPath" and names the line.
+
 ## 7. Clean-room implementation notes
 
 - The gate rules are derived from the owner's instructions and the old
@@ -2237,7 +2395,13 @@ on demand (`workflow_dispatch`, ADR-0020) in full mode.
   tool. No text was copied from another project's gate. The tools are
   separate programs, not linked libraries: Rust, Cargo, and rustup
   (MIT or Apache-2.0), Buck2 and reindeer (MIT or Apache-2.0),
-  lefthook (MIT),
+  lefthook (MIT; the pinned binary is run, never linked or copied:
+  its config key names, switch names, and the search order of the hook
+  file it writes were read from the v2.3.2 binary's help and its
+  generated hook file; the strict `lefthook.yml` reader is our own),
+  Git (GPL-2.0; run as a separate program, never linked or copied: the
+  places it reads `core.hooksPath` from were taken from the public
+  `git-config` and `git` manual pages; the rule is our own),
   GoReleaser open-source edition (MIT), clippy, cargo-deny,
   cargo-audit, cargo-fuzz, and Miri (MIT or Apache-2.0), cargo-mutants
   (MIT), and the CUDA toolkit (NVIDIA licence, used as a local tool only, never
@@ -2361,7 +2525,7 @@ on demand (`workflow_dispatch`, ADR-0020) in full mode.
 | REQ-00-090 | `lm stop` stops any Buck2 daemon | TC-95 | E-30 |
 | REQ-00-091 | Claude plugin files match the owner plugin pins; hooks blocked unless pinned | TC-96, TC-97 | E-08 |
 | REQ-00-092 | The Claude plugin keeps no second ledger | TC-98 | E-01 |
-| REQ-00-093 | Lefthook has no bypass keys | TC-99 | E-10 |
+| REQ-00-093 | Lefthook has no bypass keys | TC-99, TC-189 | E-10, E-114 |
 | REQ-00-094 | The public repository slug appears only inside badge/link URLs in `README.md` | TC-100 | E-01 |
 | REQ-00-095 | Each failed heavy job opens or reopens its own `ci-failure` issue; a run on a commit older than the fix never reopens it | TC-101, TC-148, TC-175 | E-33, E-88 |
 | REQ-00-096 | A red `main` freezes work: until the latest heavy run on `main` has passed (even from an earlier green commit, unless blocked by a failed/incomplete run or an open blocking `ci-failure` issue; ADR-0020), an agent commits only a fix with `Fixes #N` when a blocking issue is open, a regression test when it changes more than documentation, and a test path with no closing keyword when no blocking issue is open; an unreadable GitHub state means no commit, and no commit is stacked on an unpushed one; agents fix open `ci-failure` issues first | TC-102, TC-103, TC-161, TC-162, TC-163, TC-164, TC-184, TC-185 | E-74, E-97, E-98, E-99, E-103 |
@@ -2389,6 +2553,11 @@ on demand (`workflow_dispatch`, ADR-0020) in full mode.
 | REQ-00-118 | Every finding is BLOCK or NOTE with file and line, the rule, the evidence, and the fix, then a final `VERDICT`; a `VERDICT: PASS` names its checks and machine evidence; more than 20 BLOCK findings splits the change | TC-178 | E-113 |
 | REQ-00-119 | One findings table deduplicates by root cause; a fixed finding is not re-reported without new evidence; after 3 canary rounds on one area, re-specify or split | TC-179, TC-180 | E-113 |
 | REQ-00-120 | Reviewers read the review pack, never the live repo, and never another reviewer's verdict; each has its own session | TC-181, TC-182 | E-110, E-111 |
+| REQ-00-121 | `lefthook.yml` is the one hook config: exactly the four hooks (`pre-commit`, `commit-msg`, `post-commit`, `pre-push`), each running its own `scripts/hooks/*.sh` (receiving Git args via `LM_HOOK_ARG*` instead of `{1}`/`{2}`), read by a strict reader; `.githooks/` is retired | TC-187, TC-190, TC-191, TC-200 | E-116, E-117 |
+| REQ-00-122 | No Lefthook bypass: no `skip` or `only` key, no second or local config tracked or on disk, no switch token, and no switch in the environment of a hook | TC-188, TC-189, TC-192, TC-193, TC-196 | E-114, E-115, E-121, E-126 |
+| REQ-00-123 | Lefthook is installed only from the pinned binary; a hash mismatch or an unpinned `lefthook` on `PATH` installs nothing; the four hook files run only the pinned binary, check it every time, fail closed, and are never rewritten by Lefthook; the read-only `.cache/tools/` unit survives the cache prune | TC-195, TC-196, TC-197 | E-118, E-120, E-123 |
+| REQ-00-124 | The hook config and the four hook scripts are protected gate files, owner-pinned and required | TC-194 | E-119, E-122 |
+| REQ-00-125 | No file but `scripts/hooks/install.sh` (and rule documents) sets `core.hooksPath`, in any form Git reads; a plain read, a list, or an unset passes | TC-198, TC-199 | E-124, E-125 |
 
 ## 9. Open questions
 

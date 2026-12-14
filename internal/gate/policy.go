@@ -56,9 +56,6 @@ func CheckName(e Entry, r *Report) {
 		return
 	}
 	if ext == "" {
-		if IsHook(p) {
-			return
-		}
 		r.Fail(p, 0, "unknown file type", "add an extension")
 		return
 	}
@@ -116,9 +113,8 @@ func CheckMode(e Entry, r *Report) {
 			"delete and re-add it")
 		return
 	}
-	if IsHook(e.Path) ||
-		(strings.HasPrefix(e.Path, "scripts/") &&
-			strings.HasSuffix(e.Path, ".sh")) {
+	if strings.HasPrefix(e.Path, "scripts/") &&
+		strings.HasSuffix(e.Path, ".sh") {
 		if e.NewMode != "100755" {
 			r.Fail(e.Path, 0, "script must be executable",
 				"git update-index --chmod=+x")
@@ -185,9 +181,8 @@ func CheckModes(idx *Index, r *Report) {
 				"replace it with a regular file")
 			continue
 		}
-		if IsHook(p) ||
-			(strings.HasPrefix(p, "scripts/") &&
-				strings.HasSuffix(p, ".sh")) {
+		if strings.HasPrefix(p, "scripts/") &&
+			strings.HasSuffix(p, ".sh") {
 			if m != "100755" {
 				r.Fail(p, 0,
 					"script must be executable in the index",
@@ -249,9 +244,10 @@ func CheckLicenseFile(idx *Index, root string, r *Report) {
 
 // requiredFiles are the files the gate cannot run without.
 var requiredFiles = []string{
-	"LICENSE", ".gitattributes", ".githooks/pre-commit",
-	".githooks/post-commit", ".githooks/pre-push",
-	".githooks/commit-msg",
+	"LICENSE", ".gitattributes", "lefthook.yml",
+	"scripts/hooks/pre-commit.sh", "scripts/hooks/commit-msg.sh",
+	"scripts/hooks/post-commit.sh", "scripts/hooks/pre-push.sh",
+	"scripts/hooks/install.sh", "scripts/hooks/stubs.sh",
 	"scripts/gate.sh", "specs/00-gates.md", "go.mod",
 	"cmd/lm-gate/main.go", "AGENTS.md", "CLAUDE.md", "GEMINI.md",
 	"internal/gate/checks.go", "internal/gate/functions.go",
@@ -263,7 +259,8 @@ var requiredFiles = []string{
 	"internal/gate/tree.go", "internal/gate/workflows.go",
 	"internal/gate/keyacl_other.go", "internal/gate/keyacl_windows.go",
 	"internal/gate/format.go", "internal/gate/workflow_rules.go",
-	"internal/gate/cache.go",
+	"internal/gate/cache.go", "internal/gate/lefthook.go",
+	"internal/gate/lefthook_read.go", "internal/gate/hookspath.go",
 }
 
 // CheckRequired confirms the gate's own files survive.
