@@ -13,6 +13,10 @@ import (
 // needed skill. Its receipts hold the 18 skills only.
 const legacyGate = "A1A2"
 
+// gateA1A6 is the gate version before domain-scoped A1A7 receipts.
+// Its receipts hold the skills its frozen path rules needed.
+const gateA1A6 = "A1A6"
+
 // gateA1A5 is the gate version before path-scoped A1A6 receipts and
 // before wordpress-connector-review. Its receipts hold all 43 skills.
 const gateA1A5 = "A1A5"
@@ -37,14 +41,16 @@ var prevPrevChange = cat("the older gate needed all 42 skills ",
 	"without tree or wave")
 
 // VerifyRef checks the receipt for a Git commit. Current commits use
-// A1A6 path-scoped skills against its first parent.
+// A1A7 domain-scoped skills against its first parent.
 //
 // A commit at or before the receipt-format baseline was signed by an
 // older gate, so its receipt is checked by that gate's own rule (spec
-// 00 E-102): A1A5 needed all 43 skills, A1A4 needed all 42 skills and
-// carried tree and wave, A1A3 needed all 42 skills and carried both or
-// neither, and A1A2 needed the 18. Example: a tag push re-checks every
-// commit since the receipt baseline, and the older ones still pass.
+// 00 E-102): A1A6 needed its frozen path-scoped skills
+// (skill_scope_a1a6.go), A1A5 needed all 43 skills, A1A4 needed all
+// 42 skills and carried tree and wave, A1A3 needed all 42 skills and
+// carried both or neither, and A1A2 needed the 18. Example: a tag push
+// re-checks every commit since the receipt baseline, and the older
+// ones still pass.
 func VerifyRef(root, ref string) error {
 	sha, err := commitID(root, ref)
 	if err != nil {
@@ -59,6 +65,12 @@ func VerifyRef(root, ref string) error {
 	}
 	err = Verify(root, idx)
 	if !errors.Is(err, errStale) || !legacyCommit(root, sha) {
+		return err
+	}
+	if err := verifyGate(root, idx, gateA1A6,
+		gateA1A6Need(idx)); err == nil {
+		return nil
+	} else if !errors.Is(err, errStale) {
 		return err
 	}
 	if err := verifyGate(root, idx, gateA1A5,
@@ -80,6 +92,12 @@ func VerifyRef(root, ref string) error {
 		return err
 	}
 	return verifyGate(root, idx, legacyGate, legacyNeed())
+}
+
+// gateA1A6Need is what gate A1A6 needed: its frozen path rules, with
+// the same builders, canaries, and fail-closed sweep as today.
+func gateA1A6Need(idx *Index) map[string]string {
+	return requiredWith(idx, a1a6AddPathSkills)
 }
 
 // gateA1A5Skills is the 43 skills gate A1A5 needed: every current skill

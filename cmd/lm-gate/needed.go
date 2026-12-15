@@ -8,21 +8,30 @@ import (
 	"leviathan-meanders/internal/gate"
 )
 
-// needed prints the path-scoped skills required for the staged index,
-// or all 44 skills when --full is passed (spec 00 §3.2).
+// needed prints the domain-scoped skills required for the staged
+// index, or all 44 skills when --full is passed (spec 00 §3.2). With
+// --paths it prints each reviewer's own paths instead (REQ-00-133).
 func needed(root string, args []string) int {
-	full := false
+	full, paths := false, false
 	for _, a := range args {
-		if a == "--full" {
+		switch {
+		case a == "--full" && !full:
 			full = true
-			continue
+		case a == "--paths" && !paths:
+			paths = true
+		default:
+			fmt.Fprintln(os.Stderr,
+				"usage: lm-gate needed [--full] [--paths]")
+			return 64
 		}
-		fmt.Fprintln(os.Stderr, "usage: lm-gate needed [--full]")
-		return 64
 	}
 	idx, err := gate.LoadIndex(root)
 	if err != nil {
 		return fail(err)
+	}
+	if paths {
+		fmt.Print(gate.FormatNeededPaths(gate.NeededPaths(idx, full)))
+		return 0
 	}
 	fmt.Print(gate.FormatNeeded(gate.NeededSkills(idx, full)))
 	return 0

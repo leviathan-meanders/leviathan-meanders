@@ -260,7 +260,7 @@ func TestHeavyWorkflowTriggersAndCITimeout(t *testing.T) {
 	testJob := jobBlock(string(raw), "test")
 	for _, want := range []string{
 		"timeout-minutes: 25",
-		"go test -json -count=1 -timeout=18m ./...",
+		`"$BASH" scripts/go-shards.sh .cache/test.json "" 18m`,
 	} {
 		if !strings.Contains(testJob, want) {
 			t.Errorf("ci.yml test job lacks %q", want)

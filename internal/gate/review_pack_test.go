@@ -28,6 +28,9 @@ func reviewPackRepo(t *testing.T) (string, string) {
 		"import (\n\t\"fmt\"\n\t\"os\"\n)\n\nfunc main() {\n"+
 		"\tif len(os.Args) > 1 && os.Args[len(os.Args)-1] == "+
 		"\"needed\" {\n\t\tfmt.Println(\"stub-needed-skills\")\n"+
+		"\t\treturn\n\t}\n"+
+		"\tif len(os.Args) > 1 && os.Args[len(os.Args)-1] == "+
+		"\"--paths\" {\n\t\tfmt.Println(\"stub-needed-paths\")\n"+
 		"\t\treturn\n\t}\n\tfmt.Println(\""+
 		stubToken+"\")\n}\n")
 	runGit(t, dir, "add", "-A")
@@ -81,7 +84,8 @@ func TestReviewPack(t *testing.T) {
 		t.Fatalf("folder %q, want review-pack-%s", pack, tree[:8])
 	}
 	for _, p := range []string{"tree.txt", "review-tree.txt",
-		"needed-skills.txt", "diff.patch", "index.txt", "tier1.txt",
+		"needed-skills.txt", "needed-paths.txt", "diff.patch",
+		"index.txt", "tier1.txt",
 		"tier2.txt", "findings.md", "files/go.mod", "files/a.go"} {
 		if _, err := os.Stat(filepath.Join(pack, p)); err != nil {
 			t.Errorf("the pack lacks %s: %v", p, err)
@@ -101,6 +105,11 @@ func TestReviewPack(t *testing.T) {
 	if err != nil ||
 		strings.TrimSpace(string(needed)) != "stub-needed-skills" {
 		t.Fatalf("needed-skills.txt = %q, %v", needed, err)
+	}
+	scoped, err := os.ReadFile(filepath.Join(pack, "needed-paths.txt"))
+	if err != nil ||
+		strings.TrimSpace(string(scoped)) != "stub-needed-paths" {
+		t.Fatalf("needed-paths.txt = %q, %v", scoped, err)
 	}
 	if strings.TrimSpace(string(receipt)) == tree {
 		t.Fatal("the receipt tree must differ from the Git tree")

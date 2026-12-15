@@ -55,8 +55,13 @@ if [ -z "$list" ]; then
 fi
 # Each name becomes a regular expression, so only plain names pass.
 # The whole wc line is checked, so a space in a name is refused too.
-if printf '%s\n' "$list" |
-  grep -qv '^ *[0-9][0-9]* [A-Za-z0-9_./-][A-Za-z0-9_./-]*$'; then
+# No pipe, so grep cannot stop early and hide its answer.
+# grep -v exits 0 when it finds a name that is not plain, 1 when every
+# name is plain, and 2 when it fails, so only 1 counts as clean.
+rc=0
+grep -v '^ *[0-9][0-9]* [A-Za-z0-9_./-][A-Za-z0-9_./-]*$' \
+  <<< "$list" > /dev/null || rc=$?
+if [ "$rc" -ne 1 ]; then
   echo "MUTATE FAIL: a Go file name in $dir is not plain." >&2
   exit 64
 fi

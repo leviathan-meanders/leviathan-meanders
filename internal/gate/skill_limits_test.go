@@ -24,9 +24,13 @@ func TestRequiredSkillsExactLimits(t *testing.T) {
 	if why := pathDoubt(long); why != "" {
 		t.Fatalf("a %d-byte path is trusted: %s", maxNeedPath, why)
 	}
-	if got := requiredSkills([]string{long}); len(got) != 21 ||
-		got[misraReview] != "" {
-		t.Fatalf("a %d-byte code path needs scoped 21 skills: %d",
+	// A path in no review domain wakes the security and defect
+	// reviewers (REQ-00-133).
+	got := requiredSkills([]string{long})
+	if len(got) != 14 || got[misraReview] != "" ||
+		got["security-review"] == "" ||
+		got["defect-hunting-review"] == "" {
+		t.Fatalf("a %d-byte unknown path needs 14 skills: %d",
 			maxNeedPath, len(got))
 	}
 }

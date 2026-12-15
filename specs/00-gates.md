@@ -8,8 +8,10 @@ and the canary review protocol; the 2026-12-13 update adds path-scoped
 reviews (gate A1A6, Medium profile) and `wordpress-connector-review`;
 the 2026-12-14 update records the Lefthook migration (§3.6.1,
 ADR-0005) and the untrusted-input procedure (§3.2.1, ADR-0021), whose
-slice 1, `lm-gate check --no-compile`, is built, and splits nightly
-mutation across 4 parallel runners (§3.9.3, E-140).
+slice 1, `lm-gate check --no-compile`, is built; it also splits nightly
+mutation across 4 parallel runners (§3.9.3, E-140), and adds the fast
+gate (§3.1.1: test shards and the signed Tier 2 stamp) with
+domain-scoped reviews (gate A1A7, §3.2).
 Owner: project maintainer.
 License: Apache-2.0.
 Related: `AGENTS.md`, `ROADMAP.md`, `docs/spec-rewrite-plan.md`.
@@ -168,11 +170,65 @@ Where checks run (owner decision, 2026-12-10, ADR-0018):
   installs a toolchain by itself. Offline, it fails closed and names
   `rustup toolchain install` (E-81).
 
+#### 3.1.1 Fast Tier 2
+
+Owner request (2026-12-14): make CI/CD at least twice as fast without
+lowering any gate. Two changes do it. Example: open more checkout
+lanes, and do not make a shopper queue twice for the same basket.
+
+- **Shards (REQ-00-131).** `scripts/go-shards.sh EVENTS COVER TIMEOUT
+  [SHARDS]` runs the Go tests as parallel processes. `internal/gate`
+  is split by top-level test name into SHARDS processes (by default
+  cores / 2 − 1, at least 1, so the processes fill every core with 2
+  threads each: 12 cores give 5 shards and the other packages);
+  every other package runs whole in one more, with `-p 1`. The
+  process count is shards + 1, shards are capped so it fits the cores,
+  and each process gets `GOMAXPROCS` = cores / (shards + 1), at least 1,
+  so the processes never overcommit the CPU; on a machine too small for
+  even two processes, the other packages run after the gate shards
+  instead of beside them, and each of the two phases gets half the
+  timeout, so the total stays within it. The timeout must look like
+  `20m` or `600s`; any other form exits 64 before any test runs. `-parallel` is 2 × `GOMAXPROCS`, because
+  most gate tests wait on child `git` and `bash` processes. A shard
+  whose `-run` name pattern would pass 30,000 characters fails before
+  any test runs, because a Windows command line holds at most 32,767. The plan deals the longest test
+  first to the emptiest shard, using the test times of the last passing
+  run in `.cache/go-shards/times.txt`; a parallel test weighs its time
+  divided by its shard's threads, and a test with no time weighs 1 s.
+  The times only move tests between shards. They never decide which
+  tests run: `lm-gate gotest` still reads the merged `-json` events
+  and refuses a run where any declared test failed, skipped, or never
+  ran. The shard coverage profiles merge under one mode line. A failed
+  shard fails the run. `scripts/tier2.sh` (with coverage, 20 min) and
+  the CI `test` job (18 min) both use it. The slowest table tests run
+  their cases as parallel subtests, each on its own fixture.
+- **Stamp (REQ-00-132).** After a full Tier 2 pass, `tier2.sh` runs
+  `lm-gate tier2-stamp write TREE COV CTX`. The stamp,
+  `.cache/tier2/<tree>.stamp`, is HMAC-SHA256 over a version, the
+  tree, the coverage, and a context (GOOS, GOARCH, the Go version, the
+  `git` version, and the Bash version, joined with `-`; every other
+  character than `0-9A-Za-z._+-` becomes `_`, and the context is cut
+  to 200 characters),
+  signed with the vault key that signs receipts. At its next start on
+  the same tree and context, `tier2.sh` asks `lm-gate tier2-stamp
+  check TREE CTX`; a valid stamp ends Tier 2 at once and prints the
+  stamped coverage. So the pre-push hook does not run the suite again
+  that the author ran minutes before on the same tree. A missing,
+  unreadable, forged, or mismatched stamp, a missing key, an answer
+  that is not a coverage number, or a coverage below the 95.0% floor
+  runs Tier 2 in full; `tier2-stamp write` also refuses a coverage
+  below the floor, so no stamp can carry one. A failed write
+  only means the push runs Tier 2 again. The tree hash covers every
+  tracked file, `tier2.sh`, `go-shards.sh`, and `go.mod` included, so
+  any edit runs the suite again. CI holds no key and always runs its
+  tests.
+
 ### 3.2 The skill gate
 
-Every trusted change uses the A1A6 Medium path-scoped profile
-(owner, 2026-12-13; `scalability-review` added 2026-12-12;
-`wordpress-connector-review` added 2026-12-13). Releases and fail-closed
+Every trusted change uses the A1A7 domain-scoped profile (owner,
+2026-12-14: each reviewer reviews only what is in its own domain;
+A1A6 Medium path-scoped profile 2026-12-13; `scalability-review`
+added 2026-12-12; `wordpress-connector-review` added 2026-12-13). Releases and fail-closed
 trees need all 44 skills: the 18 below, the two process skills, and the
 24 domain skills.
 
@@ -202,11 +258,20 @@ Reviewer skills:
 
 Two process skills are tracked in `.opencode/skills/`:
 
-- `separation-of-concerns`: included on every non-doc change (code,
-  configs, `specs/`, `tests/`, `migrations/`, `third_party/`, and root
-  rulebooks or license files).
-- `documentation`: included when docs, specs, repo docs, `.opencode/`
-  files, or `.md`/`.adoc`/`.txt` files change.
+- `separation-of-concerns`: included when a code file changes,
+  outside `third_party/` and any `testdata/` folder.
+- `documentation`: included when a `.md`, `.adoc`, or `.txt` file
+  changes outside `third_party/`, when non-test app or gate code
+  changes (its doc comments), when a workflow changes, or when
+  `scripts/gate.sh`, `scripts/tier2.sh`, or `lefthook.yml` changes.
+
+A **code file** has one definition, used by every reviewer rule that
+means "any code": a file the gate's source list names (`IsSource` in
+`internal/gate/names.go`, the same list the size rules use: Go, Rust,
+CUDA, C++, TypeScript, HTML, CSS, SCSS, PHP, Bash, SQL, and Starlark,
+`BUCK` included), plus C, JavaScript, and Lean files. A language
+added to that list is covered by every rule at once, and a test walks
+the whole list (TC-226).
 
 They are review skills, not machine checks: the review itself is
 Tier 0 (§3.4), but the gate refuses a receipt without their signed
@@ -216,12 +281,13 @@ Every reviewer returns `BLOCK` or `NOTE` findings and a final
 `VERDICT: PASS` or `VERDICT: FAIL`. A blocking finding makes the
 verdict `FAIL`. The other skills in
 `.opencode/skills/` are the 24 domain reviews, invoked by changed path
-under the A1A6 Medium profile (or all 44 skills on fail-closed changes
+under the A1A7 domain profile (or all 44 skills on fail-closed changes
 and releases). No required skill may be skipped.
 
 Every required skill hard-blocks. The gate keeps the one master list in
-`internal/gate/skill_map.go` and the path-scoping table in
-`internal/gate/skill_scope.go`, and refuses a receipt missing any
+`internal/gate/skill_map.go`, the domain table in
+`internal/gate/skill_rules.go` and `internal/gate/skill_domains.go`, and
+the matcher in `internal/gate/skill_scope.go`, and refuses a receipt missing any
 needed skill or carrying an unneeded extra skill. The refusal names the
 skill and why it is needed (TC-165). The rules are:
 
@@ -229,22 +295,43 @@ skill and why it is needed (TC-165). The rules are:
   skills, and the 24 domain skills (`wordpress-connector-review` is the
   24th). Every skill folder is in the list, and a test fails when the
   list and the folders differ (TC-168).
-- Under A1A6 (`lm-gate needed`), every trusted change runs the 6 pin
+- Under A1A7 (`lm-gate needed`), every trusted change runs the 6 pin
   builders plus the 6 core canary reviewers
   (`spec-compliance-review`, `code-review`, `adversarial-review`,
-  `jit-tests-review`, `lessons-review`, `documentation-review`), any
-  non-documentation change adds the 9 Medium code skills
-  (`security-review`, `defect-hunting-review`, `regression-review`,
-  `architecture-review`, `maintainability-review`,
-  `separation-of-concerns`, `resilience-fault-review`,
-  `observability-review`, `policy-guardrail-review`), and specialist
-  domain skills (`wp-plugin/` -> `wordpress-connector-review`,
-  `xenforo-addon/` -> `xenforo-connector-review` covering PHP 8.3+
-  add-on safety, etc.) are added only when their mapped paths change;
-  `internal/gate/skill_scope.go` enforces hardened path and segment
-  triggers so unrelated paths do not false-trigger specialist skills.
-  `lm-gate needed --full` lists all 44 skills (plus
-  `misra-safety-rules/review` when triggered).
+  `jit-tests-review`, `lessons-review`, `documentation-review`). Every
+  other reviewer runs only when a changed path is in its own domain
+  (REQ-00-133). The domain table, `internal/gate/skill_rules.go` and
+  `internal/gate/skill_domains.go`, gives each skill folder scopes,
+  file kinds (suffixes that must also hold inside those scopes), path
+  tokens (with the folders where they count), exact paths, base names,
+  and exclusions. For example, `security-review` reads app code and
+  configs, gate code, scripts, workflows, hooks, specs, rulebooks,
+  `.opencode/`, plugins, and dependency manifests;
+  `separation-of-concerns` reads code files only; app-only reviewers
+  (`frontend-state-review`, `api-contract-review`, `database-review`,
+  `web-app-runtime-review`, `architecture-review`, `qa-review`,
+  `observability-review`, and the other UI and ML reviewers) never
+  wake for gate tooling in `internal/gate/` or `cmd/lm-gate/`. A path
+  in no review domain fails safe to `security-review` and
+  `defect-hunting-review` (E-137), and so does **every path that is
+  not a plain document** (`.md`, `.adoc`, or `.txt`) and that no
+  `security-review` rule holds, even when another reviewer's rule
+  matches it. This safety net is deny-by-default: it does not depend
+  on knowing the file kind, so an extensionless installer script
+  (`installer/linux/postinst`), an image, `internal/vault/key.go`, or
+  a root `main.go` all reach the security and defect reviewers. `lm-gate needed --paths` prints
+  each reviewer's own changed paths, one `skill<TAB>path` line each,
+  with `*` for a reviewer that reads the whole change (the canaries,
+  and every reviewer of a full or fail-closed sweep); pinned builders
+  read nothing. `scripts/review-pack.sh` writes it to
+  `needed-paths.txt`, and each reviewer reads only its own paths plus
+  the shared evidence. `lm-gate needed --full` lists all 44 skills
+  (plus `misra-safety-rules/review` when triggered).
+- An A1A6 receipt on a commit at or before the receipt-format
+  baseline is checked by the frozen A1A6 rules,
+  `internal/gate/skill_scope_a1a6.go`, which never change: the 9
+  Medium code skills on every non-documentation path and the A1A6 area
+  rules (E-102, E-138, TC-223).
 - Model routing assigns the `strong` tier (`inherit`) to
   `spec-compliance-review`, `code-review`, `adversarial-review`,
   `security-review`, and `misra-safety-rules/review`, `fast` (`flash`)
@@ -287,7 +374,8 @@ without the MISRA record; the push check refuses it.
 Example: a typo fix in `docs/a.md` or `README.md` needs 13 skills (the 6
 builders, 6 canaries, and `documentation`), while `docs/user-manual.md`
 needs 14 skills (adding `operator-ux-review`). A change to
-`internal/gate/text.go` needs 21 skills. A change to `engine_cuda/k.cu`
+`internal/gate/text.go` needs 17 skills (21 under the frozen A1A6
+rules). A change to `engine_cuda/k.cu`
 fails closed and needs all 44 skills plus the MISRA review.
 
 The `adversarial-review` runs in a session that did not write the
@@ -619,10 +707,10 @@ The gate writes one receipt per tree. It contains:
 - `mac`: HMAC-SHA256 over the canonical JSON
 
 Each record's reviewed tree must equal the receipt's `tree`; its wave
-is `canary`, `all`, or `pin`. A receipt signed by gate A1A6 carries
+is `canary`, `all`, or `pin`. A receipt signed by gate A1A7 carries
 both fields and holds only the skills `requiredFor` needs for the
 tree's changed paths. An older receipt carries them by its own rule:
-A1A5 and A1A4 carry both, A1A3 carries both or neither on each record,
+A1A6, A1A5, and A1A4 carry both, A1A3 carries both or neither on each record,
 and A1A2 or earlier never has them. A receipt with exactly one of the two
 fields is refused, whatever its gate version. A receipt carrying a
 record for a skill its gate version does not need is refused, naming the
@@ -634,7 +722,9 @@ or a submodule changed, a path is doubtful, or the change is not known
 records has the older gate version. It counts only for a commit at or
 before the receipt-format baseline,
 `{VAULT}/policy/receipt-format-baseline.txt`, and there it is checked
-by its own older rule: A1A5 needs all 43 records with tree and wave, A1A4
+by its own older rule: A1A6 needs the records its frozen path rules
+need (`internal/gate/skill_scope_a1a6.go`), A1A5 needs all 43 records
+with tree and wave, A1A4
 needs all 42 records with tree and wave, A1A3 needs all 42 records with
 the older need set, so a submodule change alone needs no
 `misra-safety-rules/review`, and A1A2 or earlier needs the 18. Any other
@@ -742,7 +832,7 @@ adversarial session equal to the author session.
 | CUDA evidence | compute-sanitizer, MC/DC, kernel tests | Local, before release (planned) |
 | Lean proofs | `lake build` in `proofs/` passes with no `sorry`, `admit`, or `axiom` missing from `proofs/AXIOMS.md` whenever a file in `proofs/` changes; a missing Lean toolchain fails closed once `proofs/` exists (§3.5.4) | 1 (planned); the full `lake build` also at 3 |
 | Lean links | When a Rust function that a theorem names is renamed or deleted, or loses its doc-comment link, the commit is blocked until the theorem and both links are updated; a body-only change passes this check and the review records that the theorem still describes the function (§3.5.4) | 1 (planned) |
-| All skills | The receipt has a `PASS` from every skill its change needs under A1A6, and all 44 skills plus `misra-safety-rules/review` for CUDA code, a changed link or submodule, a doubtful path, or an unknown change (§3.2) | 1 and 2 |
+| All skills | The receipt has a `PASS` from every skill its change needs under A1A7, and all 44 skills plus `misra-safety-rules/review` for CUDA code, a changed link or submodule, a doubtful path, or an unknown change (§3.2) | 1 and 2 |
 | Heavy on the PC | The heavy scripts refuse to start on a developer PC outside GitHub Actions; CUDA work (GPU tests, compute-sanitizer runs, and kernel benchmarks, with the owner alert) is the one exception (§3.1) | 1 (built for the five heavy scripts; the check for future scripts is 4b) |
 
 The size limits are exact: 5 MB means 5,000,000 bytes and 50 MB means
@@ -1752,7 +1842,8 @@ The release gate also needs all of these:
   baseline has a valid signed receipt. A commit at or before the
   receipt-format baseline
   (`{VAULT}/policy/receipt-format-baseline.txt`, the last commit
-  signed by the older gate) is checked by its own older rule: A1A5
+  signed by the older gate) is checked by its own older rule: A1A6
+  needs the records its frozen path rules need, A1A5
   needs all 43 records with tree and wave, A1A4 needs all 42 records with
   tree and wave, A1A3 needs all 42 records with the older need set, and it
   may omit both the tree and the wave or carry both, never only one. A1A2
@@ -2041,7 +2132,11 @@ rule. It cannot stop a local user who rewrites the hooks, the Go
 toolchain, or the vault. The backstop is the GitHub history, the
 owner's review, and the branch protection on `main`. The gate pins make
 an accidental gate change fail loudly; they are not a defence against
-a local root user. The same pins name the official runs (§3.4.1): a
+a local root user. Running `lm-gate tier2-stamp write` by hand, outside
+`scripts/tier2.sh` after a full pass, is a hook bypass like
+`--no-verify`, and is banned: it would end the pre-push Tier 2 without
+a test run. CI still runs every test on push, because it holds no key.
+The same pins name the official runs (§3.4.1): a
 script or workflow runs as evidence only after the owner reviews it
 and it is re-pinned with `scripts/pin-gate.sh` (run by the owner, or by
 any agent on the owner's standing instruction; every re-pin is
@@ -2169,7 +2264,7 @@ journalled, and the commit still needs the signed receipt).
 | TC-116 | Change a staged blob, or stage a path that matched HEAD, between the gate's two index reads | Fails with "the index changed while the gate read it; retry" | 1 |
 | TC-117 | Fill the cache past the entry cap with old files after new ones, or with old empty folders | The old files and folders are pruned; only kept entries count | 1 |
 | TC-118 | Stage a new `scripts/x.sh`, a `tools/y.bash`, a `lefthook.yml`, a `.github/workflows/` or `.github/actions/` file, a `rust-toolchain`, `rust-toolchain.toml`, `.cargo/config`, `.cargo/config.toml`, `.cargo/audit.toml`, `audit.toml`, `clippy.toml`, `.clippy.toml`, `rustfmt.toml`, `.rustfmt.toml`, `deny.toml`, `.deny.toml`, `deny.exceptions.toml`, `.deny.exceptions.toml`, or `build.rs` at any depth and in any case, or any file with mode `100755` (such as `tools/ld.conf`), that is not in the owner pin list; then change a pinned file without a re-pin; then run `scripts/pin-gate.sh` twice with no change, once after one change, with a `PIN_ACTOR` holding a blank, newline, `;`, or non-ASCII letter, and with an old pin list that cannot be read | Each unpinned file is blocked with "this script, workflow, or tool config is not approved by the owner" and the fix "ask the owner to review it and run scripts/pin-gate.sh"; `engine_rust/src/build_x.rs`, a root `config.toml`, and `Cargo.toml` are not pinned kinds; the changed file is blocked by the gate pin check; after the owner re-pins, both pass. pin-gate.sh pins every new kind and not a plain doc; the second no-change run journals `changed=none`; one change journals only that path; a bad `PIN_ACTOR` or an unreadable old list fails loudly and writes no pins and no journal line | 1 |
-| TC-119 | Stage `.toml` files whose arrays, inline tables, or both mixed nest 65 levels deep, and ones that nest 64 levels | Each 65-level file is blocked as nested more than 64 deep, in linear time (a 100,000-deep array too); each 64-level file passes; the readers are timed as a ratio: each case builds a 100 KB and a 600 KB input from one pattern, both pass, and they are timed back to back as a pair, so a busy moment slows both alike; a majority of up to three pairs decides: the case passes when two pairs have the large one within 18 times the small one (with a 2 ms floor on the small time) and fails when two do not, so one noisy pair can neither fail a linear reader on a slow CI machine nor pass a quadratic one | 1 |
+| TC-119 | Stage `.toml` files whose arrays, inline tables, or both mixed nest 65 levels deep, and ones that nest 64 levels | Each 65-level file is blocked as nested more than 64 deep, in linear time (a 100,000-deep array too); each 64-level file passes; the readers are timed as a ratio: each case builds a 100 KB and a 600 KB input from one pattern, both pass, and 6 small runs back to back (the same bytes as one large run) are timed against one large run, 5 times each; both timings last about as long, so a busy CPU (such as the parallel test shards) slows both alike, and the fastest of each is compared: the case passes when the fastest large run is within 3 times the fastest 6 small runs (with a 2 ms floor), so noise can neither fail a linear reader (about 1 time) nor pass a quadratic one (about 6 times) | 1 |
 | TC-120 | Sign with a gate key that others can read: a world-readable key on Linux, or a key readable by Everyone on Windows; then with an owner-only key | The open key is refused and signing stops, naming what makes it open (the file mode on Linux, the trustee on Windows); the owner-only key is read; when the owner is the built-in Administrator (RID 500), Windows names it `LA` and that alias counts as the owner | 1 |
 | TC-121 | Hide a Go test from `go test ./...`: an `ignore ./sub` line in `go.mod`, a `_test.go` file in `package documentation`, a cgo test file in a cgo-off run; and list the tests of an integration file with and without the tag | The official run names each hidden test with "test <package> <Test> never ran in the official run"; the `ignore` line is also refused at commit with "a go.mod ignore line hides packages from go test ./..." and the documentation file with "Go never builds a file in package documentation, so its tests never run"; an integration file is expected only when the run passes `--tags integration` | 1, 2 |
 | TC-122 | Put a symlink (Linux) or a junction (Windows) inside the cache folder | The cache check refuses it with "the cache contains a link or reparse point" and never follows it | 1 |
@@ -2260,7 +2355,13 @@ journalled, and the commit still needs the signed receipt).
 | TC-208 | Run `--no-compile` on a candidate with no `LICENSE` or no `.gitattributes`, while the working tree still has both | Each fails; the working-tree copy is never used | 2 |
 | TC-209 | Run `--no-compile` with `--report FILE`, on the staged index and with `--git-dir` on a bare scratch repository under `.cache/untrusted/` | The report names the revisions and lists every `SKIPPED (no-compile)` and `DEFERRED` line; the staged-index mode carries the staged change list, so a clean staged candidate exits 0; the exit code is 0 or 1, never 2, because no receipt is read or written; a later receipt check (`sign`, `verify-head`, or `verify-push`) still refuses the tree, because it has no signed receipt | 2 |
 | TC-218 | A candidate holds a file over 50,000,000 bytes, a tree over 2,000,000,000 bytes, the token `--no-compile` in `scripts/hooks/` or `lefthook.yml`, or has an unknown change list; `CheckUntrusted` gets no index | Each refused; the hook token names its own rule, apart from the gate-file rule | 2 |
-| TC-227 | Ask `scripts/mutate-shard.sh` for every shard of 4 of a package, check that `heavy-mutate.sh` starts the mutation tool under a 6 GiB address-space cap, and replay the mutation tool's own exclude rule (walk the package folder, match each pattern against the path inside it) on each plan; then for more shards than files; then for shards `0`, `00`, `x`, `100`, and one past the count, a package outside the repository, a missing folder, a folder with no Go file, and a file name holding a character outside `A-Za-z0-9_.-`; then the edges `1 1` and `99 99`; then run `scripts/heavy-mutate.sh` with a stand-in `go` and tool, for a good shard, one shard of one, two packages, an empty package list, a shard that owns no file, and a bad shard | Every non-test Go file is kept by exactly one shard and the line totals differ by at most the longest file; a shard that owns no file prints `skip` and mutates nothing; each bad value is refused with exit 64 and no output; the run passes the other shards' files as exclude flags with dots escaped, names each report after its shard and place, passes no exclude flag when one shard owns every file, mutates nothing for an empty list or a `skip`, and stops before the tool runs when the plan fails, so a bad plan never mutates everything | 2 |
+| TC-221 | Run `scripts/tier2.sh` with a stand-in `go`: once with a valid stamp answer, once with a junk answer, and once with none | The stamped tree ends Tier 2 at once with the stamped coverage and runs no test; the junk answer and no stamp run Tier 2 in full through the shards; a full pass writes the stamp for the tree, the coverage, and the Go context | 2 |
+| TC-222 | Write a Tier 2 stamp, then check it with another tree, another context, a bad tree or context, a forged coverage, a junk file, no vault key, and bad write values | Only the same tree and context pass; every other case is refused with its reason, and a refused check means Tier 2 runs in full | 2 |
+| TC-223 | Verify an A1A6 receipt on a commit at the receipt-format baseline, with one needed record missing, and on a later commit; check the frozen A1A6 counts | At the baseline it passes, and a missing record is named (never stale); after the baseline it is stale; the frozen rules keep their A1A6 counts (14, 13, and 21 skills for the user manual, `README.md`, and a gate Go file), and A1A7 needs fewer | 2 |
+| TC-224 | Run `scripts/go-shards.sh` with a stand-in `go` and 7 tests: with no times file, with a times file holding bad lines, with a failing shard, and with shard counts 0, `x`, and `-1`; with 8, 2, and 1 cores; with name patterns of 30,000 and 30,001 characters, capped and not; with the timeouts `20x`, `m`, `0m`, `1h`, `-5s`, `1.5m`, and `1000000m`, and the largest good one, `999999s`; and with the script killed while its shards run | Every test runs in exactly one shard and the other packages in one more; the 90-second test gets its own shard; coverage merges under one mode line; a failed shard fails the run; a pass saves the times; a bad count exits 64 before any test runs | 2 |
+| TC-225 | `lm-gate needed --paths` on a change of a gate Go file, a doc, and an unknown file; on a CUDA change, an unknown change, and `--full`; repeated flags | Each reviewer lists only its own paths; the canaries read `*`; builders are absent; the unknown file goes to the security and defect reviewers; a full or fail-closed sweep gives every reviewer `*`; a repeated flag exits 64 | 2 |
+| TC-226 | Ask the needed skills for single paths across the domain table: rulebooks, specs, `.opencode/`, plugins, CMS plugins, tests, migrations, `third_party/`, gate code, app code, and an unknown name | Each path wakes the reviewers whose domain holds it and no code reviewer reads plain text; gate tooling wakes no app-only reviewer; an unknown name wakes the security and defect reviewers; every skill is reachable | 2 |
+| TC-227 | Ask `scripts/mutate-shard.sh` for every shard of 4 of a package, check that `heavy-mutate.sh` starts the mutation tool under a 6 GiB address-space cap, and replay the mutation tool's own exclude rule (walk the package folder, match each pattern against the path inside it) on each plan; then for more shards than files; then for shards `0`, `00`, `x`, `100`, and one past the count, a package outside the repository, a missing folder, the root package `.`, a folder name with a space or `;`, a count of `1x`, empty values, a folder with no Go file, a file name holding a character outside `A-Za-z0-9_.-` or a space, a long folder whose first file name is not plain, and a stand-in `grep` that fails (exit 2) or reports a bad name (exit 0), both refused, or finds nothing (exit 1, passes and still plans the shard); then the edges `1 1` and `99 99`; then run `scripts/heavy-mutate.sh` with a stand-in `go` and tool, for a good shard, one shard of one, two packages, an empty package list, a shard that owns no file, and a bad shard | Every non-test Go file is kept by exactly one shard and the line totals differ by at most the longest file; a shard that owns no file prints `skip` and mutates nothing; each bad value is refused with exit 64 and no output; the run passes the other shards' files as exclude flags with dots escaped, names each report after its shard and place, passes no exclude flag when one shard owns every file, mutates nothing for an empty list or a `skip`, and stops before the tool runs when the plan fails, so a bad plan never mutates everything | 2 |
 | TC-228 | Join message and pattern parts with `cat`: no parts, one part, and several parts with an empty one; scan the gate package for an arithmetic operator in a package-level `const` or `var` initializer | The parts join in order with nothing between; no package-level initializer in the gate's production files holds `+`, `-`, `*`, `/`, or `%`, or a leading minus (E-142) | 2 |
 
 Tier 0 means a review-process rule that the gate cannot observe. The
@@ -2371,7 +2472,7 @@ receipt records the review run and session IDs so a human can audit it.
 | E-99 | An unpushed commit cannot be pushed: Tier 2 or the push check refuses it, or `main` turned red and it is not the fix | The pre-push hook refuses it (verify-push, the freeze step, or Tier 2), the agent makes no new commit, keeps the work, and tells the owner, who decides what happens to the commit |
 | E-100 | A changed path differs from `engine_cuda/` only in letter case, such as `Engine_CUDA/k.cu` | It needs the MISRA review too, because Windows reads both as one folder |
 | E-101 | A changed path cannot be trusted (for example `ENGINE~1/k.cu`, a Windows short name for `engine_cuda/`), a change has more than 20,000 paths, or its paths are not known | All 44 skills and the MISRA review are needed; past 20,000 the paths are not checked one by one, so the check stays bounded |
-| E-102 | A tag push re-checks every commit since the receipt baseline, and the older ones carry receipts from an older gate version | A commit at or before the receipt-format baseline is checked by its own older rule: A1A5 needs all 43 records with tree and wave, A1A4 needs all 42 records with tree and wave, A1A3 needs all 42 records with the older need set and may omit both the tree and the wave or carry both, never only one, and A1A2 or earlier needs the 18; a later commit with such a receipt is stale and is signed again; a missing or bad baseline counts no commit as old |
+| E-102 | A tag push re-checks every commit since the receipt baseline, and the older ones carry receipts from an older gate version | A commit at or before the receipt-format baseline is checked by its own older rule: A1A6 needs the records its frozen path rules need (`skill_scope_a1a6.go`), A1A5 needs all 43 records with tree and wave, A1A4 needs all 42 records with tree and wave, A1A3 needs all 42 records with the older need set and may omit both the tree and the wave or carry both, never only one, and A1A2 or earlier needs the 18; a later commit with such a receipt is stale and is signed again; a missing or bad baseline counts no commit as old |
 | E-103 | A local `info/grafts` or `shallow` file exists, or a commit-graph file claims other parents, so Git may read other or fewer parents for a commit | The pushed commit's change is treated as not known (all 44 skills and the MISRA review are needed), the receipt-format baseline counts no commit as old, and the commit and the push are refused until the file is removed; every Git call the gate makes runs with the commit-graph file off |
 | E-104 | `git commit --amend` adds a small edit to an unpushed commit that changed `engine_cuda/` | The commit check sees only the edit; the push check compares with the real parent, needs the MISRA review, and refuses a receipt without it |
 | E-105 | A local `diff.ignoreSubmodules` setting or a `.gitmodules` `ignore` line would hide a submodule pointer change | The gate asks Git to list every submodule change, so the path still counts |
@@ -2403,8 +2504,14 @@ receipt records the review run and session IDs so a human can audit it.
 | E-131 | The candidate's base is not the local `HEAD`, or it does not merge cleanly (slice 2, planned) | `fetch-pr` or `adopt` refuses; the contributor rebases and the procedure starts again |
 | E-132 | `gh` cannot be read during `fetch-pr` or `ci-evidence` (slices 2 and 3, planned) | The step fails closed; nothing is fetched or accepted |
 | E-133 | `--no-compile` runs with `--git-dir`, and the badge-slug check needs the `origin` push URL | The URL is read from the trusted repository before the reader switches to the scratch repository; the scratch repository's config (it has no `origin`, and a hostile one could hold any value) is never read for it |
-| E-140 | One mutation run over the whole gate package outgrows the 90-minute heavy job (the 2026-12-14 nightly run was cancelled at 90 minutes; the step had taken 50 minutes before) | The `mutation` job runs 4 shards at once, each on about a quarter of the files, and every shard keeps the 95% thresholds; a shard that fails or times out fails its own job and the report job opens its issue; a plan that cannot be made stops the shard before the tool runs, so no shard silently mutates every file, and a package in the mutation list with no non-test Go file, the root package `.`, or a file name with any character outside `A-Za-z0-9_.-` (a space included), fails every shard closed rather than being skipped (TC-227). Each shard holds the 95% thresholds on its own share, which is stricter than one package-wide threshold, never looser. Files that cannot build on the runner (such as `_windows.go`) are left out by the tool in every shard, as before. Gremlins v0.8.0 walks the package folder it is given and matches each exclude pattern against the path inside that folder (`a.go`, not `internal/gate/a.go`), so each pattern is the file name after a start or a slash, `(^|/)a\.go$`, which matches `a.go` and also `internal/gate/a.go` but never `xa.go`; a test replays that rule on every shard's plan (the hand-started heavy run 49413202474 on 2026-12-14 showed that module-root patterns matched nothing, so every shard mutated the whole package and ran out of time, issue #20). `heavy-mutate.sh` refuses to start outside GitHub Actions, like the other heavy scripts (TC-134). Known limit: a nested package folder is reached by every shard; `internal/gate` has none, and the next nightly run's reports show each shard's files (checked at release) |
-| E-141 | A mutant turns a loop into one that never ends, or one that grows memory without end (the 2026-12-15 hand-started heavy run 49439355589: shard 2's runner starved and lost its logs twice; shards 1 and 3 had timed-out mutants, which `--fail-on=timed-out` fails; shard 4 passed) | The loops that timed out or ran away (in `hookspath.go`, `hookspath_lex.go`, `rust_attrs.go`, `lints.go`, `build_tools.go`, `build_tools_cfg.go`, and `slug.go`) now move their index only through `range`, iterators, or a compare-only next index, so no single operator change can unbind them (`L-036`, `L-050`); other gate loops that still step by hand (for example `toml_value.go` `member` and `freeze_tools.go`) rely on the cap below and are rewritten when a heavy run shows one timing out; `heavy-mutate.sh` caps each process at 6 GiB of address space (`ulimit -v`), as a backstop: a runaway that reaches the cap crashes its own test, which the tool counts as killed, and the job and its logs survive; one that grows slowly may still reach the 2-minute mutant timeout first and fail as timed out, which is why the loops themselves are bounded (TC-227) |
+| E-134 | A fresh clone or CI has no `.cache/go-shards/times.txt`, or it holds bad lines | Every test weighs 1 s, bad lines are ignored, and every test is still planned into exactly one shard (TC-224) |
+| E-135 | A test was added since the last passing run | It has no time, weighs 1 s, and still runs; `lm-gate gotest` refuses a run that misses any declared test |
+| E-136 | A Tier 2 stamp is forged, copied from another tree, platform, or Go, git, or Bash version, carries a coverage below 95.0%, or the vault key is missing | The check fails and Tier 2 runs in full; a stamp never lowers a gate (TC-221, TC-222) |
+| E-137 | A changed path is in no review domain (an unknown file kind or folder), or is any path other than a plain document (`.md`, `.adoc`, `.txt`) outside every `security-review` scope | `security-review` and `defect-hunting-review` read it, so nothing goes unreviewed (TC-225, TC-226) |
+| E-138 | A commit at or before the receipt-format baseline carries an A1A6 receipt | It is checked by the frozen A1A6 rules; after the baseline, an A1A6 receipt is stale and is signed again (TC-223) |
+| E-139 | A machine has too few cores for every shard and the other packages at once, or a shard's name pattern grows too long for a Windows command line | Shards are capped, the other packages run after the gate shards when two processes do not fit, and a pattern over 30,000 characters fails before any test runs, telling the user to raise the shard count, or that the cores cap it (TC-224) |
+| E-140 | One mutation run over the whole gate package outgrows the 90-minute heavy job (the 2026-12-14 nightly run was cancelled at 90 minutes; the step had taken 50 minutes before) | The `mutation` job runs 4 shards at once, each on about a quarter of the files, and every shard keeps the 95% thresholds; a shard that fails or times out fails its own job and the report job opens its issue; a plan that cannot be made stops the shard before the tool runs, so no shard silently mutates every file, and a package in the mutation list with no non-test Go file, the root package `.`, or a file name with any character outside `A-Za-z0-9_.-` (a space included), or any answer but a clean one from `grep` while the names are checked (exit 2 when it fails), fails every shard closed rather than being skipped (TC-227). Each shard holds the 95% thresholds on its own share, which is stricter than one package-wide threshold, never looser. Files that cannot build on the runner (such as `_windows.go`) are left out by the tool in every shard, as before. Gremlins v0.8.0 walks the package folder it is given and matches each exclude pattern against the path inside that folder (`a.go`, not `internal/gate/a.go`), so each pattern is the file name after a start or a slash, `(^|/)a\.go$`, which matches `a.go` and also `internal/gate/a.go` but never `xa.go`; a test replays that rule on every shard's plan (the hand-started heavy run 49413202474 on 2026-12-14 showed that module-root patterns matched nothing, so every shard mutated the whole package and ran out of time, issue #20). `heavy-mutate.sh` refuses to start outside GitHub Actions, like the other heavy scripts (TC-134). Known limit: a nested package folder is reached by every shard; `internal/gate` has none, and the next nightly run's reports show each shard's files (checked at release) |
+| E-141 | A mutant turns a loop into one that never ends, or one that grows memory without end (the 2026-12-15 hand-started heavy run 49439355589: shard 2's runner starved and lost its logs twice; shards 1 and 3 had timed-out mutants, which `--fail-on=timed-out` fails; shard 4 passed) | The loops that timed out or ran away (in `hookspath.go`, `hookspath_lex.go`, `rust_attrs.go`, `lints.go`, `build_tools.go`, `build_tools_cfg.go`, and `slug.go`) now move their index only through `range`, iterators, or a compare-only next index, so no single operator change can unbind them (`L-036`, `L-050`); other gate loops that still step by hand (for example `toml_value.go` `member` and `freeze_tools.go`) rely on the cap below and are rewritten when a heavy run shows one timing out; `heavy-mutate.sh` caps each process at 6 GiB of address space (`ulimit -v`), as a backstop: a runaway that reaches the cap crashes its own test, which the tool counts as killed, and the job and its logs survive while the runner's memory holds one capped process per worker (2 workers on the 4-core, 16 GB runner); one that grows slowly may still reach the 2-minute mutant timeout first and fail as timed out, which is why the loops themselves are bounded (TC-227) |
 | E-142 | A package-level constant or variable joins strings or numbers with an operator (the 2026-12-15 hand-started heavy run 49466851144: shard 2 scored 94.52% mutant coverage, and 28 of its 34 uncovered mutants were `+` or `*` signs in such initializers) | Go's coverage never counts a package-level initializer, so the mutation tool reports each operator in one as not covered: a mutant of a text `+` could not compile, and a mutant of a number (such as `2 * time.Hour` to `2 / time.Hour`) would compile but sits where no test's coverage is counted; the gate writes those values with no operator (`cat` for text, a literal with a comment for a duration or a size), so the tool makes no mutant there and every real mutant stays counted (TC-228) |
 
 ## 6. BDD scenarios
@@ -2656,6 +2763,27 @@ When `lm-gate check --no-compile` runs,
 Then it refuses with "a fork may never change gate files" and names
 the path, and the owner re-authors any wanted change by hand.
 
+**BDD-37: The push does not run Tier 2 twice.**
+Given the author ran `scripts/tier2.sh` and it passed on tree T,
+When the commit is pushed and the pre-push hook runs Tier 2 on T,
+Then the signed stamp for T ends Tier 2 at once with the stamped
+coverage, and any edit, other Go version, or bad stamp runs it in full.
+
+**BDD-38: The tests run as balanced shards.**
+Given the last passing run's test times,
+When Tier 2 or the CI `test` job runs,
+Then `internal/gate` runs as parallel shards dealt longest test first,
+and `lm-gate gotest` still refuses any test that failed, skipped, or
+never ran.
+
+**BDD-39: A reviewer reads only its own domain.**
+Given a change to `internal/gate/objects.go` and `docs/user-manual.md`,
+When `lm-gate needed` and `needed --paths` run,
+Then `security-review` reads the Go file, `documentation` reads the
+manual and the Go file's doc comments, `operator-ux-review` reads the
+manual, no UI, API, or database reviewer is woken, and the six canaries
+read the whole change.
+
 ## 7. Clean-room implementation notes
 
 - The gate rules are derived from the owner's instructions and the old
@@ -2665,6 +2793,13 @@ the path, and the owner re-authors any wanted change by hand.
   text is rewritten for this stack.
 - HMAC-SHA256, SHA-256 tree hashes, and JSON receipts use standard
   algorithms. No third-party gate framework is copied.
+- The test shard plan (`scripts/go-shards.sh`) and the mutation shard
+  plan (`scripts/mutate-shard.sh`) use the textbook
+  longest-processing-time-first rule for spreading jobs over machines
+  (R. L. Graham, "Bounds on Multiprocessing Timing Anomalies",
+  SIAM Journal on Applied Mathematics 17(2), 1969). The rule is public
+  knowledge; the scripts are written in our own words, and no scheduler
+  code is copied.
 - The tools the gate invokes are separate programs. It does not link
   or redistribute them: `git` (GPL-2.0), `go` (BSD-3-Clause), `gh`
   (GitHub CLI, MIT), `bash`,
@@ -2750,10 +2885,10 @@ the path, and the owner re-authors any wanted change by hand.
 | REQ-00-021 | Mutation at least 95% in Go (`gremlins`), Rust (`cargo-mutants`), and TypeScript (`@stryker-mutator/core`), never on more threads than the machine has (Tier 3 nightly/release) | TC-20, TC-87, TC-124, TC-227, TC-228 | E-01, E-68, E-140, E-141, E-142 |
 | REQ-00-022 | Zero suppressions | TC-21 | E-01, E-69 |
 | REQ-00-023 | No hook bypass | TC-22 | E-10 |
-| REQ-00-024 | The A1A6 path-scoped skill gate (up to all 44 skills) on every commit, push, and release | TC-23, TC-165 | E-01 |
+| REQ-00-024 | The A1A7 domain-scoped skill gate (up to all 44 skills) on every commit, push, and release | TC-23, TC-165 | E-01 |
 | REQ-00-025 | 6 builder skills | TC-23 | E-01 |
 | REQ-00-026 | 38 reviewer skills (the 12 baseline, the two process skills, and the 24 domain skills) | TC-23 | E-01 |
-| REQ-00-027 | Medium path-scoped A1A6 selection adds Medium code skills on non-doc changes and specialist domain skills per changed path; releases and fail-closed changes run all 44 skills (§3.2) | TC-133, TC-165, TC-166 | E-01 |
+| REQ-00-027 | Domain-scoped A1A7 selection adds each reviewer only for changed paths in its domain (A1A6 Medium selection is kept frozen for old receipts); releases and fail-closed changes run all 44 skills (§3.2) | TC-133, TC-165, TC-166, TC-226 | E-01, E-137 |
 | REQ-00-028 | Adversarial reviewer is independent | TC-25 | E-01 |
 | REQ-00-029 | Receipt signed with the vault key | TC-24, TC-120 | E-08, E-67 |
 | REQ-00-030 | Receipt bound to the tree hash | TC-24 | E-17 |
@@ -2855,6 +2990,9 @@ the path, and the owner re-authors any wanted change by hand.
 | REQ-00-126 | No candidate code runs on the developer PC before the 44-skill PASS and the owner's written yes: no build, test, resolver, hook, or tool config from it; `lm-gate check --no-compile` starts only Git plumbing; a fork may never change a gate-pinned path, and a changed agent or tool config, risky attribute, or hook token is refused | TC-152, TC-202, TC-203, TC-205, TC-218 | E-91, E-128, E-130 |
 | REQ-00-127 | Before adopt, an untrusted candidate is read only from Git objects in a bare scratch repository under `{CACHE_ROOT}/untrusted/`, twice and byte-identical, without filters; it is never checked out or archived, the working tree is never used as a fallback, and an unsafe name, link, submodule, or tracked cache is refused | TC-204, TC-206, TC-207, TC-208 | E-128 |
 | REQ-00-130 | `lm-gate check --no-compile` exit 0 means "pre-review clean" and is never a receipt pass; its report lists every skipped and deferred check, and no receipt is read or written | TC-209 | E-77 |
+| REQ-00-131 | Tier 2 and the CI `test` job run the Go tests as balanced parallel shards (`scripts/go-shards.sh`), with no CPU overcommit; times only move tests between shards, and `lm-gate gotest` still refuses a failed, skipped, or missing test | TC-224, TC-221 | E-134, E-135, E-139 |
+| REQ-00-132 | A full Tier 2 pass writes a vault-key-signed stamp for the tree, the coverage, and the context of §3.1.1 (platform and Go, git, and Bash versions); a valid stamp ends a later Tier 2 on the same tree at once, and any other state runs it in full | TC-221, TC-222 | E-136 |
+| REQ-00-133 | Gate A1A7 wakes each reviewer only for changed paths in its own domain, gives each reviewer its own paths (`lm-gate needed --paths`, `needed-paths.txt`), sends a path in no domain to the security and defect reviewers, and keeps the frozen A1A6 rules for A1A6 receipts at or before the baseline | TC-223, TC-225, TC-226 | E-137, E-138 |
 
 ## 9. Open questions
 

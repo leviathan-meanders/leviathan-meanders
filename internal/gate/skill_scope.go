@@ -2,8 +2,8 @@
 package gate
 
 import (
-	"fmt"
 	"path"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -16,155 +16,10 @@ type NeededSkill struct {
 	Reason string
 }
 
-type skillRule struct {
-	skill    string
-	prefixes []string
-	substrs  []string
-	suffixes []string
-	bases    []string
-	exacts   []string
-}
-
 var strongReviewers = map[string]bool{
 	"spec-compliance-review": true, "code-review": true,
 	"adversarial-review": true, "security-review": true,
 	misraReview: true,
-}
-
-var mediumCodeSkills = []string{
-	"security-review", "defect-hunting-review", "regression-review",
-	"architecture-review", "maintainability-review",
-	"separation-of-concerns", "resilience-fault-review",
-	"observability-review", "policy-guardrail-review",
-}
-
-var docExcludedPrefixes = []string{
-	".opencode/", "plugins/", "contracts/", ".github/", "scripts/",
-	"internal/", "cmd/", "modules/", "engine_rust/", "engine_cuda/",
-	"proofs/", "ui/", "wp-plugin/", "xenforo-addon/", "installer/",
-	"specs/", "tests/", "migrations/", "third_party/",
-}
-
-var docExcludedBases = []string{
-	"agents.md", "claude.md", "gemini.md", "license", "notice",
-	"license.txt", "notice.txt",
-}
-
-var areaSkillRules = []skillRule{
-	{skill: "privacy-redaction-review",
-		prefixes: []string{"modules/", "cmd/", "ui/", "plugins/",
-			"wp-plugin/", "xenforo-addon/", "contracts/", "specs/",
-			"tests/", "engine_rust/", "scripts/"},
-		substrs: []string{"deny", "secret", "redact", "privacy"}},
-	{skill: "tdd-review",
-		prefixes: []string{"tests/", "scripts/heavy-", "modules/",
-			"cmd/", "engine_rust/", "engine_cuda/", "ui/",
-			"wp-plugin/", "xenforo-addon/"},
-		suffixes: []string{"_test.go", "_test.rs", ".spec.ts",
-			".test.ts", "test.php"},
-		exacts: []string{"scripts/tier2.sh"}},
-	{skill: "qa-review",
-		prefixes: []string{"cmd/", "modules/", "ui/", "installer/",
-			"plugins/", "wp-plugin/", "xenforo-addon/",
-			".github/workflows/"}},
-	{skill: "fuzz-parser-review",
-		prefixes: []string{"engine_rust/", "wp-plugin/", "xenforo-addon/",
-			"modules/mod_corpus/", "modules/mod_telemetry/",
-			"modules/mod_gate/"},
-		substrs: []string{"fuzz", "parse", "decode", "lexer", "token"}},
-	{skill: "race-conditions-review",
-		prefixes: []string{"cmd/", "modules/", "engine_rust/",
-			"engine_cuda/"},
-		substrs: []string{"race", "lock", "sync", "async", "http",
-			"freeze_gh"}},
-	{skill: "concurrency-idempotency-review",
-		prefixes: []string{"cmd/", "modules/", "engine_rust/",
-			"engine_cuda/", ".github/workflows/"}},
-	{skill: "performance-review",
-		prefixes: []string{"engine_rust/", "engine_cuda/",
-			"modules/mod_corpus/", "modules/mod_graph/",
-			"modules/mod_discover/", "modules/mod_learn/",
-			"modules/mod_gate/", "modules/mod_shell/", "ui/"},
-		substrs: []string{"bench"},
-		exacts:  []string{"docs/performance.md"}},
-	{skill: "scalability-review",
-		prefixes: []string{"engine_rust/", "engine_cuda/",
-			"modules/mod_corpus/", "modules/mod_graph/",
-			"modules/mod_discover/", "modules/mod_ledger/",
-			"modules/mod_learn/", "modules/mod_gate/",
-			"modules/mod_telemetry/"},
-		substrs: []string{"bench"}},
-	{skill: "frontend-state-review",
-		prefixes: []string{"ui/"},
-		suffixes: []string{".ts", ".tsx", ".html", ".css", ".scss"}},
-	{skill: "accessibility-i18n-review",
-		prefixes: []string{"ui/", "wp-plugin/", "xenforo-addon/"},
-		suffixes: []string{".html", ".css", ".scss"}},
-	{skill: "operator-ux-review",
-		prefixes: []string{"ui/", "cmd/", "installer/", "plugins/",
-			"wp-plugin/", "xenforo-addon/"},
-		exacts: []string{"docs/user-manual.md"}},
-	{skill: "web-app-runtime-review",
-		prefixes: []string{"cmd/", "installer/", "modules/mod_shell/",
-			"ui/", "scripts/lm"}},
-	{skill: "api-contract-review",
-		prefixes: []string{"contracts/", "cmd/", "modules/mod_shell/",
-			"modules/mod_bridge/", "plugins/", "wp-plugin/",
-			"xenforo-addon/"}},
-	{skill: "database-review",
-		prefixes: []string{"migrations/", "modules/mod_corpus/",
-			"modules/mod_graph/", "modules/mod_ledger/",
-			"modules/mod_discover/", "modules/mod_learn/",
-			"modules/mod_telemetry/", "modules/mod_shell/",
-			"modules/mod_gate/", "modules/mod_bridge/"},
-		suffixes: []string{".sql"}},
-	{skill: "storage-backup-review",
-		prefixes: []string{"migrations/", "installer/",
-			"modules/mod_shell/", "modules/mod_corpus/",
-			"modules/mod_ledger/", "internal/gate/cache",
-			"internal/gate/receipt"},
-		suffixes: []string{".sql"},
-		exacts: []string{"scripts/pin-gate.sh",
-			".github/workflows/cache-prune.yml"}},
-	{skill: "caching-consistency-review",
-		prefixes: []string{"modules/mod_corpus/", "modules/mod_graph/",
-			"modules/mod_discover/", "modules/mod_learn/",
-			"modules/mod_shell/", "internal/gate/cache"},
-		exacts: []string{".github/workflows/cache-prune.yml"}},
-	{skill: "ml-ranking-eval-review",
-		prefixes: []string{"modules/mod_learn/", "modules/mod_discover/",
-			"engine_rust/"}},
-	{skill: "candidate-evolution",
-		prefixes: []string{"modules/mod_learn/", "docs/evolution/"}},
-	{skill: "clean-room-ip-review",
-		prefixes: []string{"engine_rust/", "engine_cuda/", "proofs/",
-			"third_party/", "specs/", "docs/methods/",
-			"modules/mod_discover/", "modules/mod_gate/"},
-		bases: []string{"go.mod", "go.sum", "cargo.toml", "cargo.lock",
-			"package.json", "pnpm-lock.yaml", "license", "notice",
-			"license.txt", "notice.txt"}},
-	{skill: "supply-chain-license-review",
-		prefixes: []string{".github/workflows/", "installer/",
-			"scripts/pin-", ".goreleaser", "scripts/hooks/", ".cargo/",
-			"third_party/"},
-		suffixes: []string{".bzl"},
-		bases: []string{"go.mod", "go.sum", "cargo.toml", "cargo.lock",
-			"package.json", "pnpm-lock.yaml", "composer.json",
-			"composer.lock", "license", "notice", "license.txt",
-			"notice.txt", "rust-toolchain", "rust-toolchain.toml",
-			".buckconfig", "buck", "clippy.toml", ".clippy.toml",
-			"deny.toml", ".deny.toml", "audit.toml", ".audit.toml",
-			"rustfmt.toml", ".rustfmt.toml", "lefthook.yml",
-			"lean-toolchain", "lake-manifest.json"},
-		exacts: []string{"scripts/gate.sh"}},
-	{skill: "xenforo-connector-review",
-		prefixes: []string{"xenforo-addon/", "modules/mod_bridge/",
-			"modules/mod_telemetry/", "contracts/plugin-suggestion"},
-		substrs: []string{"xenforo"}},
-	{skill: "wordpress-connector-review",
-		prefixes: []string{"wp-plugin/", "modules/mod_bridge/",
-			"modules/mod_telemetry/", "contracts/plugin-suggestion"},
-		substrs: []string{"wordpress", "wp-", "wp_"}},
 }
 
 func modelTier(name string) string {
@@ -181,18 +36,6 @@ func addSkill(need map[string]string, name, reason string) {
 	if need[name] == "" {
 		need[name] = reason
 	}
-}
-
-func isDocExt(lp string) bool {
-	return strings.HasSuffix(lp, ".md") ||
-		strings.HasSuffix(lp, ".adoc") || strings.HasSuffix(lp, ".txt")
-}
-
-func isDocOnlyPath(lp string) bool {
-	if !isDocExt(lp) || hasAnyPrefix(lp, docExcludedPrefixes) {
-		return false
-	}
-	return !hasAnyExact(path.Base(lp), docExcludedBases)
 }
 
 func hasAnyPrefix(s string, list []string) bool {
@@ -249,36 +92,178 @@ func hasAnyExact(s string, list []string) bool {
 	return false
 }
 
-func matchesRule(lp, base string, r skillRule) bool {
-	return hasAnyPrefix(lp, r.prefixes) ||
-		hasAnySubstr(lp, r.substrs) ||
-		hasAnySuffix(lp, r.suffixes) ||
-		hasAnyExact(base, r.bases) ||
-		hasAnyExact(lp, r.exacts)
+// hasAnyDirSeg reports whether any folder name in the slash path p
+// (not the file name) equals one of segs. Example: "a/testdata/b.go"
+// has the folder "testdata"; "mytestdata/b.go" does not.
+func hasAnyDirSeg(p string, segs []string) bool {
+	if len(segs) == 0 {
+		return false
+	}
+	parts := strings.Split(p, "/")
+	for _, dir := range parts[:len(parts)-1] {
+		if hasAnyExact(dir, segs) {
+			return true
+		}
+	}
+	return false
 }
 
-func addPathSkills(need map[string]string, p string) {
+// ruleKindOK reports whether the lower-case path lp has a kind that
+// rule r accepts: any code file when r.code is set, or one of r.kinds.
+// No kinds and no code flag means any file.
+func ruleKindOK(lp string, r skillRule) bool {
+	if r.code && isCodeFile(lp) {
+		return true
+	}
+	if len(r.kinds) == 0 {
+		return !r.code
+	}
+	return hasAnySuffix(lp, r.kinds)
+}
+
+// matchesRule reports whether the lower-case path lp, with base name
+// base, is in the domain of rule r (see skillRule).
+func matchesRule(lp, base string, r skillRule) bool {
+	if hasAnyPrefix(lp, r.excludes) || hasAnySuffix(lp, r.exclKinds) ||
+		hasAnyExact(base, r.exclKinds) || hasAnyDirSeg(lp, r.exclSegs) {
+		return false
+	}
+	if hasAnyExact(lp, r.exacts) || hasAnyExact(base, r.bases) {
+		return true
+	}
+	kindOK := ruleKindOK(lp, r)
+	if len(r.scopes) > 0 && hasAnyPrefix(lp, r.scopes) && kindOK {
+		return true
+	}
+	if len(r.scopes) == 0 && (len(r.kinds) > 0 || r.code) && kindOK {
+		return true
+	}
+	return len(r.tokens) > 0 && hasAnySubstr(lp, r.tokens) &&
+		(len(r.tokScopes) == 0 || hasAnyPrefix(lp, r.tokScopes))
+}
+
+// unscopedSkills run when a path is in no review domain, so an unknown
+// kind of file is still read by a security and a defect reviewer.
+var unscopedSkills = []string{"security-review", "defect-hunting-review"}
+
+// pathDomains returns each reviewer whose domain holds p, in rule
+// order, or nil when p is in no review domain.
+func pathDomains(p string) []string {
 	lp := strings.ToLower(p)
-	if isDocOnlyPath(lp) {
-		addSkill(need, "documentation",
-			"documentation change ("+showPath(p)+")")
-	} else {
-		codeReason := "code change (" + showPath(p) + ")"
-		for _, s := range mediumCodeSkills {
-			addSkill(need, s, codeReason)
-		}
-		if isDocExt(lp) || strings.HasPrefix(lp, ".opencode/") {
-			addSkill(need, "documentation",
-				"documentation change ("+showPath(p)+")")
-		}
-	}
 	base := path.Base(lp)
-	areaReason := "area path changed (" + showPath(p) + ")"
-	for _, r := range areaSkillRules {
-		if matchesRule(lp, base, r) {
-			addSkill(need, r.skill, areaReason)
+	var out []string
+	for _, rules := range [][]skillRule{codeRules, areaRules,
+		domainRules} {
+		for _, r := range rules {
+			if matchesRule(lp, base, r) && !slices.Contains(out, r.skill) {
+				out = append(out, r.skill)
+			}
 		}
 	}
+	return out
+}
+
+// addPathSkills adds every reviewer pathReviewers(p) names, with a
+// reason that says why: a domain reviewer, the fallback for a path in
+// no domain, or the fallback for code outside the security domains.
+func addPathSkills(need map[string]string, p string) {
+	domains := pathDomains(p)
+	for _, s := range pathReviewers(p) {
+		reason := "domain path changed (" + showPath(p) + ")"
+		switch {
+		case len(domains) == 0:
+			reason = "path in no review domain (" + showPath(p) + ")"
+		case !slices.Contains(domains, s):
+			reason = "code path outside the security domains (" +
+				showPath(p) + ")"
+		}
+		addSkill(need, s, reason)
+	}
+}
+
+// extraCodeKinds names code files that IsSource misses: Lean proofs
+// (spec 00 §3.2 names Lean and Starlark as code).
+var extraCodeKinds = []string{".lean"}
+
+// isCodeFile is the one definition of "a code file" for the review
+// domains (spec 00 §3.2, REQ-00-133): the gate's source list
+// (IsSource, which holds BUCK), plus the codeKinds it lacks (.c, .js,
+// .mjs, .cjs) and extraCodeKinds (.lean). Every "any code" rule uses
+// it, so a language added to IsSource reaches every such reviewer at
+// once.
+// Example: "BUCK", "a.go", and "proofs/a.lean" are; "a.md" is not.
+func isCodeFile(p string) bool {
+	lp := strings.ToLower(p)
+	return IsSource(p) || hasAnySuffix(lp, codeKinds) ||
+		hasAnySuffix(lp, extraCodeKinds)
+}
+
+// isPlainDoc reports whether p is a plain document (docKinds: .md,
+// .adoc, .txt). Example: "docs/a.md" is; "installer/linux/postinst"
+// and "ui/logo.png" are not.
+func isPlainDoc(p string) bool {
+	return hasAnySuffix(strings.ToLower(p), docKinds)
+}
+
+// outsideSecurity reports whether p, whose domain reviewers are
+// skills, is not a plain document and is outside every security
+// domain. It is deny-by-default: any file kind that is not a plain
+// document counts, so an unknown kind (an extensionless install
+// script, an image, a data file) cannot slip past. A catch-all rule
+// (such as separation-of-concerns) must not hide such a path from the
+// security and defect reviewers (E-137). Example:
+// "installer/linux/postinst", "tools/x.go", and "ui/logo.png" are
+// outside; "internal/gate/a.go" and "docs/a.md" are not.
+func outsideSecurity(p string, skills []string) bool {
+	return !isPlainDoc(p) && !slices.Contains(skills, "security-review")
+}
+
+// pathReviewers returns every reviewer that must read p: its domain
+// reviewers, or unscopedSkills when it is in no domain, plus
+// unscopedSkills when outsideSecurity holds.
+func pathReviewers(p string) []string {
+	skills := pathDomains(p)
+	if len(skills) > 0 && !outsideSecurity(p, skills) {
+		return skills
+	}
+	out := slices.Clone(skills)
+	for _, s := range unscopedSkills {
+		if !slices.Contains(out, s) {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+// NeededPaths maps each needed reviewer to the changed paths it must
+// read (REQ-00-133). The canaries, and every reviewer of a full or
+// fail-closed sweep, read the whole change: nil means every path.
+// Pinned builders read nothing. Example: the documentation reviewer
+// of a Go and Markdown change reads only the Markdown.
+func NeededPaths(idx *Index, full bool) map[string][]string {
+	need := requiredFor(idx)
+	whole := full || misraWhy(idx) != ""
+	if full {
+		need = requiredAll(idx)
+	}
+	out := map[string][]string{}
+	for name := range need {
+		if !builderNames[name] && (whole || canaryNames[name] ||
+			name == misraReview) {
+			out[name] = nil
+		}
+	}
+	if whole {
+		return out
+	}
+	for _, p := range idx.Changed {
+		for _, s := range pathReviewers(p) {
+			if !canaryNames[s] {
+				out[s] = append(out[s], p)
+			}
+		}
+	}
+	return out
 }
 
 func waveRank(w string) int {
@@ -314,14 +299,4 @@ func NeededSkills(idx *Index, full bool) []NeededSkill {
 		return out[i].Name < out[j].Name
 	})
 	return out
-}
-
-// FormatNeeded formats needed skills as plain pipe-delimited lines.
-func FormatNeeded(list []NeededSkill) string {
-	var b strings.Builder
-	for _, s := range list {
-		fmt.Fprintf(&b, "%s | %s | %s | %s\n", s.Name, s.Wave,
-			s.Tier, s.Reason)
-	}
-	return b.String()
 }

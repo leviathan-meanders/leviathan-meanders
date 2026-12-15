@@ -82,14 +82,15 @@ jobs:
         run: go vet ./...
       # The -json events are the skip authority: lm-gate gotest prints
       # every failure, refuses every skipped test by name, and refuses
-      # every declared test that never ran.
+      # every declared test that never ran. The tests run as parallel
+      # shards (scripts/go-shards.sh, spec 00 REQ-00-131).
       - name: Test
         shell: bash
         run: |
           export GOFLAGS=
           mkdir -p .cache
           status=0
-          go test -json -count=1 -timeout=18m ./... > .cache/test.json ||
+          "$BASH" scripts/go-shards.sh .cache/test.json "" 18m ||
             status=$?
           go run ./cmd/lm-gate gotest .cache/test.json
           exit "$status"

@@ -26,6 +26,7 @@ func TestEverySkillReachable(t *testing.T) {
 		"migrations/001.sql",
 		"go.mod",
 		".github/workflows/heavy.yml",
+		"cmd/lm/main.go",
 	}
 	got := requiredSkills(samples)
 	for _, s := range allSkills() {
@@ -152,27 +153,50 @@ func TestDocAndExcludedPathScopes(t *testing.T) {
 				got[c.wantExtra], got["security-review"])
 		}
 	}
+}
+
+// TC-226: A1A7 domain triggers (REQ-00-133): each path wakes the
+// reviewers whose domain holds it, and no code reviewer reads plain
+// text.
+func TestNonDocDomainScopes(t *testing.T) {
+	t.Parallel()
 	nonDocCases := []struct {
-		path, area string
+		path      string
+		want, not []string
 	}{
-		{"AGENTS.md", "documentation"},
-		{"specs/00-gates.md", "documentation"},
-		{".opencode/a.md", "documentation"},
-		{".opencode/config.json", "documentation"},
-		{"plugins/a.md", "qa-review"},
-		{"scripts/a.txt", "documentation"},
-		{"wp-plugin/readme.txt", "wordpress-connector-review"},
-		{"tests/fixtures/secret.txt", "privacy-redaction-review"},
-		{"migrations/README.md", "database-review"},
-		{"third_party/LICENSE.txt", "clean-room-ip-review"},
+		{"AGENTS.md", []string{"security-review", "documentation"},
+			[]string{"defect-hunting-review"}},
+		{"specs/00-gates.md", []string{"security-review",
+			"documentation", "clean-room-ip-review",
+			"privacy-redaction-review"}, []string{"defect-hunting-review",
+			"maintainability-review"}},
+		{".opencode/a.md", []string{"security-review", "documentation"},
+			[]string{"defect-hunting-review"}},
+		{".opencode/config.json", []string{"security-review"}, nil},
+		{"plugins/a.md", []string{"security-review", "documentation",
+			"qa-review"}, nil},
+		{"scripts/a.txt", []string{"security-review", "documentation"},
+			[]string{"separation-of-concerns"}},
+		{"wp-plugin/readme.txt", []string{"security-review",
+			"documentation", "wordpress-connector-review"}, nil},
+		{"tests/fixtures/secret.txt", []string{
+			"privacy-redaction-review", "documentation"}, nil},
+		{"migrations/README.md", []string{"database-review",
+			"documentation"}, nil},
+		{"third_party/LICENSE.txt", []string{"clean-room-ip-review",
+			"supply-chain-license-review"}, []string{"documentation"}},
 	}
 	for _, c := range nonDocCases {
 		got := requiredSkills([]string{c.path})
-		if got["security-review"] == "" || got["documentation"] == "" ||
-			got[c.area] == "" {
-			t.Errorf("%s: sec=%q doc=%q area(%s)=%q", c.path,
-				got["security-review"], got["documentation"], c.area,
-				got[c.area])
+		for _, s := range c.want {
+			if got[s] == "" {
+				t.Errorf("%s must trigger %s", c.path, s)
+			}
+		}
+		for _, s := range c.not {
+			if got[s] != "" {
+				t.Errorf("%s must not trigger %s", c.path, s)
+			}
 		}
 	}
 }
@@ -223,7 +247,7 @@ var hardenedGapCases = []struct{ path, want string }{
 	{"specs/01.md", "privacy-redaction-review"},
 	{"tests/a.go", "privacy-redaction-review"},
 	{"engine_rust/a.rs", "privacy-redaction-review"},
-	{"scripts/a.sh", "privacy-redaction-review"},
+	{"scripts/redact.sh", "privacy-redaction-review"},
 	{"modules/mod_shell/a.go", "database-review"},
 	{"modules/mod_gate/a.go", "database-review"},
 	{"modules/mod_bridge/a.go", "database-review"},
@@ -243,8 +267,11 @@ var hardenedGapCases = []struct{ path, want string }{
 	{"third_party/lib/a.c", "supply-chain-license-review"},
 	{"composer.json", "supply-chain-license-review"},
 	{"composer.lock", "supply-chain-license-review"},
-	{"modules/mod_telemetry/a.go", "xenforo-connector-review"},
-	{"modules/mod_telemetry/a.go", "wordpress-connector-review"},
+	{"modules/mod_bridge/a.go", "xenforo-connector-review"},
+	{"modules/mod_bridge/a.go", "wordpress-connector-review"},
+	{"modules/mod_telemetry/xenforo.go", "xenforo-connector-review"},
+	{"modules/mod_telemetry/wordpress.go",
+		"wordpress-connector-review"},
 }
 
 func TestSkillScopeHardenedGaps(t *testing.T) {
@@ -260,7 +287,7 @@ func TestSkillScopeHardenedGaps(t *testing.T) {
 	}{
 		{"docs/user-manual.md", 14},
 		{"README.md", 13},
-		{"internal/gate/text.go", 21},
+		{"internal/gate/text.go", 17},
 	}
 	for _, b := range baselines {
 		if got := len(requiredSkills([]string{b.path})); got != b.want {

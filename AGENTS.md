@@ -633,12 +633,14 @@ Reviewer skills:
 
 Two process skills are part of the 38 reviewers (`separation-of-concerns`
 and `documentation`), plus 24 domain reviews in `.opencode/skills/`.
-Since 2026-12-13 (owner decision, Medium profile; `wordpress-connector-review`
-added), commits and pushes use path-scoped domain triggers (`lm-gate needed`
-and `needed-skills.txt` in the review pack), while releases (`lm-gate
+Since 2026-12-14 (owner decision, gate A1A7), commits and pushes wake each
+reviewer only for changed paths in its own domain (`lm-gate needed`,
+`needed-skills.txt`), and each reviewer reads only its own paths
+(`lm-gate needed --paths`, `needed-paths.txt`); a path in no domain goes
+to `security-review` and `defect-hunting-review`. Releases (`lm-gate
 release`, planned, Baby Step 4b; full sweep via `lm-gate needed --full`)
-and fail-closed changes (CUDA code, unknown/doubtful paths,
-links, submodules, or `> 20,000` paths) require **all 44 skills**. Routine
+and fail-closed changes (CUDA code, an unknown change list, doubtful
+paths, links, submodules, or `> 20,000` paths) require **all 44 skills**. Routine
 checklist reviewers run on a fast model; `spec-compliance-review`,
 `code-review`, `adversarial-review`, `security-review`, and
 `misra-safety-rules/review` use the strong model. **Every required skill
@@ -838,6 +840,9 @@ a written, time-limited waiver, and it must live in `docs/waivers/`.
   `LEFTHOOK_BIN`), is a hook bypass. It is banned like `--no-verify`.
   The gate refuses it in files, and the hook files refuse to run while
   it is set.
+- Running `lm-gate tier2-stamp write` by hand is a hook bypass too,
+  banned like `--no-verify`: only `scripts/tier2.sh` writes a stamp,
+  after a full Tier 2 pass (spec 00 §3.13).
 
 ### 13.1 Advisory pull requests
 

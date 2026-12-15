@@ -10,7 +10,7 @@ import (
 	"testing"
 )
 
-// TC-165, TC-166: A1A6 path-scoped skill selection (Medium profile).
+// TC-165, TC-166: A1A7 domain-scoped skill selection.
 func TestRequiredSkillsScoped(t *testing.T) {
 	t.Parallel()
 	empty := requiredSkills([]string{})
@@ -33,8 +33,9 @@ func TestRequiredSkillsScoped(t *testing.T) {
 		t.Fatalf("README scope mismatch: %v", keys(readme))
 	}
 	code := requiredSkills([]string{"internal/gate/text.go"})
-	if len(code) != 21 || code["security-review"] == "" ||
-		code["architecture-review"] == "" ||
+	// Gate tooling is not app architecture (A1A7, REQ-00-133).
+	if len(code) != 17 || code["security-review"] == "" ||
+		code["architecture-review"] != "" ||
 		code["frontend-state-review"] != "" ||
 		code["database-review"] != "" ||
 		code["xenforo-connector-review"] != "" {

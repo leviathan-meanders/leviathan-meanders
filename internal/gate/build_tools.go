@@ -149,8 +149,8 @@ func collectDLFlags(lines []numberedLine) dlFlags {
 	return f
 }
 
-// notNameRune splits text into words of isNameByte characters.
-// notNameRune: a rune wider than a byte changes when cut to one.
+// notNameRune splits text into isNameByte words; a rune wider than a
+// byte changes when cut to one, so it is never a name byte.
 func notNameRune(r rune) bool {
 	return rune(byte(r)) != r || !isNameByte(byte(r))
 }

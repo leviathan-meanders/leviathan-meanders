@@ -61,35 +61,45 @@ type badRecord struct {
 // reason Verify gives, so a shape rule cannot be lost unnoticed.
 func runBadRecords(t *testing.T, cases []badRecord) {
 	t.Helper()
+	// Each case signs its own fixture, so the cases run side by side.
 	for _, c := range cases {
-		dir := buildFixture(t)
-		idx, err := LoadIndex(dir)
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			checkBadRecord(t, c)
+		})
+	}
+}
+
+// checkBadRecord signs one faulty receipt and checks Verify's reason.
+func checkBadRecord(t *testing.T, c badRecord) {
+	t.Helper()
+	dir := buildFixture(t)
+	idx, err := LoadIndex(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gate := c.gate
+	if gate == "" {
+		gate = gateVersion
+	}
+	recs := skillRecords(t, dir, idx)
+	if c.gate != "" {
+		recs = allSkillRecords(t, dir, idx)
+	}
+	rec := Receipt{Tree: TreeHash(idx), Verdict: "PASS",
+		Author: "author", Gate: gate, Platform: "x",
+		Waves: []string{"w"}, Skills: recs}
+	c.bad(&rec)
+	writeRawReceipt(t, dir, rec)
+	err = verifyGate(dir, idx, gate, needForGate(gate, idx))
+	if c.want == "" {
 		if err != nil {
-			t.Fatal(err)
+			t.Errorf("%s: got %v, want a pass", c.name, err)
 		}
-		gate := c.gate
-		if gate == "" {
-			gate = gateVersion
-		}
-		recs := skillRecords(t, dir, idx)
-		if c.gate != "" {
-			recs = allSkillRecords(t, dir, idx)
-		}
-		rec := Receipt{Tree: TreeHash(idx), Verdict: "PASS",
-			Author: "author", Gate: gate, Platform: "x",
-			Waves: []string{"w"}, Skills: recs}
-		c.bad(&rec)
-		writeRawReceipt(t, dir, rec)
-		err = verifyGate(dir, idx, gate, needForGate(gate, idx))
-		if c.want == "" {
-			if err != nil {
-				t.Errorf("%s: got %v, want a pass", c.name, err)
-			}
-			continue
-		}
-		if err == nil || err.Error() != c.want {
-			t.Errorf("%s: got %v, want %q", c.name, err, c.want)
-		}
+		return
+	}
+	if err == nil || err.Error() != c.want {
+		t.Errorf("%s: got %v, want %q", c.name, err, c.want)
 	}
 }
 
@@ -164,7 +174,7 @@ func TestVerifyGateRefusesExtraRecord(t *testing.T) {
 	writeRawReceipt(t, dir, rec)
 	err = verifyGate(dir, idx, gateVersion, requiredFor(idx))
 	if err == nil || !strings.Contains(err.Error(),
-		`"misra-safety-rules/review" was not needed by gate A1A6`) {
+		`"misra-safety-rules/review" was not needed by gate `+gateVersion) {
 		t.Fatalf("an unneeded record must be refused: %v", err)
 	}
 }
@@ -363,7 +373,7 @@ func TestValidateReviewsRefusesExtra(t *testing.T) {
 			misraRecord(t, dir, idx))}
 	err := validateReviews(dir, idx, &rev)
 	if err == nil || !strings.Contains(err.Error(),
-		`"misra-safety-rules/review" was not needed by gate A1A6`) {
+		`"misra-safety-rules/review" was not needed by gate `+gateVersion) {
 		t.Fatalf("an unneeded record must be refused: %v", err)
 	}
 }

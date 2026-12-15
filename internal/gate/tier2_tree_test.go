@@ -13,12 +13,50 @@ import (
 	"time"
 )
 
+// fakeTier2Go stands in for go. It answers go env, the lm-gate
+// tier2-stamp calls (STAMP_OUT is what check prints; empty fails it;
+// STAMP_NOISE adds go run's "exit status 1" line to stderr; write
+// lines go to STAMP_LOG, and STAMP_WRITEFAIL fails the write), go
+// list, and the shard runs of scripts/go-shards.sh (STAMP_TESTFAIL
+// fails them; STAMP_COVER sets the coverage). The one -list call logs
+// the env and makes the MIDRUN edits, so they happen once while
+// Tier 2 runs.
 const fakeTier2Go = `#!/usr/bin/env bash
 set -eu
+case "${1:-} ${2:-}" in
+  "env GOOS") echo linux; exit 0 ;;
+  "env GOARCH") echo amd64; exit 0 ;;
+  "env GOVERSION") echo go1.27.5; exit 0 ;;
+esac
+if [ "${1:-}" = "run" ]; then
+  case " $* " in
+    *" tier2-stamp check "*)
+      if [ -n "${STAMP_NOISE:-}" ]; then
+        echo "tier2-stamp: no stamp" >&2
+        echo "exit status 1" >&2; exit 1
+      fi
+      [ -n "${STAMP_OUT:-}" ] || exit 1
+      echo "$STAMP_OUT"; exit 0 ;;
+    *" tier2-stamp write "*)
+      [ -z "${STAMP_WRITEFAIL:-}" ] || exit 1
+      echo "$*" >> "$STAMP_LOG"; exit 0 ;;
+  esac
+  exit 0
+fi
+if [ "${1:-}" = "list" ]; then echo example.com/x; exit 0; fi
 if [ "${1:-}" = "test" ]; then
-  printf 'TMPDIR=%s\nGOTMPDIR=%s\nGIT_CEILING_DIRECTORIES=%s\n' \
-    "${TMPDIR:-}" "${GOTMPDIR:-}" \
-    "${GIT_CEILING_DIRECTORIES:-}" > "$ENV_LOG"
+  list=""
+  for a in "$@"; do
+    case "$a" in
+      -list) list=1 ;;
+      -coverprofile=*) printf 'mode: set\n' > "${a#-coverprofile=}" ;;
+    esac
+  done
+  if [ -n "$list" ]; then
+    printf 'TMPDIR=%s\nGOTMPDIR=%s\nGIT_CEILING_DIRECTORIES=%s\n' \
+      "${TMPDIR:-}" "${GOTMPDIR:-}" \
+      "${GIT_CEILING_DIRECTORIES:-}" > "$ENV_LOG"
+  fi
   case "${TMPDIR:-}" in
     */.cache/tmp) ;;
     *) echo "bad TMPDIR: ${TMPDIR:-}" >&2; exit 99 ;;
@@ -27,19 +65,25 @@ if [ "${1:-}" = "test" ]; then
     */.cache/tmp|*\\.cache\\tmp) ;;
     *) echo "bad GOTMPDIR: ${GOTMPDIR:-}" >&2; exit 99 ;;
   esac
-  if [ -n "${MIDRUN_EDIT:-}" ]; then
+  if [ -n "$list" ]; then
+    printf 'TestA\nok\n'
+  fi
+  if [ -n "$list" ] && [ -n "${MIDRUN_EDIT:-}" ]; then
     printf 'package main\n\nfunc edited() {}\n' > "$REPO_DIR/main.go"
   fi
-  if [ -n "${MIDRUN_STAGE:-}" ]; then
+  if [ -n "$list" ] && [ -n "${MIDRUN_STAGE:-}" ]; then
     printf 'package main\n\nfunc staged() {}\n' > "$REPO_DIR/main.go"
     git -C "$REPO_DIR" add main.go
   fi
+  [ -n "$list" ] && exit 0
   printf '{"Action":"pass","Package":"example.com/x","Test":"TestA"}\n'
+  [ -z "${STAMP_TESTFAIL:-}" ] || exit 1
   exit 0
 fi
 if [ "${1:-}" = "tool" ] && [ "${2:-}" = "cover" ]; then
-  printf 'example.com/x/main.go:1:\tmain\t98.0%%\n'
-  printf 'total:\t\t\t\t\t(statements)\t98.0%%\n'
+  c="${STAMP_COVER:-98.0}"
+  printf 'example.com/x/main.go:1:\tmain\t%s%%\n' "$c"
+  printf 'total:\t\t\t\t\t(statements)\t%s%%\n' "$c"
   exit 0
 fi
 exit 0
@@ -62,6 +106,12 @@ func newTier2Repo(t *testing.T) (string, string) {
 	writeAt(t, dir, ".gitignore", ".cache/\n")
 	writeAt(t, dir, "go.mod", "module example.com/x\n\ngo 1.27.0\n")
 	writeAt(t, dir, "main.go", "package main\n\nfunc main() {}\n")
+	shards, err := os.ReadFile(filepath.Join("..", "..", "scripts",
+		"go-shards.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeAt(t, dir, "scripts/go-shards.sh", string(shards))
 	runGit(t, dir, "init", "-q")
 	runGit(t, dir, "config", "user.email", "t@example.invalid")
 	runGit(t, dir, "config", "user.name", "t")
@@ -87,10 +137,12 @@ func runTier2Script(t *testing.T, dir, envLog string,
 		return strings.HasPrefix(k, "GIT_") ||
 			strings.HasPrefix(k, "MIDRUN_") ||
 			k == "TMPDIR" || k == "TMP" || k == "TEMP" ||
-			k == "GOTMPDIR" || k == "ENV_LOG" || k == "REPO_DIR"
+			k == "GOTMPDIR" || k == "ENV_LOG" || k == "REPO_DIR" ||
+			strings.HasPrefix(k, "STAMP_")
 	})
 	env = append(env, "PATH="+bin+string(os.PathListSeparator)+
-		os.Getenv("PATH"), "ENV_LOG="+envLog, "REPO_DIR="+dir)
+		os.Getenv("PATH"), "ENV_LOG="+envLog, "REPO_DIR="+dir,
+		"STAMP_LOG="+filepath.Join(filepath.Dir(dir), "stamp.log"))
 	env = append(env, extra...)
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
@@ -203,8 +255,8 @@ func TestTier2TreeDirtyWorktree(t *testing.T) {
 	}
 }
 
-// TestTier2TreeMidRunChange verifies Tier 2 fails if a file is edited
-// or staged during go test (TC-140).
+// TestTier2TreeMidRunChange verifies Tier 2 fails, and writes no stamp,
+// if a file is edited or staged during go test (TC-140, TC-221).
 func TestTier2TreeMidRunChange(t *testing.T) {
 	t.Parallel()
 	dir1, log1 := newTier2Repo(t)
@@ -213,10 +265,48 @@ func TestTier2TreeMidRunChange(t *testing.T) {
 		!strings.Contains(out, "main.go") {
 		t.Fatalf("mid-run edit: exit %d\n%s", code, out)
 	}
+	assertNoStampWrite(t, dir1)
 
 	dir2, log2 := newTier2Repo(t)
 	out, code = runTier2Script(t, dir2, log2, "MIDRUN_STAGE=1")
 	if code == 0 || !strings.Contains(out, "tree changed during Tier 2") {
 		t.Fatalf("mid-run git add: exit %d\n%s", code, out)
+	}
+	assertNoStampWrite(t, dir2)
+}
+
+// TestTier2StampSkipsAndWrites checks the signed Tier 2 stamp: a
+// valid stamp for the tree ends Tier 2 at once with no test run, a
+// junk answer runs it in full, and a full pass writes the stamp for
+// the tree, coverage, and Go context (TC-221, REQ-00-132).
+func TestTier2StampSkipsAndWrites(t *testing.T) {
+	t.Parallel()
+	dir, envLog := newTier2Repo(t)
+	tree := gitTreeHash(t, dir)
+	out, code := runTier2Script(t, dir, envLog, "STAMP_OUT=97.5")
+	want := "Tier 2 passed with 97.5% coverage for tree " + tree +
+		" (signed stamp"
+	if code != 0 || !strings.Contains(out, want) {
+		t.Fatalf("stamped tree: exit %d\n%s", code, out)
+	}
+	if _, err := os.Stat(envLog); err == nil {
+		t.Fatal("a stamped tree must not run go test")
+	}
+	out, code = runTier2Script(t, dir, envLog, "STAMP_OUT=x")
+	if code != 0 || strings.Contains(out, "signed stamp") {
+		t.Fatalf("a junk stamp answer must run Tier 2: exit %d\n%s",
+			code, out)
+	}
+	if _, err := os.Stat(envLog); err != nil {
+		t.Fatal("a junk stamp answer must run go test")
+	}
+	raw, err := os.ReadFile(filepath.Join(filepath.Dir(dir),
+		"stamp.log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), "tier2-stamp write "+tree+
+		" 98.0 linux-amd64-go1.27.5") {
+		t.Fatalf("the full pass must write the stamp: %q", raw)
 	}
 }

@@ -104,12 +104,18 @@ func LoadCommit(root, ref string) (*Index, error) {
 // hasGrafts reports a local info/grafts or shallow file. Either can
 // change or cut a commit's parents without a replace ref, so the
 // change is then not known and every skill must pass. If a path
-// cannot be read, the answer is yes.
+// cannot be read, the answer is yes. One git call asks for both
+// paths, in order.
 func hasGrafts(root string) bool {
-	for _, name := range []string{"info/grafts", "shallow"} {
-		out, err := git(root, "rev-parse", "--git-path", name)
-		p := strings.TrimSpace(out)
-		if err != nil || p == "" {
+	out, err := git(root, "rev-parse", "--git-path", "info/grafts",
+		"--git-path", "shallow")
+	paths := strings.Split(strings.TrimSpace(out), "\n")
+	if err != nil || len(paths) != 2 {
+		return true
+	}
+	for _, p := range paths {
+		p = strings.TrimSpace(p)
+		if p == "" {
 			return true
 		}
 		if !filepath.IsAbs(p) {

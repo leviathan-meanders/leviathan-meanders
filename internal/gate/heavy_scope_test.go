@@ -95,7 +95,7 @@ func scopeAfter(t *testing.T, change func(dir string)) HeavyScope {
 // TC-173: a push tests the changed packages and their importers.
 func TestScopeHeavyPackages(t *testing.T) {
 	t.Parallel()
-	edit := func(rel string) func(string) {
+	edit := func(t *testing.T, rel string) func(string) {
 		body := "x\n"
 		if strings.HasSuffix(rel, ".go") {
 			body = "package " + filepath.Base(filepath.Dir(rel)) + "\n"
@@ -123,20 +123,25 @@ func TestScopeHeavyPackages(t *testing.T) {
 			"./h", "./k"},
 		"e/testdata/gone.go": {"./e", "./h"},
 	}
+	// Each case builds its own repo, so the cases run side by side.
 	for rel, want := range cases {
-		s := scopeAfter(t, edit(rel))
-		if s.Full || !slices.Equal(s.Dirs, want) {
-			t.Errorf("%s: got full=%v %v, want %v", rel, s.Full, s.Dirs,
-				want)
-		}
-		if !slices.Contains(s.Files, showPath(rel)) {
-			t.Errorf("%s: the changed file is not listed: %v", rel,
-				s.Files)
-		}
-	}
-	if s := scopeAfter(t, edit("docs/x.md")); !strings.Contains(
-		s.Reason, "no Go package") {
-		t.Fatalf("a docs push names why it tests nothing: %q", s.Reason)
+		t.Run(rel, func(t *testing.T) {
+			t.Parallel()
+			s := scopeAfter(t, edit(t, rel))
+			if s.Full || !slices.Equal(s.Dirs, want) {
+				t.Errorf("%s: got full=%v %v, want %v", rel, s.Full,
+					s.Dirs, want)
+			}
+			if !slices.Contains(s.Files, showPath(rel)) {
+				t.Errorf("%s: the changed file is not listed: %v", rel,
+					s.Files)
+			}
+			if rel == "docs/x.md" && !strings.Contains(s.Reason,
+				"no Go package") {
+				t.Errorf("a docs push names why it tests nothing: %q",
+					s.Reason)
+			}
+		})
 	}
 }
 
@@ -145,10 +150,12 @@ func TestScopeHeavyPackages(t *testing.T) {
 // each run everything, and every package is listed.
 func TestScopeHeavyFull(t *testing.T) {
 	t.Parallel()
-	edit := func(rel string) func(string) {
-		return func(dir string) { writeAt(t, dir, rel, "x\n") }
+	edit := func(rel string) func(*testing.T, string) {
+		return func(t *testing.T, dir string) {
+			writeAt(t, dir, rel, "x\n")
+		}
 	}
-	cases := map[string]func(string){
+	cases := map[string]func(*testing.T, string){
 		".github/workflows/heavy.yml": edit(".github/workflows/heavy.yml"),
 		"scripts/a.sh":                edit("scripts/a.sh"),
 		".opencode/skills/x/SKILL.md": edit(".opencode/skills/x/SKILL.md"),
@@ -157,7 +164,7 @@ func TestScopeHeavyFull(t *testing.T) {
 		"CLAUDE.md":                   edit("CLAUDE.md"),
 		"AGENTS.md":                   edit("AGENTS.md"),
 		"GEMINI.md":                   edit("GEMINI.md"),
-		"go.mod": func(dir string) {
+		"go.mod": func(t *testing.T, dir string) {
 			writeAt(t, dir, "go.mod", "module example.com/m\n\ngo 1.23\n")
 		},
 		"LICENSE":                     edit("LICENSE"),
@@ -169,12 +176,12 @@ func TestScopeHeavyFull(t *testing.T) {
 		"go.work":                     edit("go.work"),
 		"lefthook.yml":                edit("lefthook.yml"),
 		"Specs/00-gates.md":           edit("Specs/00-gates.md"),
-		"removed package": func(dir string) {
+		"removed package": func(t *testing.T, dir string) {
 			if err := os.Remove(filepath.Join(dir, "e", "e.go")); err != nil {
 				t.Fatal(err)
 			}
 		},
-		"removed submodule": func(dir string) {
+		"removed submodule": func(t *testing.T, dir string) {
 			if err := os.RemoveAll(filepath.Join(dir, "sub")); err != nil {
 				t.Fatal(err)
 			}
@@ -182,25 +189,34 @@ func TestScopeHeavyFull(t *testing.T) {
 		},
 	}
 	for name, change := range cases {
-		s := scopeAfter(t, change)
-		want := []string{"./a", "./b", "./c", "./e", "./f", "./g",
-			"./h", "./k"}
-		path, why := name, ""
-		switch name {
-		case "removed package":
-			want = []string{"./a", "./b", "./c", "./f", "./g", "./h",
-				"./k"}
-			path, why = "e/e.go", "removes a whole Go package"
-		case "removed submodule":
-			path, why = "sub", "is a link or a submodule"
-		}
-		if !s.Full || !slices.Equal(s.Dirs, want) ||
-			!strings.HasPrefix(s.Reason, showPath(path)+" ") ||
-			!strings.Contains(s.Reason, why) ||
-			!slices.Contains(s.Files, showPath(path)) {
-			t.Errorf("%s: want the full run over %v, got %+v", name, want,
-				s)
-		}
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s := scopeAfter(t, func(dir string) { change(t, dir) })
+			checkFullScope(t, name, s)
+		})
+	}
+}
+
+// checkFullScope checks one TestScopeHeavyFull case.
+func checkFullScope(t *testing.T, name string, s HeavyScope) {
+	t.Helper()
+	want := []string{"./a", "./b", "./c", "./e", "./f", "./g",
+		"./h", "./k"}
+	path, why := name, ""
+	switch name {
+	case "removed package":
+		want = []string{"./a", "./b", "./c", "./f", "./g", "./h",
+			"./k"}
+		path, why = "e/e.go", "removes a whole Go package"
+	case "removed submodule":
+		path, why = "sub", "is a link or a submodule"
+	}
+	if !s.Full || !slices.Equal(s.Dirs, want) ||
+		!strings.HasPrefix(s.Reason, showPath(path)+" ") ||
+		!strings.Contains(s.Reason, why) ||
+		!slices.Contains(s.Files, showPath(path)) {
+		t.Errorf("%s: want the full run over %v, got %+v", name, want,
+			s)
 	}
 }
 

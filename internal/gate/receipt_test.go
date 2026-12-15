@@ -201,12 +201,19 @@ func buildRecordsFor(t *testing.T, root string, idx *Index,
 	t.Helper()
 	out := make([]SkillRecord, 0, len(names))
 	tree := TreeHash(idx)
+	files := make([]string, 0, len(names))
+	for _, n := range names {
+		files = append(files, skillFile(n))
+	}
+	// One cat-file batch for every skill file, not one git per file.
+	bodies, err := readBlobs(root, idx, files)
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, n := range names {
 		file := skillFile(n)
-		h, err := blobHash(root, idx, file)
-		if err != nil {
-			t.Fatal(err)
-		}
+		sum := sha256.Sum256(bodies[file])
+		h := hex.EncodeToString(sum[:])
 		session := "s-" + n
 		if n == "adversarial-review" {
 			session = "s-adversarial"

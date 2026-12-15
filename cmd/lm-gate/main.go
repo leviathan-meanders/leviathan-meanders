@@ -59,6 +59,8 @@ func run(args []string) int {
 		return needed(root, args)
 	case "freeze":
 		return freeze(root, args)
+	case "tier2-stamp":
+		return tier2Stamp(root, args)
 	default:
 		fmt.Fprintln(os.Stderr,
 			"usage: lm-gate [--root DIR] "+
@@ -66,7 +68,7 @@ func run(args []string) int {
 				"--base REV --head REV] [--report FILE]]|"+
 				"sign|verify-head|verify-push|"+
 				"verify-commit SHA|scan|tree|"+
-				"needed [--full]|freeze|"+
+				"needed [--full] [--paths]|freeze|tier2-stamp ...|"+
 				"gotest [--tags a,b] [--only DIRS] FILE|"+
 				"heavy-scope EVENT BASE HEAD")
 		return 64

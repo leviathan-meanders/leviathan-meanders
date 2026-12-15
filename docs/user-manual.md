@@ -167,6 +167,20 @@ builder skills (`lm-gate needed --full` prints that full list now).
 - Example: a one-word typo fix in this manual checks 14 skills (6 builder
   skills, 6 core reviewers, documentation, and user-screen clarity), while
   a full release checks all 44 skills.
+- Each reviewer reads only the changed files in its own area (gate
+  A1A7, since 2026-12-14). A change to the checking tool itself no
+  longer wakes the screen, API, or database reviewers, and a change to
+  an ordinary doc wakes no code reviewer (the rulebooks and specs also
+  go to the security reviewer). A file in no known area, and any code
+  or settings file outside the security reviewer's areas, goes to the
+  security and bug-hunting reviewers, so nothing goes unchecked.
+- The tests run in parallel groups, and a passed test run leaves a
+  signed stamp. When the same version is pushed minutes later, the push
+  reads the stamp instead of running the same test suite again. A
+  stamp works like a ticket stub: same version, same stub, no need to
+  queue twice.
+  Any edit, another Go, git, or Bash version, another platform, or a
+  bad stamp runs the full suite.
 - A change to graphics-card (CUDA) code, a changed shortcut link or
   submodule, or a file name the gate cannot trust (for example a Windows
   short name like `ENGINE~1`) fails closed and checks all 44 skills plus
@@ -190,7 +204,8 @@ The project checks every change at its tier before the next one starts:
   reads GitHub with `gh` and refuses offline saves). It does not run
   unit tests.
 - Every upload runs the unit tests and coverage on your PC. Today they
-  take a few minutes, under the 15-minute limit (spec 00 3.1).
+  take a few minutes, under the 15-minute limit (spec 00 3.1), or a
+  moment when a signed stamp shows the same version already passed.
 - Every normal upload runs fast checks on GitHub (`ci.yml` and
   `security.yml`): format, vet, build, unit tests on Linux and Windows,
   and CodeQL + `govulncheck`. Routine uploads do not wait 30 minutes

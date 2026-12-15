@@ -146,6 +146,9 @@ Goal: a working gate that can check every later step.
         never change a gate-pinned path; `security-review` and
         `adversarial-review` gain the untrusted-pack brief (Brick E2b,
         L-046).
+  - [x] Fast gate (owner request 2026-12-14): test shards, the signed
+        Tier 2 stamp, and domain-scoped reviewers with per-reviewer
+        paths (gate A1A7, spec 00 §3.1.1 and §3.2, L-052).
   - [ ] Slice 2: the fork pull request steps (`fetch-pr`,
         `ci-evidence`, `pack`, `adopt`, `close-note`, `clean`). Until
         it lands, fork pull requests are closed with a note.

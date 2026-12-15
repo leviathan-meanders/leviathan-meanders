@@ -31,14 +31,14 @@ func specRowCounts(t *testing.T, path string) map[string]int {
 	return counts
 }
 
-// citedIDs maps each ID cited in the test files to the first file.
+// citedIDs maps each ID cited in the matched Go files to the first file.
 func citedIDs(t *testing.T, globs ...string) map[string]string {
 	t.Helper()
 	cited := map[string]string{}
 	for _, g := range globs {
 		files, err := filepath.Glob(g)
 		if err != nil || len(files) == 0 {
-			t.Fatalf("no test files match %s (%v)", g, err)
+			t.Fatalf("no Go files match %s (%v)", g, err)
 		}
 		for _, f := range files {
 			b, err := os.ReadFile(f)
@@ -56,7 +56,8 @@ func citedIDs(t *testing.T, globs ...string) map[string]string {
 }
 
 // REQ-00-049: every test, edge-case, and requirement ID that a gate
-// test cites is one row in spec 00, so test labels cannot drift.
+// test or gate source file cites is one row in spec 00, so test labels
+// and code comments cannot drift.
 func TestCitedSpecIDsExist(t *testing.T) {
 	t.Parallel()
 	root := filepath.Join("..", "..")
@@ -64,8 +65,8 @@ func TestCitedSpecIDsExist(t *testing.T) {
 	if len(rows) < 100 {
 		t.Fatalf("spec 00 rows not found: %d", len(rows))
 	}
-	cited := citedIDs(t, "*_test.go",
-		filepath.Join(root, "cmd", "lm-gate", "*_test.go"))
+	cited := citedIDs(t, "*.go",
+		filepath.Join(root, "cmd", "lm-gate", "*.go"))
 	var bad []string
 	for id, file := range cited {
 		if rows[id] != 1 {

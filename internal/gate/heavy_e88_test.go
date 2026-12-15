@@ -196,7 +196,7 @@ func TestHeavyReportE88Ancestry(t *testing.T) {
 }
 
 func assertE88Fails(t *testing.T, name, dir, sha string,
-	extra ...string) {
+	extra ...string) string {
 	t.Helper()
 	calls, out, code := runE88Report(t, dir, sha, extra...)
 	if code != 1 || strings.Contains(calls, "issue reopen") ||
@@ -205,15 +205,32 @@ func assertE88Fails(t *testing.T, name, dir, sha string,
 		t.Fatalf("%s: exit %d\ncalls:\n%s\nout:\n%s",
 			name, code, calls, out)
 	}
+	return out
 }
 
-// TC-175, E-88: ancestry verification fails closed on API errors, bad
-// SHAs, missing commits, non-git directories, and shallow/grafted repos.
-func TestHeavyReportE88FailClosed(t *testing.T) {
-	t.Parallel()
-	r := makeE88Repo(t)
-	assertE88Fails(t, "fail-api", r.clone, r.old,
-		"REPLY_view=CLOSED", "FAIL_api=1")
+// cloneE88 gives one subtest its own clone of origin. Each run writes
+// calls.txt and bin/ into its directory and may fetch from origin, so
+// parallel subtests must never share a clone.
+func cloneE88(t *testing.T, origin string) string {
+	t.Helper()
+	dir := filepath.Join(t.TempDir(), "clone")
+	runBareGit(t, "", "clone", "-q", origin, dir)
+	return dir
+}
+
+// e88FailCase is one fail-closed case. file, when set, is written in
+// the clone with body first; nongit runs in a plain empty directory.
+type e88FailCase struct {
+	name, sha, api, file, body string
+	extra                      []string
+	nongit                     bool
+}
+
+func e88FailCases(r e88Repo) []e88FailCase {
+	fix := e88API(r.fix)
+	cs := []e88FailCase{
+		{name: "fail-api", sha: r.old, extra: []string{"FAIL_api=1"}},
+	}
 	badAPI := []struct{ name, val string }{
 		{"null", "null"}, {"noprefix", r.fix},
 		{"short", e88API("short")},
@@ -222,38 +239,57 @@ func TestHeavyReportE88FailClosed(t *testing.T) {
 		{"hex63", e88API(strings.Repeat("a", 63))},
 		{"hex65", e88API(strings.Repeat("a", 65))},
 		{"nonhex40", e88API("g" + strings.Repeat("0", 39))},
-		{"badline", e88API(r.fix) + "\nbogus"},
-		{"badfirst", "bogus\n" + e88API(r.fix)},
+		{"badline", fix + "\nbogus"},
+		{"badfirst", "bogus\n" + fix},
 		{"dash", e88API("-" + r.fix[1:])},
 		{"spaces", "   "},
 	}
-	for _, tc := range badAPI {
-		assertE88Fails(t, "bad-api-"+tc.name, r.clone, r.old,
-			"REPLY_view=CLOSED", "REPLY_api="+tc.val)
+	for _, b := range badAPI {
+		cs = append(cs, e88FailCase{name: "bad-api-" + b.name,
+			sha: r.old, api: b.val})
 	}
-	assertE88Fails(t, "bad-sha", r.clone, "c0ffee",
-		"REPLY_view=CLOSED", "REPLY_api="+e88API(r.fix))
-	assertE88Fails(t, "nongit", t.TempDir(), r.old,
-		"REPLY_view=CLOSED", "REPLY_api="+e88API(r.fix))
-	assertE88Fails(t, "missing-close", r.clone, r.old,
-		"REPLY_view=CLOSED",
-		"REPLY_api="+e88API(strings.Repeat("d", 64)))
-	_, out, _ := runE88Report(t, r.clone, r.old, "REPLY_view=CLOSED",
-		"REPLY_api="+e88API(strings.Repeat("d", 64)))
-	if !strings.Contains(out, "not found on origin") {
-		t.Errorf("missing close commit not named:\n%s", out)
+	return append(cs,
+		e88FailCase{name: "bad-sha", sha: "c0ffee", api: fix},
+		e88FailCase{name: "nongit", sha: r.old, api: fix, nongit: true},
+		e88FailCase{name: "missing-close", sha: r.old,
+			api: e88API(strings.Repeat("d", 64))},
+		e88FailCase{name: "missing-head",
+			sha: strings.Repeat("e", 64), api: fix},
+		e88FailCase{name: "shallow", sha: r.old, api: fix,
+			file: ".git/shallow", body: r.old + "\n"},
+		e88FailCase{name: "grafts", sha: r.old, api: fix,
+			file: ".git/info/grafts", body: r.fix + " " + r.old + "\n"},
+	)
+}
+
+// TC-175, E-88: ancestry verification fails closed on API errors, bad
+// SHAs, missing commits, non-git directories, and shallow/grafted repos.
+// The cases run as parallel subtests; each gets its own clone of one
+// shared origin (cloneE88), which is only read.
+func TestHeavyReportE88FailClosed(t *testing.T) {
+	t.Parallel()
+	r := makeE88Repo(t)
+	for _, tc := range e88FailCases(r) {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			if !tc.nongit {
+				dir = cloneE88(t, r.origin)
+			}
+			if tc.file != "" {
+				writeAt(t, dir, tc.file, tc.body)
+			}
+			extra := append([]string{"REPLY_view=CLOSED"}, tc.extra...)
+			if tc.api != "" {
+				extra = append(extra, "REPLY_api="+tc.api)
+			}
+			out := assertE88Fails(t, tc.name, dir, tc.sha, extra...)
+			if tc.name == "missing-close" &&
+				!strings.Contains(out, "not found on origin") {
+				t.Errorf("missing close commit not named:\n%s", out)
+			}
+		})
 	}
-	assertE88Fails(t, "missing-head", r.clone,
-		strings.Repeat("e", 64), "REPLY_view=CLOSED",
-		"REPLY_api="+e88API(r.fix))
-	sr := makeE88Repo(t)
-	writeAt(t, sr.clone, ".git/shallow", sr.old+"\n")
-	assertE88Fails(t, "shallow", sr.clone, sr.old,
-		"REPLY_view=CLOSED", "REPLY_api="+e88API(sr.fix))
-	gr := makeE88Repo(t)
-	writeAt(t, gr.clone, ".git/info/grafts", gr.fix+" "+gr.old+"\n")
-	assertE88Fails(t, "grafts", gr.clone, gr.old,
-		"REPLY_view=CLOSED", "REPLY_api="+e88API(gr.fix))
 }
 
 // TC-175, E-88: heavy.yml report job fetches full history (no

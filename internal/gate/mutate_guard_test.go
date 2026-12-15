@@ -2,6 +2,7 @@
 package gate
 
 import (
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -143,5 +144,53 @@ func TestHeavyMutateCapsMemory(t *testing.T) {
 	b, err := os.ReadFile(lim)
 	if err != nil || strings.TrimSpace(string(b)) != "6291456" {
 		t.Errorf("memory cap = %q %v, want 6291456", b, err)
+	}
+}
+
+// TC-227: in a folder whose file list is far larger than a pipe
+// buffer, one non-plain name still fails the plan closed.
+func TestMutateShardRefusesBadNameInLongFolder(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	long := strings.Repeat("x", 60)
+	for i := range 1500 {
+		writeLines(t, filepath.Join(dir, "big",
+			fmt.Sprintf("%s_%04d.go", long, i)), 1)
+	}
+	writeLines(t, filepath.Join(dir, "big", "a b.go"), 1)
+	out, code := runShardScript(t, dir, repoScript(t, "mutate-shard.sh"),
+		nil, "1", "4", "./big")
+	if code != 64 || out != "" {
+		t.Errorf("long folder with a bad name: got exit %d, %d bytes "+
+			"of output, want exit 64 and none", code, len(out))
+	}
+}
+
+// TC-227: only grep's clean answer (exit 1) passes the name check. A
+// grep that fails (exit 2) or reports a bad name (exit 0) fails the
+// plan closed, even though every name is plain; a clean pass still
+// plans the shard: shard 1 of 2 keeps a.go and hides b.go.
+func TestMutateShardRefusesGrepFailure(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	shardPackage(t, dir, map[string]int{"a.go": 10, "b.go": 5})
+	script := repoScript(t, "mutate-shard.sh")
+	for _, c := range []struct {
+		code string
+		want int
+		out  string
+	}{{"2", 64, ""}, {"0", 64, ""},
+		{"1", 0, `--exclude-files=(^|/)b\.go$`}} {
+		bin := filepath.Join(dir, "bin"+c.code)
+		writeExec(t, filepath.Join(bin, "grep"),
+			"#!/usr/bin/env bash\nexit "+c.code+"\n")
+		path := "PATH=" + filepath.ToSlash(bin) +
+			string(os.PathListSeparator) + os.Getenv("PATH")
+		out, code := runShardScript(t, dir, script, []string{path},
+			"1", "2", "./pkg")
+		if code != c.want || out != c.out {
+			t.Errorf("grep exit %s: got %q exit %d, want exit %d",
+				c.code, out, code, c.want)
+		}
 	}
 }

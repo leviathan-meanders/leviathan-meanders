@@ -30,11 +30,18 @@ const pinBuilderReason = "pinned builder skill"
 // fullSweepReason is why release or --full checks require every skill.
 const fullSweepReason = "full sweep (all 44 skills)"
 
-// requiredFor returns the path-scoped skills needed by idx under A1A6:
-// always the 6 builders + 6 core canaries, plus Medium code/area triggers,
-// failing closed to all 44 skills + misraReview on CUDA code, unknown or
-// doubtful paths, links, or submodules.
+// requiredFor returns the domain-scoped skills needed by idx under
+// A1A7: always the 6 builders + 6 core canaries, plus each reviewer
+// whose domain holds a changed path (skill_rules.go), failing closed
+// to all 44 skills + misraReview on CUDA code, unknown or doubtful
+// paths, links, or submodules.
 func requiredFor(idx *Index) map[string]string {
+	return requiredWith(idx, addPathSkills)
+}
+
+// requiredWith is requiredFor with the path rule of one gate version.
+func requiredWith(idx *Index,
+	add func(map[string]string, string)) map[string]string {
 	if why := misraWhy(idx); why != "" {
 		need := map[string]string{}
 		for _, s := range allSkills() {
@@ -51,7 +58,7 @@ func requiredFor(idx *Index) map[string]string {
 		need[name] = coreCanaryReason
 	}
 	for _, p := range idx.Changed {
-		addPathSkills(need, p)
+		add(need, p)
 	}
 	return need
 }

@@ -216,7 +216,7 @@ func TestReceiptDocsOnlyChange(t *testing.T) {
 	}
 	err = validateReviews(dir, idx, &rev)
 	if err == nil || !strings.Contains(err.Error(),
-		`"database-review" was not needed by gate A1A6`) {
+		`"database-review" was not needed by gate `+gateVersion) {
 		t.Fatalf("unneeded domain skill must be refused: %v", err)
 	}
 }

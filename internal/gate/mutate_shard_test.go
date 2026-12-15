@@ -213,11 +213,7 @@ func newHeavyRun(t *testing.T, files map[string]int) heavyRun {
 		if err != nil {
 			t.Fatal(err)
 		}
-		writeLines(t, filepath.Join(dir, "scripts", s), 0)
-		err = os.WriteFile(filepath.Join(dir, "scripts", s), b, 0o700)
-		if err != nil {
-			t.Fatal(err)
-		}
+		writeExec(t, filepath.Join(dir, "scripts", s), string(b))
 	}
 	shardPackage(t, dir, files)
 	h := heavyRun{dir: dir, goLog: filepath.Join(dir, "go.log"),

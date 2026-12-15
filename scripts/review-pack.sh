@@ -52,6 +52,9 @@ if [ -d cmd/lm-gate ]; then
     exit 1
   go run ./cmd/lm-gate --root . needed > "$out/needed-skills.txt" ||
     exit 1
+  # Each reviewer's own changed paths (spec 00 REQ-00-133).
+  go run ./cmd/lm-gate --root . needed --paths \
+    > "$out/needed-paths.txt" || exit 1
 fi
 now=$(git write-tree) || exit 1
 if [ "$now" != "$tree" ]; then

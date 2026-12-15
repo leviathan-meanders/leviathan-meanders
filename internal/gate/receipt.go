@@ -17,7 +17,7 @@ import (
 	"strings"
 )
 
-const gateVersion = "A1A6"
+const gateVersion = "A1A7"
 
 // errStale is the refusal for a receipt from another gate version.
 var errStale = errors.New("the review receipt is stale")

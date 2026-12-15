@@ -20,7 +20,7 @@ func TestNeededCommand(t *testing.T) {
 	}
 	for _, want := range []string{
 		"code-review | canary | strong | core canary",
-		"documentation | all | fast | documentation change",
+		"documentation | all | fast | domain path changed",
 		"google-standards | pin | pin | pinned builder skill",
 	} {
 		if !strings.Contains(out, want) {
@@ -42,9 +42,21 @@ func TestNeededCommand(t *testing.T) {
 		t.Fatalf("needed --full code=%d\n%s", fullCode, fullOut)
 	}
 
-	if badCode := run([]string{"--root", dir, "needed",
-		"--bogus"}); badCode != 64 {
-		t.Fatalf("bad flag exit=%d, want 64", badCode)
+	pathOut, pathCode := captureStdout(t, func() int {
+		return run([]string{"--root", dir, "needed", "--paths"})
+	})
+	if pathCode != 0 ||
+		!strings.Contains(pathOut, "code-review\t*\n") ||
+		!strings.Contains(pathOut, "documentation\tdocs/guide.md\n") ||
+		strings.Contains(pathOut, "google-standards") {
+		t.Fatalf("needed --paths code=%d\n%s", pathCode, pathOut)
+	}
+	for _, bad := range [][]string{{"--bogus"}, {"--paths", "--paths"},
+		{"--full", "--full"}} {
+		args := append([]string{"--root", dir, "needed"}, bad...)
+		if badCode := run(args); badCode != 64 {
+			t.Fatalf("%v exit=%d, want 64", bad, badCode)
+		}
 	}
 	if errCode := run([]string{"--root", t.TempDir(),
 		"needed"}); errCode != 1 {

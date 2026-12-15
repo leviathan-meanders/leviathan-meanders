@@ -22,6 +22,15 @@ re-pin, rerun Tier 1 and Tier 2, and restart the canary wave; the other
 If all six pass: check `needed-skills.txt` in the review pack (`lm-gate
 needed`) and start only the needed subset of the other 32 reviewers at
 once on the same tree (or all 32 for releases and fail-closed trees).
+Gate A1A7 wakes a reviewer only when a changed path is in its own
+domain, and `needed-paths.txt` (`lm-gate needed --paths`) lists each
+reviewer's own paths: give each reviewer only its lines, so it reviews
+only what is in its domain. A `*` means the whole change (the canaries,
+and every reviewer of a release or fail-closed sweep). Example: for a
+change to `internal/gate/objects.go` and `docs/user-manual.md`, the
+security reviewer reads the Go file, the documentation reviewer reads
+the manual and the Go file's doc comments, and no UI, API, or database
+reviewer starts.
 Use the strong model for `spec-compliance-review`, `code-review`,
 `adversarial-review`, `security-review`, and `misra-safety-rules/review`;
 use the fast model (`flash` / Haiku / `deepseek-chat`) for routine
@@ -109,6 +118,9 @@ of the Git tree hash, with:
 - `needed-skills.txt`: the ordered list of skills required for this
   staged tree (`skill | wave | tier | reason`), written by
   `lm-gate needed` when `cmd/lm-gate` exists;
+- `needed-paths.txt`: one `skill<TAB>path` line per reviewer and
+  changed path in its domain (`*` = the whole change), written by
+  `lm-gate needed --paths` (spec 00 REQ-00-133);
 - `files/`: a read-only export of the staged tree;
 - `diff.patch`: the staged diff;
 - `index.txt`: the staged paths, modes, and blob hashes that bind
@@ -155,7 +167,10 @@ The coordinator arms a live timer (`schedule`, `180s`,
 ## Author sequence
 
 1. Freeze the tree: the working tree equals the index.
-2. Run Tier 1 and Tier 2. Fix any failure and start again.
+2. Run Tier 1 and Tier 2. Fix any failure and start again. Tier 2 runs
+   the tests as parallel shards and, on a pass, writes a signed stamp,
+   so the pre-push hook does not run the same suite again on the same
+   tree (spec 00 §3.1.1).
 3. Build the review pack.
 4. Start the 6 canary reviewers (Wave 1) and arm the `180s` watchdog
    timer.
