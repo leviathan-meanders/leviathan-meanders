@@ -2055,3 +2055,14 @@ private names, domains, tokens, or user data.
 - Test: `TestWriteAtBinIsExecutable` and the seven failing tests (`TC-224`, `TC-221`) on the Linux CI `test` job.
 - Repeated: `L-048` (stand-ins without the run bit), `L-052` (the go-shards tests it added).
 - Escalated: none; fix on sight under the owner's standing written yes for `internal/gate/` (2026-12-14).
+
+## L-055: Judge an outside idea by what it can check, then put it where it fits
+
+- Date: 2026-12-15.
+- Symptom: the owner asked whether a maths book on tensor geometry could become a mandatory skill and a hard-blocking gate on every commit, push, and release.
+- Cause: a gate needs a rule that a machine or a reviewer can test on our files. The book holds theorems and exercises, not code rules. An every-commit gate built from it would wake an out-of-domain reviewer on every change, which is the waste that A1A7 removed (`L-052`). Its licence is also not stated, so it is treated as all rights reserved and gives ideas only.
+- Fix: owner decision: no every-commit gate. The graph cut-rank idea goes to `docs/ideas/graph-cut-rank.md` (idea only, not in any spec). A Lean proof-honesty rule (each theorem states what it covers and what it takes on trust) joins spec 00 §3.5.4 (`REQ-00-135`, `TC-230`, `E-144`, `BDD-41`) and the `spec-compliance-review` checklist. It applies only when `proofs/` or a Rust function that a theorem names changes. No new skill is added, so the 44-skill count stays. The Lean bullet in the three rulebooks says the same. A follow-up chat question (could fluid-flow equations or the Riemann hypothesis help the engine) got the same test: neither gives a check or fits our data, so the nearby useful method, graph diffusion (personalized PageRank and heat kernel), went to `docs/ideas/graph-diffusion.md` (owner: "add graph diffusion to the ideas list").
+- Lesson: before making something a gate, write the check it would run. If there is no check, it is an idea or a reviewer note, not a gate. Scope any new review to the paths it can judge. Example: a smoke alarm is useful because it tests for smoke; a poster about fire safety is useful too, but it belongs on the wall, not wired to the door lock.
+- Test: `TC-230` (Tier 1, planned with `proofs/`: the axiom list a theorem declares must equal what Lean reports) and `TC-231` (Tier 0: `spec-compliance-review` blocks an overclaim or a stale scope line). Round 1 review caught the first draft asking a machine to judge an overclaim in plain words, which only a reviewer can do; that is this lesson applied to itself.
+- Repeated: `L-052` (scope each reviewer to its domain); `L-004` and `L-023` checked, not repeated (the rulebooks, spec, and skill carry the same rule).
+- Escalated: owner decision in chat, 2026-12-15 ("Ideas list + proofs rule"), which is the written yes for the skill and rulebook edits.

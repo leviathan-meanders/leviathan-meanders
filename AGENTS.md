@@ -185,7 +185,11 @@ Every Rust change shows all of these:
 - Lean 4: the math of each scoring and graph algorithm that matters
   most has a theorem in `proofs/`, checked by `lake build` with no
   `sorry` and no unapproved `axiom`. Lean proves the design; Kani and
-  the tests check that the Rust code follows it.
+  the tests check that the Rust code follows it. Each theorem says
+  what it covers, what it does not, and every assumption it takes on
+  trust; no theorem claims more than it proves.
+  `spec-compliance-review` checks this whenever `proofs/` or a Rust
+  function a theorem names changes (spec 00 §3.5.4).
 
 When `engine_rust/` exists, fmt, clippy, deny, and audit hard-block
 every commit that changes Rust. Tests hard-block every push. The same

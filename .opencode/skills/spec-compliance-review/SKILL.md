@@ -20,6 +20,20 @@ No spec, no code. This review is the proof.
 - Hook, skill, and gate edits carry the owner's written approval.
 - Docs and traceability rows are updated in the same commit.
 
+## Lean proof claims
+
+Apply this part only when the change touches `proofs/` or a Rust
+function that a theorem names (spec 00 §3.5.4, REQ-00-135).
+
+- Each theorem's doc comment says what it covers and what it does
+  not (for example: real numbers, not the `f32` code).
+- It lists every assumption taken on trust: each axiom it uses (all
+  in `proofs/AXIOMS.md`) and each outside result cited without proof.
+- No theorem name or comment claims more than its Lean statement
+  proves. One step proven is not convergence proven.
+- When a named Rust function changes, re-read the theorem's scope
+  line; block if the claim no longer matches the function (E-144).
+
 ## What blocks
 
 A change blocks when code exists without a spec, when a test or edge
