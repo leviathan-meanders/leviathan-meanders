@@ -7,9 +7,15 @@
 # mutate every file once. Files are dealt longest first to the shard
 # with the fewest lines so far (ties go to the lower shard; equal
 # lengths sort by name), so the shards take about the same time.
-# Output: one "--exclude-files=REGEX" line per file of other shards,
-# or the one word "skip" when this shard owns no file (more shards
-# than files), so the job mutates nothing rather than everything.
+# Output: one "--exclude-files=REGEX" line per file of other shards.
+# The mutation tool walks the package folder it is given and matches
+# each pattern against the path inside that folder ("a.go", not
+# "internal/gate/a.go"), so a pattern is the bare name after a start
+# or a slash: (^|/)a\.go$ matches a.go and internal/gate/a.go, never
+# xa.go.
+# Or it prints the one word "skip" when this shard owns no file (more
+# shards than files), so the job mutates nothing rather than
+# everything.
 # Example: mutate-shard.sh 2 4 ./internal/gate prints the flags that
 # hide shards 1, 3, and 4 from the second of four mutation jobs.
 set -euo pipefail
@@ -28,8 +34,8 @@ if [ "$shard" -gt "$count" ]; then
   echo "MUTATE FAIL: shard $shard is past count $count." >&2
   exit 64
 fi
-# The package is a plain relative folder such as ./internal/gate; the
-# root package is refused, so every regex names its folder.
+# The package is a plain relative folder such as ./internal/gate. The
+# root package is refused (E-140), so a bad entry fails closed.
 case "$pkg" in
   "" | . | ./ | /* | *..* | *[!./_a-zA-Z0-9-]*)
     echo "MUTATE FAIL: bad package folder." >&2
@@ -62,7 +68,7 @@ printf '%s\n' "$list" | sort -k1,1nr -k2,2 |
       load[best] += $1
       if (best == want) { got = 1; next }
       f = $2
-      sub(/^\.\//, "", f)
+      sub(/^.*\//, "", f)
       gsub(/\./, "\\.", f)
       out[++k] = "--exclude-files=(^|/)" f "$"
     }

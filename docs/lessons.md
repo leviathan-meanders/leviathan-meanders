@@ -1952,3 +1952,14 @@ private names, domains, tokens, or user data.
 - Test: `TC-227` (`internal/gate/mutate_shard_test.go`, `internal/gate/mutate_guard_test.go`) on the Linux CI `test` job and in the heavy run.
 - Repeated: `L-047` (the change this fixes).
 - Escalated: red-`main` freeze fix (issues #17 and #20), under the owner's standing written yes for `internal/gate/` (2026-12-14).
+
+## L-049: Match mutation exclude patterns the way the tool walks the folder (Fixes #20)
+
+- Date: 2026-12-15.
+- Symptom: in the hand-started heavy run 49413202474 (2026-12-14) every job passed except mutation. Shards 1 and 3 each mutated about 1,200 mutants across the whole package, the same set, and were stopped after about 55 minutes; shard 4 failed at 86 minutes and shard 2 hit the 90-minute job limit (issue #20).
+- Cause: `scripts/mutate-shard.sh` wrote each exclude pattern with the package folder in it (`(^|/)internal/gate/a\.go$`). Gremlins v0.8.0 walks the package folder it is given (`os.DirFS` of the module root joined with that folder) and matches each pattern against the path inside that folder, such as `a.go`. No pattern ever matched, so every shard mutated every file. The earlier reading of the tool's source took the walk root to be the module root; no test checked the pattern against the tool's own rule, and mutation cannot run on the developer PC.
+- Fix: each pattern is now the file name after a start or a slash, `(^|/)a\.go$`, which matches `a.go` (the path the tool sees) and also `internal/gate/a.go`, so a second misreading of the tool would still split the work. `TestMutateShardPlansMatchToolPaths` (`internal/gate/mutate_guard_test.go`) replays the tool's rule: it walks the package folder, matches every shard's patterns against the paths inside it, and checks that each file is kept by exactly one shard. Against the old script it reports every file kept by all 4 shards, as the heavy run did.
+- Lesson: when a script feeds patterns to a tool we cannot run locally, test the patterns against the tool's own matching rule, copied from its source and cited, not against our guess of what the tool sees. A stand-in that only records flags proves the flags were passed, never that they work.
+- Test: `TC-227` (`internal/gate/mutate_guard_test.go`, `internal/gate/mutate_shard_test.go`), and the next heavy run's mutation shards.
+- Repeated: `L-047` (the mutation split this completes), `L-048` (a fix proven only on the platform that runs it).
+- Escalated: red-`main` freeze fix (issue #20), under the owner's standing written yes for `scripts/` and `internal/gate/` (2026-12-15).

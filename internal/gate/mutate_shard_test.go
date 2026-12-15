@@ -81,7 +81,7 @@ func shardPackage(t *testing.T, dir string, files map[string]int) {
 // hides, checking each flag's shape and that every dot is escaped.
 func excludedFiles(t *testing.T, out string) []string {
 	t.Helper()
-	const pre, suf = "--exclude-files=(^|/)pkg/", "$"
+	const pre, suf = "--exclude-files=(^|/)", "$"
 	var names []string
 	for _, line := range strings.Split(out, "\n") {
 		if line == "" {

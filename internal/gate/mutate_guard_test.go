@@ -2,9 +2,14 @@
 package gate
 
 import (
+	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
+	"slices"
+	"strconv"
+	"strings"
 	"testing"
 )
 
@@ -58,4 +63,67 @@ func TestHeavyMutateRefusesDeveloperPC(t *testing.T) {
 	if _, err := os.Stat(called); err == nil {
 		t.Error("heavy-mutate.sh ran go or the tool on a developer PC")
 	}
+}
+
+// TC-227: replay the mutation tool's own exclude rule on every plan.
+// Gremlins v0.8.0 walks the package folder it is given and matches
+// each pattern against the path inside that folder ("a.go"), so with
+// the plans of shards 1 to 4 every top-level file is kept by exactly
+// one shard. Patterns that named the folder ("pkg/a.go") matched
+// nothing, so every shard mutated the whole package (issue #20).
+func TestMutateShardPlansMatchToolPaths(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	files := map[string]int{"a.go": 40, "b.go": 30, "c.go": 20,
+		"d.go": 10, "e.go": 5}
+	shardPackage(t, dir, files)
+	script := repoScript(t, "mutate-shard.sh")
+	kept := map[string]int{}
+	for s := 1; s <= 4; s++ {
+		out, code := runShardScript(t, dir, script, nil,
+			strconv.Itoa(s), "4", "./pkg")
+		if code != 0 || out == "skip" {
+			t.Fatalf("shard %d: got %q exit %d", s, out, code)
+		}
+		var rules []*regexp.Regexp
+		for _, line := range strings.Split(out, "\n") {
+			if !strings.HasPrefix(line, "--exclude-files=") {
+				t.Fatalf("shard %d: bad flag %q", s, line)
+			}
+			rules = append(rules, regexp.MustCompile(
+				strings.TrimPrefix(line, "--exclude-files=")))
+		}
+		for _, p := range toolPaths(t, filepath.Join(dir, "pkg")) {
+			if !slices.ContainsFunc(rules, func(r *regexp.Regexp) bool {
+				return r.MatchString(p)
+			}) {
+				kept[p]++
+			}
+		}
+	}
+	for name := range files {
+		if kept[name] != 1 {
+			t.Errorf("%s is kept by %d shards, want exactly 1",
+				name, kept[name])
+		}
+	}
+}
+
+// toolPaths lists the non-test Go files the mutation tool walks in a
+// package folder, as paths inside that folder.
+func toolPaths(t *testing.T, pkg string) []string {
+	t.Helper()
+	var paths []string
+	err := fs.WalkDir(os.DirFS(pkg), ".",
+		func(p string, d fs.DirEntry, err error) error {
+			if err == nil && !d.IsDir() && strings.HasSuffix(p, ".go") &&
+				!strings.HasSuffix(p, "_test.go") {
+				paths = append(paths, p)
+			}
+			return err
+		})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return paths
 }
