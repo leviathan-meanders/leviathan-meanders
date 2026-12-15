@@ -64,7 +64,12 @@ func VerifyRef(root, ref string) error {
 		return err
 	}
 	err = Verify(root, idx)
-	if !errors.Is(err, errStale) || !legacyCommit(root, sha) {
+	if !errors.Is(err, errStale) {
+		return err
+	}
+	if legacy, lerr := legacyCommit(root, sha); lerr != nil {
+		return lerr
+	} else if !legacy {
 		return err
 	}
 	if err := verifyGate(root, idx, gateA1A6,
@@ -216,30 +221,30 @@ func legacyNeed() map[string]string {
 }
 
 // legacyCommit reports whether ref is at or before the receipt-format
-// baseline in the vault. A missing or bad baseline means no.
-func legacyCommit(root, ref string) bool {
+// baseline in the vault. A missing or bad baseline means no; a Git
+// timeout is returned, never read as no (E-145).
+func legacyCommit(root, ref string) (bool, error) {
 	p := filepath.Join(vaultPath(root), "policy",
 		"receipt-format-baseline.txt")
 	data, err := os.ReadFile(p)
 	if err != nil {
-		return false
+		return false, nil
 	}
 	base := strings.TrimSpace(string(data))
 	if !isObjectID(base) {
-		return false
+		return false, nil
 	}
 	// A grafts file can make a new commit look older than the
 	// baseline, so then no commit counts as old (spec 00 E-103).
-	if hasGrafts(root) {
-		return false
-	}
-	sha, err := commitID(root, ref)
-	if err != nil {
-		return false
-	}
-	if sha == base {
-		return true
-	}
-	ok, err := isAncestor(root, sha, base)
-	return err == nil && ok
+	why, err := firstFailure([]gitCheck{
+		{"grafts", noGrafts(root)},
+		{"not at or before the baseline", func() (bool, error) {
+			sha, err := commitID(root, ref)
+			if err != nil || sha == base {
+				return err == nil, err
+			}
+			return isAncestor(root, sha, base)
+		}},
+	})
+	return err == nil && why == "", err
 }

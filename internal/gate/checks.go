@@ -158,8 +158,8 @@ func CheckGateFiles(root string, r *Report) {
 	args := append([]string{"ls-files", "-v", "-z", "--"}, paths...)
 	flags, err := git(root, args...)
 	if err != nil {
-		r.Fail("scripts/gate.sh", 0, "cannot read the gate files",
-			"check the Git repository")
+		r.Fail("scripts/gate.sh", 0, "cannot read the gate files: "+
+			err.Error(), "check the Git repository")
 		return
 	}
 	for _, rec := range strings.Split(flags, "\x00") {
@@ -179,8 +179,8 @@ func CheckGateFiles(root string, r *Report) {
 	args = append([]string{"diff", "--quiet", "--"}, paths...)
 	clean, err := gitQuiet(root, args...)
 	if err != nil {
-		r.Fail("scripts/gate.sh", 0, "cannot read the gate files",
-			"check the Git repository")
+		r.Fail("scripts/gate.sh", 0, "cannot read the gate files: "+
+			err.Error(), "check the Git repository")
 		return
 	}
 	if !clean {

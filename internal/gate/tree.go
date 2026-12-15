@@ -2,10 +2,8 @@
 package gate
 
 import (
-	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"strings"
 )
 
@@ -107,25 +105,8 @@ func LoadCommit(root, ref string) (*Index, error) {
 // cannot be read, the answer is yes. One git call asks for both
 // paths, in order.
 func hasGrafts(root string) bool {
-	out, err := git(root, "rev-parse", "--git-path", "info/grafts",
-		"--git-path", "shallow")
-	paths := strings.Split(strings.TrimSpace(out), "\n")
-	if err != nil || len(paths) != 2 {
-		return true
-	}
-	for _, p := range paths {
-		p = strings.TrimSpace(p)
-		if p == "" {
-			return true
-		}
-		if !filepath.IsAbs(p) {
-			p = filepath.Join(root, p)
-		}
-		if _, err := os.Lstat(p); !errors.Is(err, os.ErrNotExist) {
-			return true
-		}
-	}
-	return false
+	g, _ := graftsWithin(root, gitTimeout)
+	return g
 }
 
 // fillPaths parses ls-files -s or ls-tree -r records into the index
@@ -229,11 +210,5 @@ func safeEnv() []string {
 // commitID resolves ref to one commit ID, once, so every later step
 // reads the same commit even if a branch moves meanwhile.
 func commitID(root, ref string) (string, error) {
-	out, err := git(root, "rev-parse", "--verify", "--end-of-options",
-		ref+"^{commit}")
-	sha := strings.TrimSpace(out)
-	if err != nil || !isObjectID(sha) {
-		return "", fmt.Errorf("cannot read commit %q: %v", ref, err)
-	}
-	return sha, nil
+	return commitIDWithin(root, ref, gitTimeout)
 }

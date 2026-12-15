@@ -3,9 +3,7 @@ package gate
 
 import (
 	"bufio"
-	"bytes"
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"os/exec"
@@ -14,11 +12,11 @@ import (
 	"time"
 )
 
-// gitTimeout is 30 seconds.
-const gitTimeout time.Duration = 30_000_000_000
-
-// maxBatchWait caps a cat-file batch read at 90 seconds.
-const maxBatchWait time.Duration = 90_000_000_000
+// maxBatchWait caps a cat-file batch read at 100 seconds: above
+// gitTimeout, so a large batch still gets its size allowance, and
+// below the 120 s Tier 1 hook stop. In the 70 s freeze hook a very
+// large batch may meet the hook's stop first (REQ-00-136).
+const maxBatchWait time.Duration = 100_000_000_000
 
 // Entry is one staged path.
 type Entry struct {
@@ -246,32 +244,52 @@ func readBatch(root string, shas []string, pos []int,
 	if extra := time.Duration(total/(2<<20)) * time.Second; extra > 0 {
 		wait += extra
 	}
-	wait = min(wait, maxBatchWait)
-	ctx, cancel := context.WithTimeout(context.Background(), wait)
+	return readBatchWithin(root, shas, pos, idx, min(wait, maxBatchWait))
+}
+
+// readBatchWithin reads the blobs under an explicit time limit. The
+// deadline is checked before any other error, and before the early
+// cancel below, so a stopped read is named as a timeout (E-145).
+func readBatchWithin(root string, shas []string, pos []int,
+	idx *Index, limit time.Duration) error {
+	ctx, cancel := context.WithTimeout(context.Background(), limit)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "git",
-		gitArgs(root, []string{"cat-file", "--batch"})...)
+	args := []string{"cat-file", "--batch"}
+	cmd := exec.CommandContext(ctx, "git", gitArgs(root, args)...)
 	cmd.WaitDelay = waitDelay
 	cmd.Env = safeEnv()
 	cmd.Stdin = strings.NewReader(strings.Join(shas, "\n") + "\n")
-	var errb bytes.Buffer
+	var errb stderrHead
 	cmd.Stderr = &errb
 	out, err := cmd.StdoutPipe()
 	if err != nil {
 		return fmt.Errorf("cat-file pipe: %v", err)
 	}
 	if err := cmd.Start(); err != nil {
+		if terr := gitTimedOut(ctx, limit, args, ""); terr != nil {
+			return terr
+		}
 		return fmt.Errorf("cat-file start: %v", err)
 	}
 	r := bufio.NewReader(out)
 	if err := readBatchBodies(r, shas, pos, idx); err != nil {
+		// Record the deadline before the early cancel sets it, and
+		// read stderr only after Wait (os/exec writes it until then).
+		timedOut := ctx.Err() != nil
 		// Stop git first: it may be blocked writing to the pipe.
 		cancel()
 		_ = cmd.Wait()
+		if timedOut {
+			return gitTimeoutErr(limit, args, errb.String())
+		}
 		return err
 	}
 	if err := cmd.Wait(); err != nil {
-		return fmt.Errorf("cat-file: %v: %s", err, errb.String())
+		if terr := gitTimedOut(ctx, limit, args,
+			errb.String()); terr != nil {
+			return terr
+		}
+		return fmt.Errorf("cat-file: %v%s", err, gitErrLine(errb.String()))
 	}
 	return nil
 }
@@ -351,43 +369,4 @@ var gitSafe = []string{"--no-replace-objects", "-c",
 
 func git(root string, args ...string) (string, error) {
 	return gitInput(root, "", args...)
-}
-
-func gitQuiet(root string, args ...string) (bool, error) {
-	ctx, cancel := context.WithTimeout(context.Background(),
-		gitTimeout)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, "git", gitArgs(root, args)...)
-	cmd.WaitDelay = waitDelay
-	cmd.Env = safeEnv()
-	err := cmd.Run()
-	if err == nil {
-		return true, nil
-	}
-	var ee *exec.ExitError
-	if errors.As(err, &ee) && ee.ExitCode() == 1 {
-		return false, nil
-	}
-	return false, fmt.Errorf("git %s: %v",
-		strings.Join(args, " "), err)
-}
-
-func gitInput(root, input string, args ...string) (string, error) {
-	ctx, cancel := context.WithTimeout(context.Background(),
-		gitTimeout)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, "git", gitArgs(root, args)...)
-	cmd.WaitDelay = waitDelay
-	cmd.Env = safeEnv()
-	if input != "" {
-		cmd.Stdin = strings.NewReader(input)
-	}
-	var out, errb bytes.Buffer
-	cmd.Stdout = &out
-	cmd.Stderr = &errb
-	if err := cmd.Run(); err != nil {
-		return "", fmt.Errorf("git %s failed: %v",
-			strings.Join(args, " "), err)
-	}
-	return out.String(), nil
 }

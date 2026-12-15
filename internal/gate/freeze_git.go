@@ -9,18 +9,25 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+	"time"
 )
 
 // gitCapped reads one git output with a byte cap. Overflow is checked
 // before err because cappedWriter returns an error when full.
 func gitCapped(root string, max int, args ...string) (string, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), gitTimeout)
+	return gitCappedWithin(root, max, gitTimeout, args...)
+}
+
+// gitCappedWithin is gitCapped with an explicit time limit (E-145).
+func gitCappedWithin(root string, max int, limit time.Duration,
+	args ...string) (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), limit)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "git", gitArgs(root, args)...)
 	cmd.WaitDelay = waitDelay
 	cmd.Env = safeEnv()
 	cw := &cappedWriter{max: max}
-	ew := &cappedWriter{max: 4096}
+	ew := &stderrHead{}
 	cmd.Stdout = cw
 	cmd.Stderr = ew
 	err := cmd.Run()
@@ -28,8 +35,11 @@ func gitCapped(root string, max int, args ...string) (string, error) {
 		return "", fmt.Errorf("git output is over the size cap")
 	}
 	if err != nil {
-		return "", fmt.Errorf("%v: %s", err,
-			firstLine(redactCreds(ew.text())))
+		if terr := gitTimedOut(ctx, limit, args,
+			ew.String()); terr != nil {
+			return "", terr
+		}
+		return "", fmt.Errorf("%v%s", err, gitErrLine(ew.String()))
 	}
 	return cw.text(), nil
 }
@@ -65,14 +75,21 @@ func refuseAutoComment(root string) error {
 }
 
 func readCommentConfig(root, key string) (string, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), gitTimeout)
+	return readCommentConfigWithin(root, key, gitTimeout)
+}
+
+// readCommentConfigWithin reads key under an explicit time limit. A
+// timeout is an error, never an unset key (E-145).
+func readCommentConfigWithin(root, key string,
+	limit time.Duration) (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), limit)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "git",
-		gitArgs(root, []string{"config", "--get", key})...)
+	args := []string{"config", "--get", key}
+	cmd := exec.CommandContext(ctx, "git", gitArgs(root, args)...)
 	cmd.WaitDelay = waitDelay
 	cmd.Env = configEnv()
 	cw := &cappedWriter{max: 1024}
-	ew := &cappedWriter{max: 4096}
+	ew := &stderrHead{}
 	cmd.Stdout = cw
 	cmd.Stderr = ew
 	err := cmd.Run()
@@ -80,13 +97,17 @@ func readCommentConfig(root, key string) (string, error) {
 		return "", fmt.Errorf("%s value is over the size cap", key)
 	}
 	if err != nil {
+		if terr := gitTimedOut(ctx, limit, args,
+			ew.String()); terr != nil {
+			return "", terr
+		}
 		var ee *exec.ExitError
 		if errors.As(err, &ee) && ee.ExitCode() == 1 &&
-			ew.len() == 0 {
+			ew.String() == "" {
 			return "", nil
 		}
-		return "", fmt.Errorf("cannot read %s: %v: %s", key, err,
-			firstLine(redactCreds(ew.text())))
+		return "", fmt.Errorf("cannot read %s: %v%s", key, err,
+			gitErrLine(ew.String()))
 	}
 	return strings.TrimSpace(cw.text()), nil
 }
@@ -132,7 +153,14 @@ func stripFreezeMessage(root, message string,
 }
 
 func runStripspace(root, input, flag string) (string, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), gitTimeout)
+	return runStripspaceWithin(root, input, flag, gitTimeout)
+}
+
+// runStripspaceWithin is runStripspace with an explicit time limit
+// (E-145).
+func runStripspaceWithin(root, input, flag string,
+	limit time.Duration) (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), limit)
 	defer cancel()
 	args := []string{"stripspace"}
 	if flag != "" {
@@ -143,7 +171,7 @@ func runStripspace(root, input, flag string) (string, error) {
 	cmd.Env = configEnv()
 	cmd.Stdin = strings.NewReader(input)
 	cw := &cappedWriter{max: MaxScanBytes}
-	ew := &cappedWriter{max: 4096}
+	ew := &stderrHead{}
 	cmd.Stdout = cw
 	cmd.Stderr = ew
 	err := cmd.Run()
@@ -151,8 +179,12 @@ func runStripspace(root, input, flag string) (string, error) {
 		return "", fmt.Errorf("git stripspace output is over the size cap")
 	}
 	if err != nil {
-		return "", fmt.Errorf("git stripspace: %v: %s", err,
-			firstLine(redactCreds(ew.text())))
+		if terr := gitTimedOut(ctx, limit, args,
+			ew.String()); terr != nil {
+			return "", terr
+		}
+		return "", fmt.Errorf("git stripspace: %v%s", err,
+			gitErrLine(ew.String()))
 	}
 	return cw.text(), nil
 }

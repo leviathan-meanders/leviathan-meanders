@@ -95,8 +95,9 @@ with specs 03 and 04 citing it), not with this note.
    (cannibalization). Near-duplicates stay with SimHash and the
    embedding checks.
 2. Training: **in Rust with Candle**, the same language and library
-   as inference. It does not wait for the Python training worker
-   (ADR-0012).
+   as inference. The owner decided on 2026-12-15 that all training is
+   Rust and Python stays banned, so no Python training worker is
+   planned.
 3. Cold start: **start from a generic pre-trained pair model**, then
    fine-tune on the site. That model file is downloaded and checked
    against a SHA-256 pin like every other model (CLAUDE.md section
@@ -117,3 +118,7 @@ candidate-pair limit per page.
 MLPs, ReLU, and the pair features (product and absolute difference)
 are standard, public machine-learning methods, described here in our
 own words. No source text or code was copied.
+
+When a spec adopts this idea, its clean-room section names the primary
+papers for each method, checks the licence of any tool or model, and
+marks the method as proposed until those checks are done.

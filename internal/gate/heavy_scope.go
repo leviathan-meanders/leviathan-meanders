@@ -128,16 +128,19 @@ func baseProblem(root, base, head string) string {
 	if !isObjectID(base) || strings.Trim(base, "0") == "" {
 		return "no passed heavy run on main could be read"
 	}
-	if hasGrafts(root) {
-		return "the history has grafts or is shallow"
+	why, err := firstFailure([]gitCheck{
+		{"the history has grafts or is shallow", noGrafts(root)},
+		{"the last tested commit cannot be read", func() (bool, error) {
+			_, err := commitID(root, base)
+			return err == nil, err
+		}},
+		{"the last tested commit is not in this push's history",
+			func() (bool, error) { return isAncestor(root, base, head) }},
+	})
+	if err != nil {
+		return err.Error()
 	}
-	if _, err := commitID(root, base); err != nil {
-		return "the last tested commit cannot be read"
-	}
-	if ok, err := isAncestor(root, base, head); err != nil || !ok {
-		return "the last tested commit is not in this push's history"
-	}
-	return ""
+	return why
 }
 
 // scopePath returns why a changed path needs the full run, or the

@@ -99,7 +99,12 @@ func isSkillHash(h string) bool {
 func retiredPinsFor(root, sha string) (map[string]map[string]bool,
 	error) {
 	hist := loadPinHistory(root)
-	if len(hist) == 0 || hasGrafts(root) {
+	if len(hist) == 0 {
+		return nil, nil
+	}
+	if g, err := graftsWithin(root, gitTimeout); err != nil {
+		return nil, fmt.Errorf("cannot check the skill history: %v", err)
+	} else if g {
 		return nil, nil
 	}
 	known := map[string]bool{}
@@ -108,9 +113,15 @@ func retiredPinsFor(root, sha string) (map[string]map[string]bool,
 		ok, seen := known[r.upto]
 		if !seen && r.upto == sha {
 			ok = true
-		} else if !seen && !hasCommit(root, r.upto) {
-			ok = false
 		} else if !seen {
+			has, err := hasCommit(root, r.upto)
+			if err != nil {
+				return nil, fmt.Errorf("cannot check the skill "+
+					"history: %v", err)
+			}
+			ok = has
+		}
+		if !seen && ok && r.upto != sha {
 			anc, err := isAncestor(root, sha, r.upto)
 			if err != nil {
 				return nil, fmt.Errorf("cannot check the skill "+
@@ -130,10 +141,21 @@ func retiredPinsFor(root, sha string) (map[string]map[string]bool,
 	return out, nil
 }
 
-// hasCommit reports whether the repository holds commit id.
-func hasCommit(root, id string) bool {
-	ok, err := gitQuiet(root, "cat-file", "-e", id+"^{commit}")
-	return err == nil && ok
+// hasCommit reports whether the repository holds commit id. Git
+// reports a missing commit as an error, so any failure but a timeout
+// means "not here"; a timeout is returned (E-145).
+func hasCommit(root, id string) (bool, error) {
+	return commitPresent(gitQuiet(root, "cat-file", "-e",
+		id+"^{commit}"))
+}
+
+// commitPresent folds a cat-file -e result into present or not,
+// keeping only a timeout as an error.
+func commitPresent(ok bool, err error) (bool, error) {
+	if isGitTimeout(err) {
+		return false, err
+	}
+	return err == nil && ok, nil
 }
 
 // pinApproved reports whether a skill file hash is approved: today's

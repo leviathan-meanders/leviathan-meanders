@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"time"
 )
 
 // objectGitDir, when set, makes every Git call read this bare
@@ -140,18 +141,29 @@ func checkBareLayout(dir string) error {
 // gitAtDir runs one Git plumbing call against the bare folder dir
 // before it is trusted as objectGitDir.
 func gitAtDir(dir string, args ...string) (string, error) {
-	ctx, cancel := context.WithTimeout(context.Background(),
-		gitTimeout)
+	return gitAtDirWithin(dir, gitTimeout, args...)
+}
+
+// gitAtDirWithin is gitAtDir with an explicit time limit (E-145).
+func gitAtDirWithin(dir string, limit time.Duration,
+	args ...string) (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), limit)
 	defer cancel()
 	full := append(append([]string{}, gitSafe...), "--git-dir="+dir)
 	cmd := exec.CommandContext(ctx, "git", append(full, args...)...)
 	cmd.WaitDelay = waitDelay
 	cmd.Env = safeEnv()
 	var out bytes.Buffer
+	var errb stderrHead
 	cmd.Stdout = &out
+	cmd.Stderr = &errb
 	if err := cmd.Run(); err != nil {
-		return "", fmt.Errorf("git %s failed: %v",
-			strings.Join(args, " "), err)
+		if terr := gitTimedOut(ctx, limit, args,
+			errb.String()); terr != nil {
+			return "", terr
+		}
+		return "", fmt.Errorf("git %s failed: %v%s",
+			strings.Join(args, " "), err, gitErrLine(errb.String()))
 	}
 	return out.String(), nil
 }

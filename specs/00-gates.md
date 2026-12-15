@@ -17,7 +17,9 @@ work run through a workflow (REQ-00-002), adds the background-step
 watchdog `scripts/watch-run.sh` (§3.1, REQ-00-134), bans an agent
 from cancelling a heavy run (§3.9.1), and adds the Lean proof-honesty
 rule: each theorem states its scope and its trusted assumptions
-(§3.5.4, REQ-00-135).
+(§3.5.4, REQ-00-135). The same day's fix for issue #23 makes a Git
+call that runs past its time limit fail closed with a plain message,
+never read as an answer (§3.11, REQ-00-136).
 Owner: project maintainer.
 License: Apache-2.0.
 Related: `AGENTS.md`, `ROADMAP.md`, `docs/spec-rewrite-plan.md`.
@@ -2120,6 +2122,35 @@ The gate fails closed when:
 - The cache folder cannot be created or measured.
 - A required file is missing from the index.
 - The platform is neither Windows nor Linux.
+- A Git call runs past its time limit: 60 s for one call, and up to
+  100 s for a `git cat-file --batch` read, which gets more time for
+  more bytes. The 60 s limit sits below the hard stop of every hook
+  that runs a Git call (the 70 s freeze stop and the 120 s Tier 1
+  stop in §3.1), so one stuck call is named by the gate itself. The
+  100 s batch cap sits below the Tier 1 stop only: in the 70 s freeze
+  hook, a batch read of more than about 20 MB of staged content may
+  outlast the hook, and then the hook's own stop fires first and names
+  its stage, as it does when several slow calls add up. Either way the
+  run fails closed.
+  The freeze check's `git fetch` keeps its own §3.9.1 time limit and
+  message (`freezeFail`), which also fails closed.
+  The failure names the call, the limit, and that the PC
+  may be overloaded, and keeps the first line Git printed on its
+  error stream (with any URL user or token removed; at most 4 KiB of
+  that stream is kept, so a chatty call cannot grow memory). On Windows a
+  stopped child reports exit status 1, the same code some Git
+  commands use for a plain "no" (`git diff --quiet`, `git config
+  --get`), so the gate checks the time limit before it reads any exit
+  code. A timeout stays detectable after the helper returns: the
+  commit lookup wraps the Git error, and the callers that fold other
+  failures into an answer (the skill-history grafts and commit
+  lookups, the legacy-commit check, and the heavy-scope base check) run
+  their steps through one ordered check that returns a timeout by name
+  and gives a step's plain reason only for any other failure. The
+  gate-file read names the Git error in its refusal. The other grafts
+  callers and the `main` ref lookups fold any failure into the
+  stricter answer, which can only refuse more, never pass more
+  (E-145, REQ-00-136).
 
 A gate failure prints a plain-English reason, the file and line, and
 the fix. It never prints a secret or a real domain. When a private
@@ -2447,6 +2478,7 @@ journalled, and the commit still needs the signed receipt).
 | TC-229 | Run `scripts/watch-run.sh` with: a command that exits 0 and one that exits 3; a chatty command whose subshell grandchild writes its own PID, under a 3 s hard limit; a command that ignores TERM under a 3 s hard limit; the same tree test with a `ps` stand-in that has no `-o` and a status flag on every row; a quiet command under a 2 s idle limit, and one that prints every 0.2 s for 14 lines under a 3 s idle limit; no arguments, a missing `--`, no command, an empty command, limits `0`, `05`, `x`, `-1`, `1234567`, an empty log name, a folder as the log, a log in a missing folder, a log that is also standard output, and a closed standard input, and a `PATH` that lacks a needed tool; refs piped on standard input; TERM, INT, and HUP each sent to a running watchdog (started under `set -m`); standard output piped into a reader that sleeps while the command prints 5 MB and hangs; a command that leaves a background process and exits 0; a stuck command that left a TERM-ignoring orphan, stopped by the hard limit (124) and by TERM to the watchdog (143); a log that already holds `old` | The exit code passes through and the output reaches both the caller and the log; the hard limit exits 124, the log names the limit and the last log line, and the grandchild's PID no longer runs; the TERM-ignoring command is killed and the watchdog still exits 124 within 25 s; the stand-in table gives the same result; the quiet command exits 125 naming the idle limit, while the chatty one ends with exit 0 and all 14 lines; every bad call exits 64 with no standard output, never runs the command, and leaves no log, and a `PATH` that lacks a needed tool exits 64 before any log is made; the refs reach the command; TERM, INT, and HUP make the watchdog exit 143, 130, and 129 with a `WATCH STOP` line naming the signal, and the grandchild's PID no longer runs; the stuck reader does not delay the 124; the leftover process is stopped with a `WATCH NOTE` line and the exit code stays 0; after both the 124 and the 143, the TERM-ignoring orphan is gone; the old log text stays and only the new output reaches the caller; after every run that started, no `*.log.watch.*` temp folder is left | 2 |
 | TC-230 | Stage a Lean theorem whose doc comment omits an axiom it uses, and one whose axiom list matches `#print axioms` | The first is refused with a message naming the theorem and the missing axiom; the second passes, when built (planned with `proofs/`; until then `spec-compliance-review` checks it by hand) (REQ-00-135) | 1 (planned) |
 | TC-231 | A change to `proofs/` adds a theorem whose doc comment claims convergence while its statement proves one step; another change alters what a theorem-named Rust function does but keeps its name and links (E-144) | `spec-compliance-review` blocks each and names the overclaimed item or the scope line that no longer matches; the review record says so (REQ-00-135, E-144; see also TC-145) | 0 |
+| TC-232 | Run a Git call whose child sleeps past a 300 ms limit through the yes-or-no helper and the read helper; read a comment setting with an already-expired limit; run a Git call that answers a plain no (exit status 1); run a failing read in a folder that is not a repository; format empty, blank, multi-line, and URL-with-token error text; stop the capped read, the bare-folder read, the repository-root read, the `git stripspace` call, and the `cat-file --batch` read with an expired limit, and the capped read with a running child (the batch read's deadline check before its early cancel has no running-child test: Git gives no way to stall `cat-file` mid-stream, so it is read-checked and covered by mutation testing at release); read a missing object through the batch read with a long limit; overflow the capped read's size cap; write more than 4 KiB of error text; fold a timeout and a plain failure through the commit-present helper; run the ordered check with a pass, a no, a plain failure, and a timeout in the first and a later step; resolve a commit and read the grafts paths with an expired limit, in a folder with no repository, and at `HEAD`; run a plain failing capped read and stripspace call; run a yes-or-no call that exits 2; read an unset comment setting and a malformed key | Each stopped call is an error that names the timeout and keeps Git's first error line, never a no or an unset setting; the plain no stays a no; exit 2, a missing object, and an overflow are errors, not a no and not a timeout; only the first 4 KiB of error text is kept and the writer never fails; a timeout is never folded into "commit not here", a plain failure is; the ordered check returns a timeout by name from any step and a step's reason only for a plain failure or no; the commit lookup and the grafts read keep a timeout detectable, and a missing repository reads as grafts; the plain capped and stripspace failures are not timeouts; the unset setting reads as empty and the malformed key is an error; the failing read keeps Git's `fatal:` line; error text keeps only its first line, with the user and token replaced by `{REDACTED}` (`git_timeout_test.go`, `git_timeout_more_test.go`, `git_checks_test.go`) | 2 |
 
 Tier 0 means a review-process rule that the gate cannot observe. The
 receipt records the review run and session IDs so a human can audit it.
@@ -2599,6 +2631,7 @@ receipt records the review run and session IDs so a human can audit it.
 | E-142 | A package-level constant or variable joins strings or numbers with an operator (the 2026-12-15 hand-started heavy run 49466851144: shard 2 scored 94.52% mutant coverage, and 28 of its 34 uncovered mutants were `+` or `*` signs in such initializers) | Go's coverage never counts a package-level initializer, so the mutation tool reports each operator in one as not covered: a mutant of a text `+` could not compile, and a mutant of a number (such as `2 * time.Hour` to `2 / time.Hour`) would compile but sits where no test's coverage is counted; the gate writes those values with no operator (`cat` for text, a literal with a comment for a duration or a size), so the tool makes no mutant there and every real mutant stays counted (TC-228) |
 | E-143 | A long step (a test run, a mutation tool, a CI watch, or an agent's background command) hangs with no output, or runs far past its budget, and nobody notices until an outer job limit, or never (reviewer and worker stalls are E-110) | The step starts through `scripts/watch-run.sh HARD IDLE LOG -- COMMAND` (§3.1): past `HARD` seconds it exits 124, and with no log write for `IDLE` seconds it exits 125; either way it freezes and stops the whole process tree (STOP, TERM, then KILL after 5 s), prints one plain-English line with the limit and the last log line, and keeps the log; a stuck reader cannot delay the checks; bad arguments, a closed standard input, a `PATH` that lacks a needed tool, or a log that is the watchdog's own output exit 64 before anything runs; a signal to the watchdog stops the tree too; on the hard limit, the idle limit, and on INT, TERM, or HUP, after stopping the live tree it also sweeps the leftovers it recorded (Git Bash) or the command's saved process group (Linux), so an orphan the stuck command made earlier is stopped too; leftovers of a normal exit are stopped, using a last record of the tree taken when the command is first seen to have ended (best effort: on Git Bash a process orphaned between two 2 s tree records can be missed, and a reused PID with parent PID 1 could be stopped); on Linux leftovers are found only through the command's own process group (`setsid`), and the "parent is now PID 1" match is used only on Git Bash, because on Linux a reused PID of an unrelated daemon could match. `HARD` is about twice the normal time and always under the outer stop, so the watchdog fires first (§3.1 owns this sizing rule). `LOG` sits under `{CACHE_ROOT}`, because the temp folder next to it is left behind by a KILL of the watchdog. A step that writes its results to a file is quiet on purpose, so its `IDLE` equals `HARD` until it prints a heartbeat. Exit 124 or 125 is a failure, never a pass, and the command's own 124 or 125 is told apart by the `WATCH FAIL` line. On Windows a native grandchild that Git Bash cannot see ends at its inner limit until the Job Object supervisor lands (§3.1). A runner that is starved or lost (E-141) cannot be saved by a watchdog inside it, and its `if: always()` upload does not run either (TC-229) |
 | E-144 | A Rust function that a Lean theorem names changes its behaviour but keeps its name, so both links still match and the link check passes (§3.5.4) | The link check alone cannot see the change; `spec-compliance-review` must re-read the theorem's scope line and its trusted assumptions, and blocks the change when the claim no longer matches what the function does (REQ-00-135, TC-231; the Tier 0 case of TC-145) |
+| E-145 | A Git call runs past its time limit on a heavily loaded PC; on Windows the stopped child reports exit status 1, which a yes-or-no call (`git diff --quiet`, `git config --get`) would read as a plain no, and a read failed with a bare `exit status 1` that named no cause (issue #23) | The time limit is checked before any exit code, so a stopped call is a named failure, never an answer; the message names the call, the limit, and the likely overload, and keeps Git's first error line; the 60 s per-call limit is twice the old 30 s, so a loaded PC has room, and stays below each hook's own hard stop so the named message can appear; the 100 s batch cap is below the Tier 1 stop only (§3.11); at most 4 KiB of Git's error text is kept per call; a timeout stays detectable, so a caller that folds other failures into an answer passes it on by name (TC-232) |
 
 ## 6. BDD scenarios
 
@@ -2885,6 +2918,14 @@ When the change is reviewed,
 Then `spec-compliance-review` blocks it and names the missing
 assumption (REQ-00-135, TC-230, TC-231).
 
+**BDD-42: A Git call stopped by its time limit never reads as an answer.**
+Given a heavily loaded Windows PC where a yes-or-no Git call, such as
+the check for a push URL rewrite, runs past its time limit,
+When the gate stops the call and the child reports exit status 1,
+Then the gate fails closed with a message naming the call, the limit,
+and the likely overload, and does not treat the call as a plain no
+(REQ-00-136, TC-232, E-145).
+
 ## 7. Clean-room implementation notes
 
 - The gate rules are derived from the owner's instructions and the old
@@ -3098,6 +3139,7 @@ assumption (REQ-00-135, TC-230, TC-231).
 | REQ-00-133 | Gate A1A7 wakes each reviewer only for changed paths in its own domain, gives each reviewer its own paths (`lm-gate needed --paths`, `needed-paths.txt`), sends a path in no domain to the security and defect reviewers, and keeps the frozen A1A6 rules for A1A6 receipts at or before the baseline | TC-223, TC-225, TC-226 | E-137, E-138 |
 | REQ-00-134 | Every long step, on the developer PC, on GitHub, and in an agent's background shell, can run under `scripts/watch-run.sh` with a hard limit under its outer stop and an idle limit above its longest normal silence; a hit limit stops the whole process tree and fails with a plain-English line, never silently; agents start every long background shell command through it, and the 3/6/10-minute watchdog of rulebook section 14.1 covers every background task (shell commands, workflow runs, and CI watches), not only subagents; and no agent cancels a heavy run by hand (§3.9.1, a Tier 0 review-process rule) | TC-229 | E-110, E-143 |
 | REQ-00-135 | Every Lean theorem's doc comment states its scope (what it covers and what it does not) and every assumption it takes on trust (each axiom it uses and each outside result it cites); no theorem name or comment claims more than its statement proves; `spec-compliance-review` checks this when a change touches `proofs/` or a Rust function a theorem names; a machine check that the `#print axioms` list equals the doc comment's list is planned with `proofs/` (§3.5.4) | TC-230, TC-231, TC-145 | E-144 |
+| REQ-00-136 | Every Git call the gate makes, except the freeze check's `git fetch` (which keeps its §3.9.1 limit), has a hard time limit (60 s for one call, below every hook's hard stop; up to 100 s for a `git cat-file --batch` read, below the Tier 1 stop, while in the 70 s freeze hook a large batch read may meet the hook's own stop first, which also fails closed); a call stopped by its limit fails closed with a plain message naming the call and the limit and keeping Git's first error line, and is never read as an answer, even where its exit status equals a normal one | TC-232 | E-145 |
 
 ## 9. Open questions
 

@@ -206,6 +206,10 @@ Goal: a working gate that can check every later step.
       L-056).
 - [ ] Lean axiom-list machine check (TC-230, REQ-00-135), added with
       `proofs/` (L-055).
+- [x] Gate Git calls stopped by their time limit fail closed with a
+      named message, never read as an answer; limit 60 s per call and
+      100 s for a batch read (spec 00 §3.11, REQ-00-136, E-145,
+      TC-232, issue #23, L-058).
 - [x] Hardened path/segment skill scoping (`internal/gate/skill_scope.go`)
       and XenForo PHP 8.3+ review rules (`xenforo-connector-review`).
 - [x] Flaky-test hunt (`scripts/heavy-go.sh flaky`, `-shuffle=on
@@ -213,12 +217,14 @@ Goal: a working gate that can check every later step.
       in `.github/workflows/heavy.yml`).
 - [x] SHA-256 bare-remote hook end-to-end tests
       (`internal/gate/hook_bare_e2e_test.go`) running in Tier 2 / CI.
-- [ ] Python step 1: import ADR-0012 (Python only under `training/`),
-      update the three rulebooks and spec 00, add the gate exception
-      and the 12 GB training budget to ADR-0003; no Python code yet.
-      The ADR is owner-approved in the vault; importing it is Python
-      step 1. Its draft is at
-    `{VAULT}/drafts/adr/0012-automatic-training-with-a-sealed-python-worker.md`.
+- [ ] Rust training step: write ADR-0012 as automatic training in
+      Rust (Candle, linfa, the XGBoost C API, a Rust TPE tuner), with a
+      dated exception that lets training only use Candle's CUDA
+      features, and raise the VRAM soft cap from 3.8 GB to 4 GB in the
+      three rulebooks. Owner, 2026-12-15: "all rust + candle cuda for
+      training, also change the 3.8 vram to 4 gb vram, ban python".
+      This replaces the 2026-12-10 Python worker plan; the vault
+      draft's non-Python decisions carry over.
 - [ ] Rust fast evidence, MISRA, and Lean checks, fail closed when
       `engine_rust/`, `engine_cuda/`, or `proofs/` first appears.
 - [ ] Rust, CUDA, and TypeScript function-length checks.
@@ -392,10 +398,11 @@ Goal: a working product, one vertical slice at a time.
 - [ ] Build the Claude plugin: blueprint, master prompt, check skills.
 - [ ] Build the WordPress plugin and pass Plugin Check.
 - [ ] Build the XenForo add-on.
-- [ ] Python step 2: build the sealed CPython/uv training worker in
-      `training/` with the 12 GB cap, no network, XGBoost, Optuna, and
-      Hypothesis property tests (1,000+ cases); add the Python training
-      review and model-promotion review skills.
+- [ ] Rust training step 2: build the Rust training job (Candle,
+      linfa, the XGBoost C API, a Rust TPE tuner) with no network and
+      property tests; add the training review and model-promotion
+      review skills. This replaces the old Python step 2 (owner,
+      2026-12-15: Python stays banned).
 - [ ] Ship each slice only when all gates pass.
 
 Done when: install, start, stop, update, uninstall, and the full

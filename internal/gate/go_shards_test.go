@@ -17,7 +17,9 @@ import (
 
 // fakeShardGo stands in for go. go test -list prints TESTS and
 // LONG_TESTS names (TestLong + LONG_W digits, default 100); go list
-// prints two packages. A shard logs -run to RUN_LOG and its start, end
+// prints two packages. A shard logs -run to its own RUN_LOG.* file
+// (shards run at once, and a long line is not appended atomically on
+// Windows, so one shared file could mix two lines) and its start, end
 // and flags to PROC_LOG, writes a cover profile, passes unless FAIL_PAT
 // is in its pattern, and with HANG_MARK set writes pids.<pid> and waits.
 const fakeShardGo = `#!/bin/bash
@@ -44,7 +46,7 @@ if [ -n "$list" ]; then
   done
   echo ok; exit 0
 fi
-echo "$pat" >> "$RUN_LOG"
+printf '%s\n' "$pat" > "$(mktemp "$RUN_LOG.XXXXXX")"
 echo "start $pat ${GOMAXPROCS:-unset} ${par:-0} ${p:-0} \
   ${to:-none}" >> "$PROC_LOG"
 if [ -n "${HANG_MARK:-}" ]; then
@@ -126,8 +128,7 @@ func runShards(t *testing.T, times string, args []string,
 		"go-shards", "times.new.*")); err != nil || len(left) != 0 {
 		t.Errorf("times.new temp files left: %v %v", left, err)
 	}
-	raw, _ := os.ReadFile(filepath.Join(dir, "run.log"))
-	runs := strings.Fields(string(raw))
+	runs := shardRuns(t, dir)
 	slices.Sort(runs)
 	return dir, string(out), code, runs
 }
