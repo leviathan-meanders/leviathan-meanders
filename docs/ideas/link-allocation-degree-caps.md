@@ -65,8 +65,8 @@ sides. This "bipartite" form has well-known, practical exact methods:
 ## Everyday example
 
 You seat wedding guests. Each guest has a list of tables they would
-like, with a score for each. Each guest sits at one table, and each
-table has a fixed number of chairs. If every guest just takes their
+like, with a score for each. Each guest may join up to a set number
+of tables, and each table has a fixed number of chairs. If every guest just takes their
 favourite table, the table by the dance floor overflows. A seating
 plan that fills each table up to its chairs, and keeps the total
 happiness as high as it can, is this idea. Here a page is both a guest
@@ -142,3 +142,8 @@ of degree-capped matching was taken from it, and it is described here
 in our own words. No text, code, or proof was copied. Min-cost flow,
 b-matching, and the greedy half-of-best bound are standard public
 methods.
+
+When a spec adopts this idea, its clean-room section names the primary
+papers or textbooks for each method, checks every tool licence against
+the upstream LICENSE file, and marks the method as proposed until
+those checks are done.

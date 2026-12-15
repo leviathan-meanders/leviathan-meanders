@@ -2077,3 +2077,14 @@ private names, domains, tokens, or user data.
 - Test: none; ideas only. Each adopting spec adds its own tests.
 - Repeated: `L-055` (judge an outside idea by what it can check).
 - Escalated: owner requests in chat, 2026-12-15 ("get all ideas that will be relevant to this project from this repo", "use the question tool for the open questions").
+
+## L-057: Weigh a model request against the hard caps first
+
+- Date: 2026-12-15.
+- Symptom: the owner asked two model questions in a row: whether a 763-billion-parameter open-weight chat model (about 510 GB of files) could run in the engine inside 4 GB of disk, and whether the engine can have a "full blown" multilayer perceptron (MLP).
+- Cause: model size, the RAM and VRAM caps (8 GB, 3.8 GB), the banned runtimes, and the rule that the engine never writes are spread across several rulebook sections, so a model idea is easy to judge on features alone.
+- Fix: the large model was refused in plain words: about 128 times over the disk limit, a banned Python and container runtime, and a writer's job that belongs to Claude. The MLP fits easily (a few megabytes, Candle on the CPU) and was written up as `docs/ideas/mlp-embedding-pair-scorer.md`: a small pair scorer for link relevance and cannibalization that feeds XGBoost and never replaces it, with the owner's four answers recorded. A third request, a site-sized version of a search engine's learned query matcher, became `docs/ideas/rankmedulla-query-page-scorer.md`: our own model, built only from public general methods, that learns which page best answers each query from Search Console and Bing data, with the owner's four answers recorded and a clean-room note that no outside system's design was used or is claimed. The same commit folds in the round-2 review notes of 303b781 (the seating example now allows several tables, two more rules for the null model, and a primary-source and licence check for each adopting spec).
+- Lesson: check size, caps, runtime, and role before features. A model that breaks any hard law is a no, said with the numbers; a model that fits is an idea note with open questions for the owner.
+- Test: none; ideas only. The adopting spec adds its own tests.
+- Repeated: `L-056` (outside ideas become notes, numbers stay with the spec).
+- Escalated: owner questions in chat, 2026-12-15 ("can we use … open weights into our engine", "can we have a full blown multilayer perceptron (MLP) in our engine?", "Yes, add MLP note", "what about a full blown RankBrain? We would call ours RankMedulla", "Yes, add note").

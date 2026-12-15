@@ -151,3 +151,8 @@ The source repository is Apache-2.0, like ours. Only its problem
 topics (expander and Ramanujan graphs) were used as inspiration. The
 ideas here are standard, public graph theory, described in our own
 words. No text, code, or proof was copied.
+
+When a spec adopts this idea, its clean-room section names the primary
+papers or textbooks for each method, checks every tool licence against
+the upstream LICENSE file, and marks the method as proposed until
+those checks are done.

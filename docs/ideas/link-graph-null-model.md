@@ -157,7 +157,13 @@ needs a result below alpha divided by N. So nothing can ever pass
 unless R is at least about N divided by alpha. Example: 1,000 cluster
 pairs at alpha 0.05 need about 20,000 copies. The adopting spec must
 set R from the test count, or report that the test is too weak to
-flag anything, and size memory and run time against that R.
+flag anything, and size memory and run time against that R. Two more rules belong to
+the adopting spec: whether the before-and-after health check on each
+link batch (`site-connectivity-spectral-gap.md`) is also baselined,
+or only the weekly site score is; and what happens to a rebuild
+trigger that arrives while a rebuild is still running (for example,
+at most one runs and one waits, and later triggers merge into the
+waiting one).
 
 ## Clean-room note
 
@@ -166,3 +172,8 @@ problem family in it about the mixing speed of degree-preserving edge
 switches. Edge switching and null-model testing are standard public
 methods. They are described here in our own words. No text, code, or
 proof was copied.
+
+When a spec adopts this idea, its clean-room section names the primary
+papers or textbooks for each method, checks every tool licence against
+the upstream LICENSE file, and marks the method as proposed until
+those checks are done.

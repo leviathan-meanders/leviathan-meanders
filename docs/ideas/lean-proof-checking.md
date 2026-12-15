@@ -149,10 +149,9 @@ that spec (spec 00), not by this note.
    The owner first chose fully free lists, then, told that this
    clashed with spec 00 §3.5.4 "No gaps", settled on this form, which
    keeps the owner's ceiling and needs no spec change. Also, Lean's
-   three core axioms
-   (`propext`, `Quot.sound`, `Classical.choice`) appear in almost
-   every report, so the adopting spec must say whether each list
-   names them (a round-2 review note).
+   three core axioms (`propext`, `Quot.sound`,
+   `Classical.choice`) appear in almost every report, so the adopting
+   spec must say whether each list names them.
 5. Catalogue: **a small YAML catalogue of our own, beside
    `proofs/AXIOMS.md`**. It holds only the fields the gate reads:
    theorem, requirement ID, Rust function, check config, and review
@@ -170,3 +169,8 @@ The source repository is Apache-2.0, like ours, and so is the
 comparator tool; landrun is MIT. We read them only as data. The ideas
 here are described in our own words. No text, code, config, or proof
 was copied.
+
+When a spec adopts this idea, its clean-room section names the primary
+papers or textbooks for each method, checks every tool licence against
+the upstream LICENSE file, and marks the method as proposed until
+those checks are done.
