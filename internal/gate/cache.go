@@ -347,10 +347,7 @@ func cacheDir(root string, r *Report) (string, bool) {
 	p := filepath.Join(root, ".cache")
 	if st, err := os.Lstat(p); err == nil {
 		if st.Mode()&fs.ModeSymlink != 0 || !st.IsDir() {
-			r.Fail("./.cache", 0,
-				"the cache path is not a folder",
-				"remove the file or link")
-			return "", false
+			return linkedCacheDir(root, r)
 		}
 	} else if err := os.MkdirAll(p, 0o755); err != nil {
 		r.Fail("./.cache", 0, "cannot create the cache folder",

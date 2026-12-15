@@ -67,3 +67,38 @@ history; this note changes it from that date on.
 Example: the workshop may now hold 16 carpenters, but they share the
 same 8 power sockets, and the foreman hands out the jobs from one
 written list instead of shouting them one at a time.
+
+## Amendment 2 (2026-12-15): agents commit their own work
+
+Decided by: Owner, in chat on 2026-12-15 ("Other agents commit
+themselves"). It replaces the single commit coordinator of
+decision 4 and of the first amendment.
+
+- Agents of several tools (Claude Code, OpenCode, Gemini, Codex, a
+  DeepSeek harness) share one local board, `lm-coord` (spec 00
+  §3.14, REQ-00-137 to REQ-00-140). Each claims its paths before it
+  edits and commits its own work under the same gate.
+- Each outside agent works in its own clone
+  (`leviathan-meanders-<agent>`, made by `scripts/coord-clone.sh`),
+  because agents sharing one working tree block each other's gate
+  runs (review finding). A clone is not a worktree or a branch; its
+  `.cache` links to the main checkout's, so there is one cache root.
+- A commit lock lets one agent at a time rebase, gate, commit, and
+  push; `lm-coord verify-staged` refuses staged paths outside its
+  claims, any stray change, and a clone behind the remote `main`.
+- A test lock lets one full test script run at a time. Agents take
+  it themselves; the scripts do not check it yet, so the L-053
+  machine check stays open. Other test runs use the core share the
+  board reports.
+- The owner may start each outside agent by hand in its own clone;
+  the board then fixes its work, so it plays the part of the workflow
+  script of the first amendment for outside agents.
+- No command line for the owner (owner request, 2026-12-15): the
+  board starts itself from an agent's MCP front, stops after 2 idle
+  hours, and the coordinator role passes in the order Claude,
+  OpenCode, Codex, Gemini, DeepSeek to the first agent seen in the
+  last 20 minutes, and back when Claude returns (REQ-00-140).
+
+Example: each carpenter now has their own bench and carries their
+own crate to the loading bay, but the bay has one door with one key
+on a hook.

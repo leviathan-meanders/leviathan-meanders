@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
-# Tier 2: vet, tests, and 95% coverage for the gate package.
+# Tier 2: vet, tests, and 95% coverage for the gate and coord packages.
 # Race tests run in Tier 3 (heavy.yml).
 set -u
 unset GIT_INDEX_FILE GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GODEBUG
@@ -115,7 +115,7 @@ for old in "$ROOT"/.cache/cover.*; do
   [ "$age" -gt 3600 ] && rm -f "$old"
 done
 # One test run gives both the pass/fail result and the coverage of the
-# gate package. The profile is private to this run.
+# gate and coord packages. The profile is private to this run.
 COV="$(mktemp "$ROOT/.cache/cover.XXXXXX")" || exit 1
 EVENTS="$(mktemp "$ROOT/.cache/cover.json.XXXXXX")" || exit 1
 go vet ./... || exit 1

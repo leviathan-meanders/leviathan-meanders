@@ -176,3 +176,23 @@ The vault is not a cache. It holds permanent data and is never pruned.
 Write a new ADR, change REQ-00-013, the gate constant, the cache-prune
 workflow, and the user manual in one commit. Lowering the cap may force
 a prune of a warm cache; that only costs a rebuild.
+
+## Amendment (2026-12-15): agent clones share the one root
+
+Decided by: Owner, in chat on 2026-12-15 (one clone per outside agent;
+spec 00 §3.14). Each outside coding agent works in its own clone
+`leviathan-meanders-<agent>` beside the main checkout. Its `.cache` is
+a link (a junction on Windows, a symlink on Linux) to the main
+checkout's `.cache`, so every clone writes into the same single cache
+root under the same 4,000,000,000-byte cap and 7-day prune. The gate
+accepts that one link only in a folder named `leviathan-meanders-*`,
+only when it resolves to `../leviathan-meanders/.cache`, and only when
+that target is a real folder; every other link at or in the cache is
+still refused (spec 00 TC-238, E-152).
+The shared cap covers the shared `.cache`; output folders beside it
+in a checkout (`buck-out/`, `ui/node_modules/`, both planned) are
+counted per checkout until they move under the shared root (spec 00
+E-155).
+
+Example: four cooks in four kitchens still share one pantry, and the
+pantry has one size limit.

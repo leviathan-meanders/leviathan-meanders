@@ -199,8 +199,16 @@ Goal: a working gate that can check every later step.
       (needs the owner's written yes and a vault re-pin) and into the
       long workflow steps (L-053).
 - [ ] A machine check that shares the cores between the agents' test
-      runs (a workflow step or a shared lock that hands out thread
-      budgets), with a test named by REQ-00-002 (L-053).
+      runs: the `lm-coord` test lock and core share exist (spec 00
+      §3.14, TC-236), but agents take the lock themselves; the full
+      test scripts should refuse to run without it (L-053, L-060).
+- [x] `lm-coord`, the local agent board (A2A 1.0 and MCP, loopback
+      only, bearer token in the vault): OpenCode, Gemini, Codex, a
+      DeepSeek harness, and Claude share claims; each outside agent
+      works in its own clone (`scripts/coord-clone.sh`) and commits
+      its own work under the commit and test locks (owner
+      decision 2026-12-15; spec 00 §3.14, REQ-00-137 to REQ-00-140;
+      ADR-0020 amendment 2; L-060).
 - [x] Lean proof-honesty rule (spec 00 §3.5.4 Claims row, REQ-00-135,
       TC-231 by review) and the ideas list in `docs/ideas/` (L-055,
       L-056).

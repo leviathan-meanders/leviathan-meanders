@@ -1,6 +1,6 @@
 # {CACHE_ROOT} in development: one root for every tool, at most
 # 4,000,000,000 bytes, pruned after 7 days (ADR-0003).
-.cache/
+/.cache
 
 # Node and Angular build output.
 node_modules/

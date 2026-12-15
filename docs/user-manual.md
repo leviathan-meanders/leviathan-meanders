@@ -242,10 +242,37 @@ How the AI helpers stay on time (since 2026-12-15):
   own files. Their test runs share your PC's cores (the parts of the
   processor that each run one job at a time). Only one full test run
   runs at a time. Every other agent keeps to its share of the cores.
-  This is a hand rule for now; a machine check is planned.
+  A small local program, `lm-coord`, keeps track of this (see below).
+- **One shared board.** AI agents from different tools (Claude Code,
+  OpenCode, Gemini, Codex, a DeepSeek harness) can work at the same
+  time. You never start or stop the board: the first agent that
+  needs it starts it in the background, and it stops by itself after
+  2 hours with nothing to do. Claude leads; if Claude goes quiet for
+  20 minutes (for example, its usage limit runs out), OpenCode, then
+  Codex, then Gemini, then DeepSeek takes over by itself, and Claude
+  takes back over when it returns. It listens only on your own PC
+  (`127.0.0.1:7790`), so
+  only programs on this PC can reach it, and no web page can. Its
+  password-like token stays in the vault (`{VAULT}/coord/token`).
+  Give each other agent tool its own copy of the project with
+  `"$BASH" scripts/coord-clone.sh opencode` (or `gemini`, `codex`,
+  `deepseek`); it also builds the board program and prints the one
+  MCP line to add to that tool's settings. Your main project folder
+  must be named `leviathan-meanders`; the copies sit beside it. To
+  remove a copy, delete its folder; the shared cache stays. If the
+  board will not start, read `{CACHE_ROOT}/coord/serve.log`, which
+  holds the latest start.
+  Each agent puts its name on the files it will
+  change before it edits, so two agents never change the same file.
+  Each agent commits its own work, one at a time, through the same
+  checks and reviews.
+  Example: a kitchen order board where each cook writes their name
+  on a ticket, and one cook at a time uses the serving hatch.
 - **Workflow rule.** Agents always start through a workflow (a script
   that lists every agent and its job). They are never started one by
-  one by hand.
+  one by hand, with one exception: you may open each outside agent
+  tool (OpenCode, Codex, Gemini, DeepSeek) yourself in its own copy,
+  and the shared board then gives it its jobs.
 - **3, 6, and 10 minute steps.** Every task left running in the
   background has a watchdog (a timer that checks the task is still
   alive). Examples are a long test run or a watch on GitHub. At 3

@@ -95,10 +95,15 @@ one timer for each, not one timer for the bread only.
   the owner.
 - Multi-agent work (review waves, parallel coding waves, and drafting
   with an adversarial check) runs through a workflow, never through
-  hand-launched agents, with up to 16 agents at once whose test runs
-  share the cores by the hand rule in rulebook section 14 (only the
-  commit coordinator runs a full test script; other agents cap their
-  test threads at their share of the cores).
+  hand-launched agents (the owner may start each outside agent by
+  hand in its own clone; the board gives it its work), with up to 16
+  agents at once whose test runs
+  share the cores through `lm-coord` (rulebook section 14, spec 00
+  §3.14): one full test script at a time under the test lock, which
+  each agent takes itself; other
+  agents cap their test threads at the core share the board
+  reports. A claim or lock whose agent goes silent past its lease is
+  freed by the board with a note naming that agent.
 - Known limit: on Windows, Git Bash cannot see a native grandchild (a
   test binary started by `go.exe`); it ends at its own inner limit,
   such as `go test -timeout`, until the Job Object supervisor lands.
@@ -125,7 +130,8 @@ the 10-minute wave cap escalates repeated stalls to the owner.
   without the watchdog script and a `180s` timer.
 - Reporting a run stopped at exit 124 or 125 as passed.
 - Cancelling a heavy run (`heavy.yml`), even an obsolete one.
-- Launching a multi-agent wave by hand instead of through a workflow.
+- Launching a multi-agent wave by hand instead of through a workflow
+  (outside agents the owner starts in their own clones are not a wave).
 
 ## Stalled issue format
 

@@ -201,7 +201,7 @@ run_shard() {
   shift 2
   local cov=() one=()
   if [ -n "$COVER" ]; then
-    cov=(-coverprofile="$work/cov$id" -coverpkg="$SPLIT")
+    cov=(-coverprofile="$work/cov$id" -coverpkg="$SPLIT,./internal/coord")
   fi
   [ "$id" = x ] && one=(-p 1)
   GOMAXPROCS="$threads" go test -json -count=1 -parallel="$par" \

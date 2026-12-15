@@ -2112,3 +2112,51 @@ private names, domains, tokens, or user data.
 - Test: none; ideas and design briefs only. Each adopting spec adds its own tests.
 - Repeated: `L-056` and `L-057` (numbers stay with the adopting spec; ideas become notes), `L-004` (a rename must reach every copy).
 - Escalated: owner request in chat, 2026-12-15 ("add all of these ideas to RankCerebro, and then for spam stuff add all those to SpamCerebro", "rename everything ... to RankCerebro, spec all things out ... don't cause duplications, regression, conflicts, or overlaps").
+
+## L-060: Agents of several tools share one board and commit their own work
+
+- Date: 2026-12-15.
+- Symptom: the owner asked for OpenCode, Gemini (Antigravity), Codex,
+  and a DeepSeek harness to work alongside Claude, and chose "Other
+  agents commit themselves" over one commit coordinator. The first
+  design kept every agent in one shared checkout. Review found that
+  it deadlocks: `scripts/tier2.sh` refuses any unstaged or untracked
+  file, so two agents with unfinished edits can never commit.
+- Cause: a gate that needs the tree to equal the index cannot run in a
+  working tree that other writers keep changing; a lock on commits
+  alone does not stop their edits.
+- Fix: `lm-coord` (spec 00 §3.14, REQ-00-137 to REQ-00-140): a
+  loopback-only board with A2A 1.0, board, and MCP fronts and a bearer
+  token in the vault; each outside agent works in its own clone
+  (`scripts/coord-clone.sh`, owner choice after the review) whose
+  `.cache` links to the main checkout's, so one cache root remains;
+  claims and locks are leases; a commit lock covers rebase to push;
+  a test lock keeps one full test script at a time (agents take it
+  themselves, so L-053 follow-up 2 stays open); `lm-coord
+  verify-staged` refuses stray changes and a clone behind `main`.
+  The board starts itself from an agent's MCP front and stops after
+  2 idle hours; the coordinator role passes by itself to the next
+  live agent after 20 silent minutes; state lives in the vault and
+  the board program is read-only, so the cache prune keeps both.
+  The rulebooks, spec 00, ADR-0020, the watchdog runbook, the manual,
+  and the roadmap changed together.
+- Lesson: when several writers share one working tree, no lock is
+  small enough; give each writer its own tree and lock only the
+  shared thing (the push to `main`). And a lock held by a crashed
+  agent must free itself, while finished work must not.
+- Test: `TC-233` to `TC-241` (`internal/coord/*_test.go`, among them
+  `TestDoneNeverExpires`, `TestLockTestStretchesLeases`, and
+  `board_coord_test.go` for the handover; `cmd/lm-coord/*_test.go`;
+  `internal/gate/cache_clone_*_test.go`;
+  `internal/gate/coord_clone_test.go`), `TC-242`, `E-146` to `E-156`.
+- Also learned: four review rounds each found one more size or
+  lifetime hole, so the design was re-specified around one invariant
+  (saved state never over 32 MiB; finished tasks and notes drop by
+  themselves); state a bound once and test the worst case, rather
+  than add limits one by one. Per-clone build folders stay bounded
+  per clone until Baby Step 4b (E-155).
+- Repeated: `L-053` (core sharing was a hand rule), `L-004` and
+  `L-023` (a rule change reaches every copy).
+- Escalated: owner orders in chat, 2026-12-15 (the board; one clone
+  per agent; automatic coordinator handover and a board that starts
+  and stops by itself, so the owner never uses the command line).
