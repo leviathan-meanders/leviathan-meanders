@@ -26,7 +26,8 @@ graph.
 
 - Low cut rank: the clusters touch through a few shared hubs. Example:
   every link from cluster A to cluster B goes to one hub page. Every
-  row is then the same, so the rank is 1.
+  page in A that links across has the same row, and a page with no
+  link across has a row of zeros, so the rank is 1.
 - High cut rank: many pages link across in many independent ways. The
   two clusters are not cleanly separate.
 
@@ -69,6 +70,10 @@ one. That is a high cut rank.
   memory grow fast.
 - Dangling links (to missing or deleted pages) and nofollow links need
   a clear rule: drop them, or count them with a lower weight.
+- Finding the best place to cut a graph into clusters (sparsest cut)
+  is known to be hard to do exactly. So the engine must never promise
+  the best possible cluster boundaries; cut rank scores a boundary,
+  it does not prove it is optimal.
 
 ## Open questions before it can be specified
 

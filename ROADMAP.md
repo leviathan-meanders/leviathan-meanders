@@ -201,6 +201,11 @@ Goal: a working gate that can check every later step.
 - [ ] A machine check that shares the cores between the agents' test
       runs (a workflow step or a shared lock that hands out thread
       budgets), with a test named by REQ-00-002 (L-053).
+- [x] Lean proof-honesty rule (spec 00 §3.5.4 Claims row, REQ-00-135,
+      TC-231 by review) and the ideas list in `docs/ideas/` (L-055,
+      L-056).
+- [ ] Lean axiom-list machine check (TC-230, REQ-00-135), added with
+      `proofs/` (L-055).
 - [x] Hardened path/segment skill scoping (`internal/gate/skill_scope.go`)
       and XenForo PHP 8.3+ review rules (`xenforo-connector-review`).
 - [x] Flaky-test hunt (`scripts/heavy-go.sh flaky`, `-shuffle=on

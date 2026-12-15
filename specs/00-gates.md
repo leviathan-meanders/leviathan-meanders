@@ -2883,7 +2883,7 @@ Given a Lean theorem in `proofs/` that uses an axiom its doc comment
 does not name,
 When the change is reviewed,
 Then `spec-compliance-review` blocks it and names the missing
-assumption (REQ-00-135, TC-230).
+assumption (REQ-00-135, TC-230, TC-231).
 
 ## 7. Clean-room implementation notes
 
