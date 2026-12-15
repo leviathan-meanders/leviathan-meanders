@@ -172,13 +172,14 @@ The coordinator arms a live timer (`schedule`, `180s`,
    so the pre-push hook does not run the same suite again on the same
    tree (spec 00 §3.1.1).
 3. Build the review pack.
-4. Start the 6 canary reviewers (Wave 1) and arm the `180s` watchdog
-   timer.
+4. Start the 6 canary reviewers (Wave 1) through a workflow (the
+   Workflow tool or another scripted orchestration, never one by one by
+   hand; spec 00 REQ-00-002) and arm the `180s` watchdog timer.
 5. If any fails: fix in one batch, re-stage, re-pin, rerun Tier 1 and
    Tier 2, rebuild the pack, restart at step 4.
 6. If all pass: start the needed subset of the other 32 listed in
    `needed-skills.txt` on the same tree (Wave 2, or all 32 on a
-   release) and arm the `180s` watchdog timer.
+   release) through the same workflow and arm the `180s` watchdog timer.
 7. Sign the receipt with every needed skill record (up to all 44 skills:
    38 reviewer PASS records and 6 pin-attested builder records; 45 and 39
    with `misra-safety-rules/review`). Stop on any FAIL.

@@ -169,7 +169,7 @@ func fakeTimeoutPATH(t *testing.T, script string) string {
 func TestCommitMsgHookTimeout(t *testing.T) {
 	t.Parallel()
 	dir := commitMsgRepo(t, "exit 0\n")
-	fake := "#!/usr/bin/env bash\n" +
+	fake := "#!/bin/bash\n" +
 		"if [ \"${1:-}\" = \"--version\" ]; then\n" +
 		"  echo 'timeout (GNU coreutils) 9.4'\n  exit 0\nfi\n" +
 		"exit \"${LM_FAKE_TIMEOUT_CODE:-124}\"\n"
@@ -189,9 +189,9 @@ func TestCommitMsgHookTimeout(t *testing.T) {
 func prePushFreezeRepo(t *testing.T, gateBody string) string {
 	t.Helper()
 	dir := baseRepo(t)
-	gate := "#!/usr/bin/env bash\n" +
+	gate := "#!/bin/bash\n" +
 		"printf '%s\\n' \"$*\" >> \"$LOG\"\n" + gateBody + "\n"
-	tier := "#!/usr/bin/env bash\nprintf 'tier2\\n' >> \"$T2LOG\"\n" +
+	tier := "#!/bin/bash\nprintf 'tier2\\n' >> \"$T2LOG\"\n" +
 		"exit 0\n"
 	writeAt(t, dir, ".gitignore", ".cache/\n")
 	writeAt(t, dir, "scripts/gate.sh", gate)
@@ -265,7 +265,7 @@ func TestPrePushFreezeFailureStopsTier2(t *testing.T) {
 
 func TestCommitMsgHookArgs(t *testing.T) {
 	t.Parallel()
-	body := "#!/usr/bin/env bash\n" +
+	body := "#!/bin/bash\n" +
 		"printf '%s\\n' \"$*\" >> \"$LOG\"\ncat \"$3\" >> \"$LOG\"\n" +
 		"exit 0\n"
 	dir := commitMsgRepo(t, body)
@@ -299,7 +299,7 @@ func TestCommitMsgHookArgs(t *testing.T) {
 func TestCommitMsgHookMissingTimeout(t *testing.T) {
 	t.Parallel()
 	dir := commitMsgRepo(t, "exit 0\n")
-	path := fakeTimeoutPATH(t, "#!/usr/bin/env bash\nexit 1\n")
+	path := fakeTimeoutPATH(t, "#!/bin/bash\nexit 1\n")
 	out, code := runHook(t, dir, "commit-msg",
 		[]string{messageFile(t, "x\n")}, "", "PATH="+path)
 	if code != 1 || !strings.Contains(out, "GNU timeout is missing") {
@@ -310,7 +310,7 @@ func TestCommitMsgHookMissingTimeout(t *testing.T) {
 func TestCommitMsgHookTimeoutArgs(t *testing.T) {
 	t.Parallel()
 	dir := commitMsgRepo(t, "exit 0\n")
-	fake := "#!/usr/bin/env bash\n" +
+	fake := "#!/bin/bash\n" +
 		"if [ \"${1:-}\" = \"--version\" ]; then\n" +
 		"  echo 'timeout (GNU coreutils) 9.4'\n  exit 0\nfi\n" +
 		"printf '%s\\n' \"$@\" >> \"$TLOG\"\nexit 0\n"
@@ -336,7 +336,7 @@ func TestPrePushFreezeTimeoutArgs(t *testing.T) {
 	dir := prePushFreezeRepo(t, "exit 0")
 	head := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD"))
 	zero := strings.Repeat("0", len(head))
-	fake := "#!/usr/bin/env bash\n" +
+	fake := "#!/bin/bash\n" +
 		"if [ \"${1:-}\" = \"--version\" ]; then\n" +
 		"  echo 'timeout (GNU coreutils) 9.4'\n  exit 0\nfi\n" +
 		"printf '%s\\n' \"$@\" >> \"$TLOG\"\nexit 0\n"

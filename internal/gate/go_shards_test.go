@@ -15,32 +15,25 @@ import (
 	"time"
 )
 
-// fakeShardGo stands in for go in scripts/go-shards.sh. go test -list
-// prints TESTS, plus LONG_TESTS long names (TestLong and LONG_W
-// digits, default 100); go list prints the gate package and one more;
-// a shard run logs its -run pattern to RUN_LOG, its start and end with
-// GOMAXPROCS, -parallel, -p, and -timeout to PROC_LOG, writes its cover
-// profile, and passes each named test (or fails when FAIL_PAT is in the
-// pattern). With HANG_MARK set, it writes its pid to pids.<pid> and
-// waits while HANG_MARK is there.
-const fakeShardGo = `#!/usr/bin/env bash
+// fakeShardGo stands in for go. go test -list prints TESTS and
+// LONG_TESTS names (TestLong + LONG_W digits, default 100); go list
+// prints two packages. A shard logs -run to RUN_LOG and its start, end
+// and flags to PROC_LOG, writes a cover profile, passes unless FAIL_PAT
+// is in its pattern, and with HANG_MARK set writes pids.<pid> and waits.
+const fakeShardGo = `#!/bin/bash
 set -eu
 if [ "${1:-}" = "list" ]; then
   printf 'x/internal/gate\nx/other\n'; exit 0
 fi
-pat="" list="" cov="" par="" p="" to=""
+pat="" list="" cov="" par="" p="" to="" prev=""
 for a in "$@"; do
+  case "$prev" in -run) pat="$a" ;; -p) p="$a" ;; esac
   case "$a" in
     -list) list=1 ;;
     -coverprofile=*) cov="${a#-coverprofile=}" ;;
     -parallel=*) par="${a#-parallel=}" ;;
     -timeout=*) to="${a#-timeout=}" ;;
   esac
-done
-prev=""
-for a in "$@"; do
-  [ "$prev" = "-run" ] && pat="$a"
-  [ "$prev" = "-p" ] && p="$a"
   prev="$a"
 done
 if [ -n "$list" ]; then
@@ -72,7 +65,7 @@ exit 0
 
 // fakeNproc stands in for nproc, so the core count is the test's
 // choice (FAKE_NPROC, default 8), not the host's (TC-224).
-const fakeNproc = `#!/usr/bin/env bash
+const fakeNproc = `#!/bin/bash
 echo "${FAKE_NPROC:-8}"
 `
 
@@ -95,8 +88,8 @@ done
 exit "$code"
 `
 
-// runShards runs scripts/go-shards.sh in a fresh folder with the fake
-// go and nproc; it returns the folder, output, exit code, and patterns.
+// runShards runs go-shards.sh with fake go and nproc, fails on a left
+// times.new.* file, and returns folder, output, exit code, patterns.
 func runShards(t *testing.T, times string, args []string,
 	extra ...string) (string, string, int, []string) {
 	t.Helper()
@@ -128,6 +121,10 @@ func runShards(t *testing.T, times string, args []string,
 		code = exit.ExitCode()
 	} else if err != nil {
 		t.Fatalf("go-shards.sh: %v", err)
+	}
+	if left, err := filepath.Glob(filepath.Join(dir, ".cache",
+		"go-shards", "times.new.*")); err != nil || len(left) != 0 {
+		t.Errorf("times.new temp files left: %v %v", left, err)
 	}
 	raw, _ := os.ReadFile(filepath.Join(dir, "run.log"))
 	runs := strings.Fields(string(raw))

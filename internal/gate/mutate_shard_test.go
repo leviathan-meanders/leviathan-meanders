@@ -221,9 +221,9 @@ func newHeavyRun(t *testing.T, files map[string]int) heavyRun {
 	fakeBin := filepath.Join(dir, "fakebin")
 	runner := filepath.Join(dir, "runner")
 	stub := map[string]string{
-		filepath.Join(fakeBin, "go"): "#!/usr/bin/env bash\n" +
+		filepath.Join(fakeBin, "go"): "#!/bin/bash\n" +
 			"echo \"$*\" >> \"$GOLOG\"\nexit 0\n",
-		filepath.Join(runner, "bin", "gremlins"): "#!/usr/bin/env bash\n" +
+		filepath.Join(runner, "bin", "gremlins"): "#!/bin/bash\n" +
 			"echo CALL >> \"$GREMLOG\"\n" +
 			"printf '%s\\n' \"$@\" >> \"$GREMLOG\"\n" +
 			// Like the real tool, it writes its report and fails when

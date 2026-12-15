@@ -13,7 +13,7 @@ func TestCommitMsgHookRunsPinnedBlob(t *testing.T) {
 	t.Parallel()
 	dir := commitMsgRepo(t, "exit 0\n")
 	writeAt(t, dir, "scripts/gate.sh",
-		"#!/usr/bin/env bash\ntouch ran-gate\nexit 9\n")
+		"#!/bin/bash\ntouch ran-gate\nexit 9\n")
 	msg := messageFile(t, "feat: x\n")
 	if out, code := runHook(t, dir, "commit-msg",
 		[]string{msg}, ""); code != 0 {
@@ -29,9 +29,9 @@ func TestPrePushHookRunsPinnedBlobs(t *testing.T) {
 	t.Parallel()
 	dir := prePushFreezeRepo(t, "exit 0")
 	writeAt(t, dir, "scripts/gate.sh",
-		"#!/usr/bin/env bash\ntouch ran-gate\nexit 9\n")
+		"#!/bin/bash\ntouch ran-gate\nexit 9\n")
 	writeAt(t, dir, "scripts/tier2.sh",
-		"#!/usr/bin/env bash\ntouch ran-tier2\nexit 9\n")
+		"#!/bin/bash\ntouch ran-tier2\nexit 9\n")
 	runGit(t, dir, "update-index", "--assume-unchanged",
 		"scripts/gate.sh", "scripts/tier2.sh")
 	head := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD"))

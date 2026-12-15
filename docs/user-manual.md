@@ -236,6 +236,33 @@ Example: fast metal detectors check every bag going through security
 (every upload), while the full X-ray and audit sweep checks the whole
 building overnight and before launch (nightly and release).
 
+How the AI helpers stay on time (since 2026-12-15):
+
+- **Agent limit.** Up to 16 AI agents may work at once, each on its
+  own files. Their test runs share your PC's cores (the parts of the
+  processor that each run one job at a time). Only one full test run
+  runs at a time. Every other agent keeps to its share of the cores.
+  This is a hand rule for now; a machine check is planned.
+- **Workflow rule.** Agents always start through a workflow (a script
+  that lists every agent and its job). They are never started one by
+  one by hand.
+- **3, 6, and 10 minute steps.** Every task left running in the
+  background has a watchdog (a timer that checks the task is still
+  alive). Examples are a long test run or a watch on GitHub. At 3
+  minutes of silence, the agent looks at the task's log. At 6 minutes
+  with no new log output, it stops the task and tries once more (never
+  a heavy run on GitHub; see below). At
+  10 minutes, it tells you.
+- **`scripts/watch-run.sh`.** Long commands run through this script.
+  It stops a command that runs past its time limit, or that prints
+  nothing for too long. Then it says so in one plain line
+  (`WATCH FAIL`). A stopped run always counts as failed.
+- **Never cancel a heavy run.** An agent never cancels a nightly or
+  hand-started heavy run. It lets an out-of-date run finish.
+
+Example: a kitchen timer takes the pot off after 30 minutes, and also
+as soon as it stops bubbling for 5 minutes.
+
 ## When the project is "red"
 
 If a heavy test fails on GitHub, each failed job opens its own issue

@@ -46,9 +46,13 @@ owner before doing anything this file does not allow.
 7. One long-lived branch: `main`. Trunk-based development. No other
    upstream branches, no worktrees. Every commit auto-pushes.
    Independent coding or file-editing tasks MUST run in parallel with up
-   to 6 workers on strictly disjoint files or folders under one commit
-   coordinator (ADR-0020); only single-file or tightly coupled changes
-   run sequentially.
+   to 16 agents on strictly disjoint files or folders under one commit
+   coordinator (ADR-0020, amended 2026-12-15); only single-file or
+   tightly coupled changes run sequentially. The agents' test runs
+   share the machine's cores by a hand rule (section 14); no script
+   enforces it yet. Multi-agent work MUST
+   run through a workflow, never through hand-launched agents
+   (section 14).
 8. Cache: one build-cache root, `{CACHE_ROOT}`. It is `./.cache/` in
    development and the user cache folder when installed. Hard cap
    4,000,000,000 bytes (4 GB decimal), pruned after 7 days. Every
@@ -916,9 +920,29 @@ a written, time-limited waiver, and it must live in `docs/waivers/`.
 - If an issue needs an owner decision, stop and ask in plain English.
 - Split work into small vertical slices.
 - Independent coding or file-editing tasks MUST run in parallel with
-  up to 6 workers on strictly disjoint files or folders (no worktrees),
-  handing finished edits to one commit coordinator (ADR-0020); only
-  single-file or tightly coupled changes run sequentially.
+  up to 16 agents on strictly disjoint files or folders (no worktrees),
+  handing finished edits to one commit coordinator (ADR-0020, amended
+  2026-12-15); only single-file or tightly coupled changes run
+  sequentially. Tests share the cores by a hand rule, because each
+  full test script (`scripts/tier2.sh`, `scripts/go-shards.sh`) sizes
+  itself to every core and no script shares them between agents yet:
+  only the commit coordinator runs a full test script, one at a time.
+  Any other agent that runs tests uses at most its share of the cores
+  (cores divided by the agents running tests at that moment, at least
+  1), set with `GOMAXPROCS` and `go test -p` and `-parallel`. A
+  machine check for this is a follow-up (lesson L-053). Example: 16
+  cooks may work in one kitchen, but they share the same 8 burners.
+- **Multi-agent work runs through a workflow.** Review waves, parallel
+  coding waves, and drafting with an adversarial check MUST start
+  through a workflow (the Workflow tool, or another scripted
+  orchestration), never as agents launched one by one by hand. The
+  workflow script fixes the wave, the inputs, and the order, so no
+  agent is forgotten and none starts twice (spec 00 §2, REQ-00-002).
+- **Never cancel a heavy run.** An agent never cancels a nightly or
+  hand-started heavy run, even one that a newer commit made obsolete.
+  It lets the run finish. A cancelled run fails its jobs, which opens
+  `ci-failure` issues with no repository cause (spec 00 §3.9.1,
+  L-053).
 - One writer per file at a time.
 - The 6 canary reviewers start first; if all pass, the needed subset of
   the other 32 starts at once on the same tree. Any edit restarts the
@@ -951,9 +975,9 @@ a written, time-limited waiver, and it must live in `docs/waivers/`.
 - Run `documentation` when docs, specs, skills, or repo docs change,
   and keep the user manual current.
 
-### 14.1 Subagent watchdog
+### 14.1 Subagent and background-task watchdog
 
-No review or worker subagent hangs.
+No review or worker subagent hangs, and no background task hangs.
 
 - Arm a live coordinator timer (`schedule`, `180s`,
   `TimerCondition: "any"`) when launching every review wave (Wave 1
@@ -973,6 +997,28 @@ No review or worker subagent hangs.
   `run_command` (avoids shell-quoting stalls like issue `#19`).
 - Never skip a mandatory review. The runbook is
   `docs/agent-watchdog.md`.
+- The same rule covers every background task, not only subagents:
+  shell commands, workflow runs, and CI watches (such as
+  `gh run watch`). Start each long shell command as
+  `"$BASH" scripts/watch-run.sh HARD IDLE LOG -- COMMAND`. It stops the
+  whole process tree and exits 124 (hard limit) or 125 (idle limit)
+  with one plain-English `WATCH FAIL` line (spec 00 REQ-00-134,
+  E-143). `HARD` is about twice the normal time, and always under the
+  outer stop (a hook limit or a workflow `timeout-minutes`), so the
+  watchdog fires first (spec 00 §3.1 owns this rule). `IDLE` is 300,
+  or equal to `HARD` for a step that is quiet on purpose. `LOG` sits
+  under `{CACHE_ROOT}` (`.cache/` in development), because the
+  watchdog's temp folder sits next to it and a kill can leave that
+  folder behind. Arm the `180s`
+  timer for the task too. At 3 minutes silent, read its log. At 6
+  minutes with no log growth, stop it (but never cancel a heavy run;
+  section 14), log a `stalled` issue, and retry once. At 10 minutes,
+  tell the owner. A step that is quiet on purpose (`IDLE` equals
+  `HARD`) is judged by its own `HARD` limit and whether its process
+  still runs, not by log silence. Exit
+  124 or 125 is a failure, never a pass. Example: a kitchen timer
+  takes the pot off after 30 minutes, and also when it has stopped
+  bubbling for 5 minutes.
 
 ## 15. Definition of done
 

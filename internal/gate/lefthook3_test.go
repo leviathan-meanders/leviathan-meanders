@@ -266,7 +266,7 @@ func standInInstallRepo(t *testing.T) (string, string, string) {
 		"install.sh"))
 	stubs := readText(t, filepath.Join("..", "..", "scripts", "hooks",
 		"stubs.sh"))
-	fakeBody := "#!/usr/bin/env bash\necho \"STANDIN $*\"\n"
+	fakeBody := "#!/bin/bash\necho \"STANDIN $*\"\n"
 	sum := sha256.Sum256([]byte(fakeBody))
 	want := hex.EncodeToString(sum[:])
 	inst = strings.Replace(inst, "SHA_LINUX=\""+
@@ -318,7 +318,7 @@ func TestLefthookInstallStandIn(t *testing.T) {
 	})
 	emptyCfg := writeAt(t, t.TempDir(), "empty.gitconfig", "")
 	other := t.TempDir()
-	decoy := writeAt(t, other, "lefthook", "#!/usr/bin/env bash\nexit 0\n")
+	decoy := writeAt(t, other, "lefthook", "#!/bin/bash\nexit 0\n")
 	if err := os.Chmod(decoy, 0o755); err != nil {
 		t.Fatal(err)
 	}

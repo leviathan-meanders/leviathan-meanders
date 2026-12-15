@@ -1,6 +1,7 @@
 # Agent watchdog
 
-Purpose: no review or parallel coding subagent hangs silently.
+Purpose: no review or parallel coding subagent, and no background task
+(shell command, workflow run, or CI watch), hangs silently.
 
 Example: a kitchen timer rings every 3 minutes so a cook never forgets
 a pot on the stove. If nothing changes after 6 minutes, you swap the
@@ -42,6 +43,66 @@ pot. If the backup stalls too at 10 minutes, you call the head chef.
   shell commands, so a quiet reviewer is reading, never waiting for a
   test machine or stuck in shell quoting.
 
+## Every background task, not only subagents
+
+Owner order, 2026-12-15 (spec 00 REQ-00-134, E-143, L-053). The same
+3, 6, and 10 minute rule covers every task an agent starts and does
+not watch line by line: a background shell command, a workflow run,
+and a CI watch such as `gh run watch`.
+
+Example: you put bread in the oven and a load in the washer. You set
+one timer for each, not one timer for the bread only.
+
+- Start every long shell command through the watchdog script:
+  `"$BASH" scripts/watch-run.sh HARD IDLE LOG -- COMMAND ARGS`.
+  `HARD` is about twice the normal time. It is always under the outer
+  stop (a hook limit or a workflow `timeout-minutes`), so the
+  watchdog fires first and the log is saved. Spec 00 §3.1 owns this
+  sizing rule. `IDLE` is 300, or equal to `HARD` when the step is
+  quiet on purpose (spec 00 E-143).
+- `LOG` must sit under `{CACHE_ROOT}` (`.cache/` in development, for
+  example `.cache/logs/`). The watchdog keeps a temp folder next to
+  the log. A hard kill (SIGKILL) can leave that folder behind, and
+  under `{CACHE_ROOT}` the 7-day prune clears it. Make the log's
+  folder first, and give each run its own log.
+- The script stops the whole process tree and exits 124 (hard limit)
+  or 125 (idle limit) with one plain-English `WATCH FAIL` line and
+  the last log line. Treat 124 and 125 as a failure, never as a pass.
+  A command can exit 124 or 125 by itself, so trust the `WATCH FAIL`
+  line, not the code alone.
+- Arm the same `180s` coordinator timer when a background task
+  starts.
+- **3 minutes silent:** read the task's log tail (for a CI run,
+  `gh run view RUN`), and re-arm the `180s` timer. One look, no
+  restart.
+- **6 minutes silent:** with no log growth, stop the task (never a
+  heavy run on GitHub) with the agent's own task stop.
+  Note it in a GitHub issue labelled `stalled` titled
+  `[WATCH] <task> stalled`, and start it once more with a fresh timer.
+  Never cancel a heavy run (`heavy.yml`), even an obsolete one: let it
+  finish, because a cancel opens `ci-failure` issues with no
+  repository cause (spec 00 §3.9.1). Stop only the local watch.
+- **10 minutes cap:** if the second try also stalls, stop and tell
+  the owner in plain English: what ran, the last log line, and what
+  was tried.
+- A step whose own limit is longer (Tier 2, a mutation shard) is
+  still checked at 3 and 6 minutes by reading its log. "Silent" means
+  the log did not grow, not that the task is still running. A step
+  that is quiet on purpose is judged by its own limits and its
+  process, not by its log alone.
+- Never wait on a background task with a bare sleep loop or with no
+  timer. Never re-run a stalled task more than once without telling
+  the owner.
+- Multi-agent work (review waves, parallel coding waves, and drafting
+  with an adversarial check) runs through a workflow, never through
+  hand-launched agents, with up to 16 agents at once whose test runs
+  share the cores by the hand rule in rulebook section 14 (only the
+  commit coordinator runs a full test script; other agents cap their
+  test threads at their share of the cores).
+- Known limit: on Windows, Git Bash cannot see a native grandchild (a
+  test binary started by `go.exe`); it ends at its own inner limit,
+  such as `go test -timeout`, until the Job Object supervisor lands.
+
 ## Why 3m, 6m, and 10m
 
 A read-only reviewer or disjoint worker that stays silent for 3 minutes
@@ -60,6 +121,11 @@ the 10-minute wave cap escalates repeated stalls to the owner.
 - Dropping a reviewer from the review to hide a hang.
 - A reviewer running `git push`, `git commit`, or any remote write.
   Reviewers are read-only.
+- Starting a long background command, workflow run, or CI watch
+  without the watchdog script and a `180s` timer.
+- Reporting a run stopped at exit 124 or 125 as passed.
+- Cancelling a heavy run (`heavy.yml`), even an obsolete one.
+- Launching a multi-agent wave by hand instead of through a workflow.
 
 ## Stalled issue format
 

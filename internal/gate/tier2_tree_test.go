@@ -21,7 +21,7 @@ import (
 // fails them; STAMP_COVER sets the coverage). The one -list call logs
 // the env and makes the MIDRUN edits, so they happen once while
 // Tier 2 runs.
-const fakeTier2Go = `#!/usr/bin/env bash
+const fakeTier2Go = `#!/bin/bash
 set -eu
 case "${1:-} ${2:-}" in
   "env GOOS") echo linux; exit 0 ;;

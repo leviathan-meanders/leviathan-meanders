@@ -32,7 +32,7 @@ func runHeavyScriptIn(t *testing.T, dir, name, fake string,
 		t.Fatal(err)
 	}
 	log := filepath.Join(dir, "calls.txt")
-	body := "#!/usr/bin/env bash\nprintf '%s\\n' \"$*\" >> \"$CALLS\"\n" +
+	body := "#!/bin/bash\nprintf '%s\\n' \"$*\" >> \"$CALLS\"\n" +
 		"for a in \"$@\"; do printf 'ARG:<%s>\\n' \"$a\" >> \"$CALLS\"; " +
 		"done\ncase \"${1:-}\" in \"\" | *[!a-z]*) ;; *)\n" +
 		"  f=\"FAILFIRST_$1\"; [ -n \"${!f:-}\" ] && exit 3 ;; esac\n" +

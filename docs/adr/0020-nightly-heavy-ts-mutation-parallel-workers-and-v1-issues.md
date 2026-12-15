@@ -2,6 +2,7 @@
 
 Status: Accepted
 Date: 2026-12-13
+Amended: 2026-12-15 (see Amendment)
 Decided by: Owner
 Replaces: `ADR-0019` push trigger for `.github/workflows/heavy.yml` and the requirement that `lm-gate freeze` match the exact `HEAD` commit on every routine push. Keeps the red-`main` freeze, `held-for-owner`, `Fixes #N` close rules, and release gate from `ADR-0018` and `ADR-0019`.
 
@@ -24,7 +25,7 @@ Running all Tier 3 heavy tests on every push to `main` (including 30-to-60-minut
    - `lm-gate release` (planned, Baby Step 4b) still requires a full passing nightly or hand-started heavy run on the exact release commit.
 3. **Mutation coverage covers Go, Rust, and TypeScript (`>= 95%`):**
    - Go uses `gremlins`; Rust (`engine_rust/`) uses `cargo-mutants`; TypeScript (`ui/`) uses `@stryker-mutator/core` (Stryker, once `ui/` exists). C++23 CUDA uses DO-178C-aligned MC/DC coverage locally on the RTX 3050.
-4. **Mandatory max-6 parallel disjoint coding workers:**
+4. **Mandatory max-6 parallel disjoint coding workers (superseded by the 2026-12-15 Amendment: up to 16):**
    - Independent coding or file-editing tasks **MUST** run in parallel with up to 6 workers at once on `main`, with **no Git worktrees and no extra upstream branches**; only single-file or tightly coupled changes run sequentially.
    - Every parallel worker receives strictly disjoint file or folder leases (no two workers may touch the same file or shared rulebooks/specs/`go.mod`). Only the single commit coordinator runs `git add`, `scripts/pin-gate.sh`, Tier 1/Tier 2, review packs, signing, and `git commit` one frozen tree at a time. Every parallel wave is guarded by the live `180s` (`3m`/`6m`/`10m`) coordinator watchdog (`docs/agent-watchdog.md`).
 5. **Baby Step 5b (decompose v1 build into GitHub Issues):**
@@ -32,4 +33,37 @@ Running all Tier 3 heavy tests on every push to `main` (including 30-to-60-minut
 
 ## Example
 
-Every push to `main` works like an airport metal detector (Tier 1 + Tier 2 + Security, fast in minutes). Every night and before every release, the full Tier 3 heavy inspection runs across the whole repo; if a nightly mutation test catches a bug, it opens a `ci-failure` issue and locks `main` first thing in the morning until an agent ships the fix. Up to 6 carpenters can work in separate rooms at once, while one foreman locks the door to inspect and ship each finished crate.
+Every push to `main` works like an airport metal detector (Tier 1 + Tier 2 + Security, fast in minutes). Every night and before every release, the full Tier 3 heavy inspection runs across the whole repo; if a nightly mutation test catches a bug, it opens a `ci-failure` issue and locks `main` first thing in the morning until an agent ships the fix. Up to 6 carpenters (superseded by the 2026-12-15 Amendment: up to 16) can work in separate rooms at once, while one foreman locks the door to inspect and ship each finished crate.
+
+## Amendment (2026-12-15)
+
+Decided by: Owner, in chat on 2026-12-15. Decision 4 above stays as
+history; this note changes it from that date on.
+
+- **Up to 16 agents, sharing the cores.** Independent coding or
+  file-editing tasks MUST run in parallel with up to 16 agents at once
+  (it was 6), still on strictly disjoint files or folders, with no
+  worktrees, under one commit coordinator. The agents' test runs share
+  the machine's cores by a hand rule: only the commit coordinator runs
+  a full test script (`scripts/tier2.sh`, `scripts/go-shards.sh`,
+  which size themselves to every core), one at a time, and any other
+  agent caps its test threads at its share (cores divided by the
+  agents running tests, at least 1) with `GOMAXPROCS` and `go test -p`
+  and `-parallel`. No script enforces this yet; a machine check is a
+  follow-up (lesson L-053).
+- **Workflows are mandatory.** Multi-agent work (review waves, parallel
+  coding waves, and drafting with an adversarial check) MUST run
+  through a workflow (the Workflow tool or another scripted
+  orchestration), never through agents launched one by one by hand.
+- **The watchdog covers every background task.** The `180s`
+  (`3m`/`6m`/`10m`) watchdog now covers shell commands, workflow runs,
+  and CI watches too, not only subagents. Long shell commands start
+  through `scripts/watch-run.sh` with a hard limit and an idle limit
+  (spec 00 REQ-00-134, E-143).
+- **Never cancel a heavy run.** An agent lets an obsolete heavy run
+  finish; a cancel opens `ci-failure` issues with no repository cause
+  (spec 00 §3.9.1, lesson L-053).
+
+Example: the workshop may now hold 16 carpenters, but they share the
+same 8 power sockets, and the foreman hands out the jobs from one
+written list instead of shouting them one at a time.

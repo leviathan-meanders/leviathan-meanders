@@ -188,6 +188,19 @@ Goal: a working gate that can check every later step.
       rule (no `run_command`, avoiding issue `#19` shell-quoting stalls),
       and mandatory max-6 parallel disjoint coding workflow (`AGENTS.md`,
       `ADR-0020`, `specs/00-gates.md` `REQ-00-002`).
+- [x] Owner orders of 2026-12-15 (L-053): up to 16 parallel agents
+      whose test runs share the cores (a hand rule for now); multi-agent
+      work runs through a workflow; the `3m`/`6m`/`10m` watchdog covers
+      every background task; agents never cancel a heavy run;
+      `scripts/watch-run.sh` (hard and idle limits, whole-tree stop,
+      spec 00 REQ-00-134, E-143, TC-229); ADR-0020 amendment; executed
+      test stand-ins in `internal/gate/` switched to `#!/bin/bash`.
+- [ ] Wire `scripts/watch-run.sh` into `scripts/hooks/pre-push.sh`
+      (needs the owner's written yes and a vault re-pin) and into the
+      long workflow steps (L-053).
+- [ ] A machine check that shares the cores between the agents' test
+      runs (a workflow step or a shared lock that hands out thread
+      budgets), with a test named by REQ-00-002 (L-053).
 - [x] Hardened path/segment skill scoping (`internal/gate/skill_scope.go`)
       and XenForo PHP 8.3+ review rules (`xenforo-connector-review`).
 - [x] Flaky-test hunt (`scripts/heavy-go.sh flaky`, `-shuffle=on
@@ -348,7 +361,7 @@ ordered, dependency-linked GitHub Issues backlog before writing v1 code.
       small, single-slice GitHub Issues labelled `v1-build` (never
       `ci-failure`, so they do not trigger the freeze; ADR-0020).
 - [ ] Give each issue its `REQ-*` IDs, disjoint file/folder lease (so
-      up to 6 workers can build in parallel without conflicts), test
+      up to 16 agents can build in parallel without conflicts), test
       cases, and definition of done.
 - [ ] Land each completed issue in order with `Fixes #N` and tests.
 

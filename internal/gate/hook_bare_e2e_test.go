@@ -45,7 +45,7 @@ func runBareGit(t *testing.T, dir string, args ...string) string {
 
 func setupBareSHA256Clone(t *testing.T) (string, string, string) {
 	t.Helper()
-	return setupBareSHA256Stub(t, "#!/usr/bin/env bash\nexit 9\n")
+	return setupBareSHA256Stub(t, "#!/bin/bash\nexit 9\n")
 }
 
 func setupBareSHA256Stub(t *testing.T, stub string) (string, string, string) {
@@ -181,7 +181,7 @@ func TestHookBarePrePushRefusals(t *testing.T) {
 		t.Fatalf("non-origin remote: exit %d\n%s", code, out)
 	}
 	gatePath := filepath.Join(work, "scripts", "gate.sh")
-	if err := os.WriteFile(gatePath, []byte("#!/usr/bin/env bash\nexit 1\n"),
+	if err := os.WriteFile(gatePath, []byte("#!/bin/bash\nexit 1\n"),
 		0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -207,7 +207,7 @@ func TestHookBarePrePushRefusals(t *testing.T) {
 func TestHookBarePrePushCleanPass(t *testing.T) {
 	t.Parallel()
 	_, bare, work := setupBareSHA256Stub(t,
-		"#!/usr/bin/env bash\nexit 0\n")
+		"#!/bin/bash\nexit 0\n")
 	headSHA := strings.TrimSpace(runBareGit(t, work, "rev-parse", "HEAD"))
 	stdin := "refs/heads/main " + headSHA + " refs/heads/main " +
 		headSHA + "\n"

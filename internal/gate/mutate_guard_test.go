@@ -43,7 +43,7 @@ func TestHeavyMutateRefusesDeveloperPC(t *testing.T) {
 	dir := t.TempDir()
 	bin := filepath.Join(dir, "bin")
 	called := filepath.Join(dir, "called")
-	stub := "#!/usr/bin/env bash\n: > \"" + filepath.ToSlash(called) +
+	stub := "#!/bin/bash\n: > \"" + filepath.ToSlash(called) +
 		"\"\n"
 	for _, n := range []string{"go", "gremlins"} {
 		writeExec(t, filepath.Join(bin, n), stub)
@@ -137,7 +137,7 @@ func TestHeavyMutateCapsMemory(t *testing.T) {
 	h := newHeavyRun(t, map[string]int{"a.go": 10, "b.go": 5})
 	lim := filepath.ToSlash(filepath.Join(h.dir, "limit.txt"))
 	writeExec(t, filepath.Join(h.dir, "runner", "bin", "gremlins"),
-		"#!/usr/bin/env bash\nulimit -v > \""+lim+"\"\n")
+		"#!/bin/bash\nulimit -v > \""+lim+"\"\n")
 	if out, code := h.run(t, "./pkg", "1", "1"); code != 0 {
 		t.Fatalf("heavy-mutate 1 1: exit %d, output %q", code, out)
 	}
@@ -183,7 +183,7 @@ func TestMutateShardRefusesGrepFailure(t *testing.T) {
 		{"1", 0, `--exclude-files=(^|/)b\.go$`}} {
 		bin := filepath.Join(dir, "bin"+c.code)
 		writeExec(t, filepath.Join(bin, "grep"),
-			"#!/usr/bin/env bash\nexit "+c.code+"\n")
+			"#!/bin/bash\nexit "+c.code+"\n")
 		path := "PATH=" + filepath.ToSlash(bin) +
 			string(os.PathListSeparator) + os.Getenv("PATH")
 		out, code := runShardScript(t, dir, script, []string{path},

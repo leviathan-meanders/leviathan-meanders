@@ -3,7 +3,7 @@
 ## 1. Status, owner, and related specs
 
 Status: Approved by the owner (2026-12-11; updated 2026-12-13,
-2026-12-14). The 2026-12-11 changes add the changed-files heavy scope
+2026-12-14, 2026-12-15). The 2026-12-11 changes add the changed-files heavy scope
 and the canary review protocol; the 2026-12-13 update adds path-scoped
 reviews (gate A1A6, Medium profile) and `wordpress-connector-review`;
 the 2026-12-14 update records the Lefthook migration (§3.6.1,
@@ -11,7 +11,11 @@ ADR-0005) and the untrusted-input procedure (§3.2.1, ADR-0021), whose
 slice 1, `lm-gate check --no-compile`, is built; it also splits nightly
 mutation across 4 parallel runners (§3.9.3, E-140), and adds the fast
 gate (§3.1.1: test shards and the signed Tier 2 stamp) with
-domain-scoped reviews (gate A1A7, §3.2).
+domain-scoped reviews (gate A1A7, §3.2). The 2026-12-15 update raises
+the parallel limit to 16 agents that share the cores, makes multi-agent
+work run through a workflow (REQ-00-002), adds the background-step
+watchdog `scripts/watch-run.sh` (§3.1, REQ-00-134), and bans an agent
+from cancelling a heavy run (§3.9.1).
 Owner: project maintainer.
 License: Apache-2.0.
 Related: `AGENTS.md`, `ROADMAP.md`, `docs/spec-rewrite-plan.md`.
@@ -37,8 +41,8 @@ engine stack), ADR-0018 (fast checks at every commit, a hard release
 gate, Lean 4 and Kani; it amends ADR-0009), ADR-0019 (2026-12-11:
 red-`main` freeze), and ADR-0020 (2026-12-13: Tier 3 heavy tests run
 nightly and on demand/release, TypeScript Stryker mutation, mandatory
-max-6 parallel disjoint coding workers, and Baby Step 5b GitHub
-Issues).
+parallel disjoint coding work, amended on 2026-12-15 to up to 16
+agents that share the cores, and Baby Step 5b GitHub Issues).
 
 No code, spec, contract, or document enters `main` without passing this
 gate.
@@ -64,9 +68,19 @@ gate.
 - Cloud CI as the source of truth. CI runs non-secret checks only.
 - A merge button for `main`.
 - Feature branches, release branches, or worktrees upstream (independent
-  coding or file-editing work MUST run in parallel using up to 6
-  disjoint workers on `main` under one commit coordinator; only
-  single-file or tightly coupled changes run sequentially; ADR-0020).
+  coding or file-editing work MUST run in parallel using up to 16
+  disjoint agents on `main` under one commit coordinator, with their
+  test runs sharing the cores by a hand rule: only the commit
+  coordinator runs a full test script (`scripts/tier2.sh`,
+  `scripts/go-shards.sh`, which size themselves to every core), one at
+  a time, and any other agent caps its test threads at its share of
+  the cores (cores divided by the agents running tests, at least 1)
+  with `GOMAXPROCS` and `go test -p` and `-parallel`; no script
+  enforces this yet, a follow-up in lesson L-053; multi-agent work
+  MUST run through a workflow (the Workflow tool or another scripted
+  orchestration), never through hand-launched agents; only single-file
+  or tightly coupled changes run sequentially; ADR-0020, amended
+  2026-12-15).
 - PowerShell, WSL, Python, Java, Gradle, Bazel, Dagger, containers, or
   CoreNLP.
 - Remote build execution, remote build caches, or a self-hosted
@@ -102,6 +116,61 @@ supervisor lands before `engine_rust/`, `engine_cuda/`, or `proofs/`
 first appears; if one of those folders exists on Windows
 without it, the step fails closed with a reason naming the missing
 supervisor and is never skipped (E-90).
+
+Long steps run under a watchdog, `scripts/watch-run.sh HARD IDLE LOG
+-- COMMAND` (REQ-00-134, E-143, TC-229). It sends the command's output
+to `LOG` and copies it to its own output from a separate process, so a
+stuck reader never stops the checks. About twice a second it checks
+two limits: the run may last at most `HARD` seconds, and `LOG` must
+grow at least once every `IDLE` seconds. When a limit is hit, it
+freezes the whole process tree (STOP), sends TERM, and sends KILL
+after 5 s; then it prints one plain-English `WATCH FAIL` line with the
+limit and the last log line, and exits 124 (hard) or 125 (idle).
+On the hard limit, the idle limit, and on INT, TERM, or HUP, after it
+stops the live tree it also sweeps the leftovers it recorded (Git
+Bash) or the command's saved process group (Linux) with STOP, TERM,
+and KILL, so an orphan the stuck command made earlier is stopped too.
+Otherwise it keeps the command's exit code and stops any process the
+command left behind. To find those leftovers, it records the process
+tree one last time when it first sees the command has ended, before it
+waits for it, so a command that ends fast still has its leftovers
+found. On Linux it finds leftovers only through the command's own
+process group (it starts the command with `setsid`); a Linux host
+with no `setsid` on `PATH` falls back to the Git Bash rule below. The
+"parent is now PID 1" match is used only on Git Bash, where process
+groups are not available, because on Linux a reused PID of an
+unrelated daemon could match. This is best effort: on Git Bash the
+tree is recorded every 2 s (4 polls) and once more when the command
+is first seen to have ended, so a process started and orphaned
+between two records (up to 2 s) can be missed; and a recorded
+orphan's PID that Windows reuses within that window for an unrelated
+process with parent PID 1 (such as another agent's new Git Bash) could
+be stopped. Bad
+arguments, a closed standard input, a `PATH` that lacks a needed tool,
+or a log that is the watchdog's own output exit 64 before anything
+runs.
+
+This section owns the sizing rule for `HARD`; the rulebook and the
+watchdog runbook cite it. `HARD` is about twice the step's normal
+time, and always under the outer stop (a hook limit or a workflow
+`timeout-minutes`), so the watchdog fires first with a saved log.
+`IDLE` sits above the step's longest normal silence, and is 300 s
+by default; a step that
+writes its results to a file is quiet on purpose, so its `IDLE` equals
+`HARD` until it prints a heartbeat. `LOG` should sit under
+`{CACHE_ROOT}` (`.cache/` in development), because the watchdog's temp
+folder sits next to it and a KILL of the watchdog leaves that folder
+behind, and there it stays inside the capped, pruned cache. Agents
+start every long
+background shell command through it (rulebook section 14.1). On
+Windows it has two known limits: a native grandchild that Git Bash
+cannot see ends at its own inner limit until the Job Object supervisor
+lands, and a process orphaned between two 2 s records can be missed.
+Wiring it into `scripts/hooks/pre-push.sh` and the workflows is a later
+change that needs the owner's written yes, because those files are
+owner-pinned. Example: a kitchen timer that takes the pot off after 30
+minutes, and also when it has stopped bubbling for 5 minutes.
+
 The gate module (the root `go.mod`) has no dependencies, so the pinned
 snapshot needs no `go.sum`. The change that adds its first dependency
 must add `go.sum` to the pin set and the snapshot (`scripts/gate.sh`,
@@ -1617,6 +1686,12 @@ release; keep red-`main` freeze on latest heavy run on `main`).
   also needs every check job green on the exact commit and `main`
   green as defined below, so a no-repository-cause failure that no agent saw still
   blocks a release until a later run passes (E-97).
+- An agent never cancels a heavy run, nightly or hand-started, even one
+  that a newer commit made obsolete; it lets the run finish. A cancel
+  fails every unfinished job, and each failed job opens a `ci-failure`
+  issue with no repository cause that only the owner can close (the
+  2026-12-15 hand cancel opened 4 such issues, L-053). Only the
+  workflow's own time limit, or the owner, stops a heavy run early.
 - `main` is green only when the latest heavy run on `main` (nightly or
   hand-started) has finished and passed, and no `ci-failure` issue is
   open, apart from an issue held for the owner: one whose failures
@@ -2358,11 +2433,12 @@ journalled, and the commit still needs the signed receipt).
 | TC-221 | Run `scripts/tier2.sh` with a stand-in `go`: once with a valid stamp answer, once with a junk answer, and once with none | The stamped tree ends Tier 2 at once with the stamped coverage and runs no test; the junk answer and no stamp run Tier 2 in full through the shards; a full pass writes the stamp for the tree, the coverage, and the Go context | 2 |
 | TC-222 | Write a Tier 2 stamp, then check it with another tree, another context, a bad tree or context, a forged coverage, a junk file, no vault key, and bad write values | Only the same tree and context pass; every other case is refused with its reason, and a refused check means Tier 2 runs in full | 2 |
 | TC-223 | Verify an A1A6 receipt on a commit at the receipt-format baseline, with one needed record missing, and on a later commit; check the frozen A1A6 counts | At the baseline it passes, and a missing record is named (never stale); after the baseline it is stale; the frozen rules keep their A1A6 counts (14, 13, and 21 skills for the user manual, `README.md`, and a gate Go file), and A1A7 needs fewer | 2 |
-| TC-224 | Run `scripts/go-shards.sh` with a stand-in `go` and 7 tests: with no times file, with a times file holding bad lines, with a failing shard, and with shard counts 0, `x`, and `-1`; with 8, 2, and 1 cores; with name patterns of 30,000 and 30,001 characters, capped and not; with the timeouts `20x`, `m`, `0m`, `1h`, `-5s`, `1.5m`, and `1000000m`, and the largest good one, `999999s`; and with the script killed while its shards run | Every test runs in exactly one shard and the other packages in one more; the 90-second test gets its own shard; coverage merges under one mode line; a failed shard fails the run; a pass saves the times; a bad count exits 64 before any test runs | 2 |
+| TC-224 | Run `scripts/go-shards.sh` with a stand-in `go` and 7 tests: with no times file, with a times file holding bad lines, with a failing shard, and with shard counts 0, `x`, and `-1`; with 8, 2, and 1 cores; with name patterns of 30,000 and 30,001 characters, capped and not; with the timeouts `20x`, `m`, `0m`, `1h`, `-5s`, `1.5m`, and `1000000m`, and the largest good one, `999999s`; and with the script killed while its shards run | Every test runs in exactly one shard and the other packages in one more; the 90-second test gets its own shard; coverage merges under one mode line; a failed shard fails the run; a pass saves the times; a bad count exits 64 before any test runs; and no `.cache/go-shards/times.new.*` temp file is left after a pass or a fail | 2 |
 | TC-225 | `lm-gate needed --paths` on a change of a gate Go file, a doc, and an unknown file; on a CUDA change, an unknown change, and `--full`; repeated flags | Each reviewer lists only its own paths; the canaries read `*`; builders are absent; the unknown file goes to the security and defect reviewers; a full or fail-closed sweep gives every reviewer `*`; a repeated flag exits 64 | 2 |
 | TC-226 | Ask the needed skills for single paths across the domain table: rulebooks, specs, `.opencode/`, plugins, CMS plugins, tests, migrations, `third_party/`, gate code, app code, and an unknown name | Each path wakes the reviewers whose domain holds it and no code reviewer reads plain text; gate tooling wakes no app-only reviewer; an unknown name wakes the security and defect reviewers; every skill is reachable | 2 |
 | TC-227 | Ask `scripts/mutate-shard.sh` for every shard of 4 of a package, check that `heavy-mutate.sh` starts the mutation tool under a 6 GiB address-space cap, and replay the mutation tool's own exclude rule (walk the package folder, match each pattern against the path inside it) on each plan; then for more shards than files; then for shards `0`, `00`, `x`, `100`, and one past the count, a package outside the repository, a missing folder, the root package `.`, a folder name with a space or `;`, a count of `1x`, empty values, a folder with no Go file, a file name holding a character outside `A-Za-z0-9_.-` or a space, a long folder whose first file name is not plain, and a stand-in `grep` that fails (exit 2) or reports a bad name (exit 0), both refused, or finds nothing (exit 1, passes and still plans the shard); then the edges `1 1` and `99 99`; then run `scripts/heavy-mutate.sh` with a stand-in `go` and tool, for a good shard, one shard of one, two packages, an empty package list, a shard that owns no file, and a bad shard | Every non-test Go file is kept by exactly one shard and the line totals differ by at most the longest file; a shard that owns no file prints `skip` and mutates nothing; each bad value is refused with exit 64 and no output; the run passes the other shards' files as exclude flags with dots escaped, names each report after its shard and place, passes no exclude flag when one shard owns every file, mutates nothing for an empty list or a `skip`, and stops before the tool runs when the plan fails, so a bad plan never mutates everything | 2 |
 | TC-228 | Join message and pattern parts with `cat`: no parts, one part, and several parts with an empty one; scan the gate package for an arithmetic operator in a package-level `const` or `var` initializer | The parts join in order with nothing between; no package-level initializer in the gate's production files holds `+`, `-`, `*`, `/`, or `%`, or a leading minus (E-142) | 2 |
+| TC-229 | Run `scripts/watch-run.sh` with: a command that exits 0 and one that exits 3; a chatty command whose subshell grandchild writes its own PID, under a 3 s hard limit; a command that ignores TERM under a 3 s hard limit; the same tree test with a `ps` stand-in that has no `-o` and a status flag on every row; a quiet command under a 2 s idle limit, and one that prints every 0.2 s for 14 lines under a 3 s idle limit; no arguments, a missing `--`, no command, an empty command, limits `0`, `05`, `x`, `-1`, `1234567`, an empty log name, a folder as the log, a log in a missing folder, a log that is also standard output, and a closed standard input, and a `PATH` that lacks a needed tool; refs piped on standard input; TERM, INT, and HUP each sent to a running watchdog (started under `set -m`); standard output piped into a reader that sleeps while the command prints 5 MB and hangs; a command that leaves a background process and exits 0; a stuck command that left a TERM-ignoring orphan, stopped by the hard limit (124) and by TERM to the watchdog (143); a log that already holds `old` | The exit code passes through and the output reaches both the caller and the log; the hard limit exits 124, the log names the limit and the last log line, and the grandchild's PID no longer runs; the TERM-ignoring command is killed and the watchdog still exits 124 within 25 s; the stand-in table gives the same result; the quiet command exits 125 naming the idle limit, while the chatty one ends with exit 0 and all 14 lines; every bad call exits 64 with no standard output, never runs the command, and leaves no log, and a `PATH` that lacks a needed tool exits 64 before any log is made; the refs reach the command; TERM, INT, and HUP make the watchdog exit 143, 130, and 129 with a `WATCH STOP` line naming the signal, and the grandchild's PID no longer runs; the stuck reader does not delay the 124; the leftover process is stopped with a `WATCH NOTE` line and the exit code stays 0; after both the 124 and the 143, the TERM-ignoring orphan is gone; the old log text stays and only the new output reaches the caller; after every run that started, no `*.log.watch.*` temp folder is left | 2 |
 
 Tier 0 means a review-process rule that the gate cannot observe. The
 receipt records the review run and session IDs so a human can audit it.
@@ -2480,7 +2556,7 @@ receipt records the review run and session IDs so a human can audit it.
 | E-107 | No heavy run on `main` has passed yet; the run before was replaced in GitHub's queue, cancelled, skipped by "[skip ci]", or failed; the last tested commit cannot be read, is not in the pushed commit's history, or the history has grafts or is shallow; `gh` cannot be read; more than 20,000 paths changed; or a path is doubtful or a link | When `lm-gate heavy-scope push` computes a differential scope against the newest passed run's commit, untested commits are tested again and an unreadable Git input gives the full run; nightly, manual, and release heavy runs always run full scope; an unreadable package input fails closed (E-108) |
 | E-108 | A Go package folder has a space, `$`, `;`, or a non-ASCII letter | The scope fails with the folder named, so the workflow never passes it to a shell; the run fails and opens its issue. A folder that starts with `-` is allowed and passed as `./-x`, which no tool reads as an option |
 | E-109 | The only passed heavy run on the release commit is a push run, scoped or not | Release blocked until a nightly run or a run started by hand passes on that commit (§3.9.2), when built (4b) |
-| E-110 | A reviewer or parallel worker subagent stalls (silent past watchdog limits) or runs a shell command | Coordinator arms a live `180s` timer (`schedule`, `TimerCondition: "any"`) per wave: at 3m silent, check states, send one status nudge via `send_message`, and re-arm `180s`; at 6m silent, kill, log in review notes and GitHub issue `[WATCH] <run> <skill> stalled`, and respawn a fresh session on the same frozen pack with a fresh `180s` timer; at 10m wave cap, if a replacement also stalls, stop and escalate to the owner. Reviewers use `read_file` only and MUST NOT run `run_command` (avoids issue `#19` shell-quoting stalls); no silent PASS |
+| E-110 | A reviewer or parallel worker subagent stalls (silent past watchdog limits) or runs a shell command | Coordinator arms a live `180s` timer (`schedule`, `TimerCondition: "any"`) per wave: at 3m silent, check states, send one status nudge via `send_message`, and re-arm `180s`; at 6m silent, kill, log in review notes and GitHub issue `[WATCH] <run> <skill> stalled`, and respawn a fresh session on the same frozen pack with a fresh `180s` timer; at 10m wave cap, if a replacement also stalls, stop and escalate to the owner. Reviewers use `read_file` only and MUST NOT run `run_command` (avoids issue `#19` shell-quoting stalls); no silent PASS. The same timer covers every other background task (shell commands, workflow runs, and CI watches), and long shell commands also run under `scripts/watch-run.sh` (E-143) |
 | E-111 | The review pack cannot be built | No reviewer starts; fix the pack and rebuild |
 | E-112 | The tree is edited after the canary passed | Every canary PASS is invalid; restart at the canary |
 | E-113 | A reviewer returns more than 20 BLOCK findings | The change is split; no review PASS is recorded |
@@ -2513,6 +2589,7 @@ receipt records the review run and session IDs so a human can audit it.
 | E-140 | One mutation run over the whole gate package outgrows the 90-minute heavy job (the 2026-12-14 nightly run was cancelled at 90 minutes; the step had taken 50 minutes before) | The `mutation` job runs 4 shards at once, each on about a quarter of the files, and every shard keeps the 95% thresholds; a shard that fails or times out fails its own job and the report job opens its issue; a plan that cannot be made stops the shard before the tool runs, so no shard silently mutates every file, and a package in the mutation list with no non-test Go file, the root package `.`, or a file name with any character outside `A-Za-z0-9_.-` (a space included), or any answer but a clean one from `grep` while the names are checked (exit 2 when it fails), fails every shard closed rather than being skipped (TC-227). Each shard holds the 95% thresholds on its own share, which is stricter than one package-wide threshold, never looser. Files that cannot build on the runner (such as `_windows.go`) are left out by the tool in every shard, as before. Gremlins v0.8.0 walks the package folder it is given and matches each exclude pattern against the path inside that folder (`a.go`, not `internal/gate/a.go`), so each pattern is the file name after a start or a slash, `(^|/)a\.go$`, which matches `a.go` and also `internal/gate/a.go` but never `xa.go`; a test replays that rule on every shard's plan (the hand-started heavy run 49413202474 on 2026-12-14 showed that module-root patterns matched nothing, so every shard mutated the whole package and ran out of time, issue #20). `heavy-mutate.sh` refuses to start outside GitHub Actions, like the other heavy scripts (TC-134). Known limit: a nested package folder is reached by every shard; `internal/gate` has none, and the next nightly run's reports show each shard's files (checked at release) |
 | E-141 | A mutant turns a loop into one that never ends, or one that grows memory without end (the 2026-12-15 hand-started heavy run 49439355589: shard 2's runner starved and lost its logs twice; shards 1 and 3 had timed-out mutants, which `--fail-on=timed-out` fails; shard 4 passed) | The loops that timed out or ran away (in `hookspath.go`, `hookspath_lex.go`, `rust_attrs.go`, `lints.go`, `build_tools.go`, `build_tools_cfg.go`, and `slug.go`) now move their index only through `range`, iterators, or a compare-only next index, so no single operator change can unbind them (`L-036`, `L-050`); other gate loops that still step by hand (for example `toml_value.go` `member` and `freeze_tools.go`) rely on the cap below and are rewritten when a heavy run shows one timing out; `heavy-mutate.sh` caps each process at 6 GiB of address space (`ulimit -v`), as a backstop: a runaway that reaches the cap crashes its own test, which the tool counts as killed, and the job and its logs survive while the runner's memory holds one capped process per worker (2 workers on the 4-core, 16 GB runner); one that grows slowly may still reach the 2-minute mutant timeout first and fail as timed out, which is why the loops themselves are bounded (TC-227) |
 | E-142 | A package-level constant or variable joins strings or numbers with an operator (the 2026-12-15 hand-started heavy run 49466851144: shard 2 scored 94.52% mutant coverage, and 28 of its 34 uncovered mutants were `+` or `*` signs in such initializers) | Go's coverage never counts a package-level initializer, so the mutation tool reports each operator in one as not covered: a mutant of a text `+` could not compile, and a mutant of a number (such as `2 * time.Hour` to `2 / time.Hour`) would compile but sits where no test's coverage is counted; the gate writes those values with no operator (`cat` for text, a literal with a comment for a duration or a size), so the tool makes no mutant there and every real mutant stays counted (TC-228) |
+| E-143 | A long step (a test run, a mutation tool, a CI watch, or an agent's background command) hangs with no output, or runs far past its budget, and nobody notices until an outer job limit, or never (reviewer and worker stalls are E-110) | The step starts through `scripts/watch-run.sh HARD IDLE LOG -- COMMAND` (§3.1): past `HARD` seconds it exits 124, and with no log write for `IDLE` seconds it exits 125; either way it freezes and stops the whole process tree (STOP, TERM, then KILL after 5 s), prints one plain-English line with the limit and the last log line, and keeps the log; a stuck reader cannot delay the checks; bad arguments, a closed standard input, a `PATH` that lacks a needed tool, or a log that is the watchdog's own output exit 64 before anything runs; a signal to the watchdog stops the tree too; on the hard limit, the idle limit, and on INT, TERM, or HUP, after stopping the live tree it also sweeps the leftovers it recorded (Git Bash) or the command's saved process group (Linux), so an orphan the stuck command made earlier is stopped too; leftovers of a normal exit are stopped, using a last record of the tree taken when the command is first seen to have ended (best effort: on Git Bash a process orphaned between two 2 s tree records can be missed, and a reused PID with parent PID 1 could be stopped); on Linux leftovers are found only through the command's own process group (`setsid`), and the "parent is now PID 1" match is used only on Git Bash, because on Linux a reused PID of an unrelated daemon could match. `HARD` is about twice the normal time and always under the outer stop, so the watchdog fires first (§3.1 owns this sizing rule). `LOG` sits under `{CACHE_ROOT}`, because the temp folder next to it is left behind by a KILL of the watchdog. A step that writes its results to a file is quiet on purpose, so its `IDLE` equals `HARD` until it prints a heartbeat. Exit 124 or 125 is a failure, never a pass, and the command's own 124 or 125 is told apart by the `WATCH FAIL` line. On Windows a native grandchild that Git Bash cannot see ends at its inner limit until the Job Object supervisor lands (§3.1). A runner that is starved or lost (E-141) cannot be saved by a watchdog inside it, and its `if: always()` upload does not run either (TC-229) |
 
 ## 6. BDD scenarios
 
@@ -2784,6 +2861,14 @@ manual and the Go file's doc comments, `operator-ux-review` reads the
 manual, no UI, API, or database reviewer is woken, and the six canaries
 read the whole change.
 
+**BDD-40: A hung background step is stopped with a plain reason.**
+Given an agent starts a long test run as
+`"$BASH" scripts/watch-run.sh 1800 300 .cache/logs/t.log -- COMMAND`,
+When the command prints nothing for more than 300 seconds,
+Then the watchdog stops the command's whole process tree, prints one
+`WATCH FAIL` line naming the idle limit and the last log line, exits
+125, and the agent reports the run as failed, never as passed (E-143).
+
 ## 7. Clean-room implementation notes
 
 - The gate rules are derived from the owner's instructions and the old
@@ -2805,7 +2890,9 @@ read the whole change.
   (GitHub CLI, MIT), `bash`,
   GNU `sed`, `gawk`, `grep`, and `diff` (each GPL-3.0), GNU
   coreutils such as `sort`, `mktemp`, `stat`, `date`, `timeout`,
-  `nproc`, and `env` (GPL-3.0), plus `icacls` on Windows. The heavy
+  `nproc`, and `env` (GPL-3.0), `ps` and `kill` (procps-ng on Linux,
+  GPL-2.0 or later; the Cygwin/MSYS2 builds in Git Bash), and `setsid`
+  (util-linux, GPL-2.0 or later), plus `icacls` on Windows. The heavy
   run also installs and runs Gremlins v0.8.0 (Apache-2.0) as a
   separate program; it is never shipped. The Rust, CUDA, and build tools
   are listed in the next bullet. The repository itself is Apache-2.0
@@ -2863,7 +2950,7 @@ read the whole change.
 | ID | Requirement | Tests | Edge cases |
 |---|---|---|---|
 | REQ-00-001 | Upstream has one branch, `main` | TC-39 | E-10, E-13 |
-| REQ-00-002 | Trunk-based development, no worktrees; independent coding or file-editing tasks MUST run in parallel with up to 6 disjoint workers under one commit coordinator, and only single-file or tightly coupled changes run sequentially (ADR-0020) | TC-39 | E-10, E-11 |
+| REQ-00-002 | Trunk-based development, no worktrees; independent coding or file-editing tasks MUST run in parallel with up to 16 disjoint agents under one commit coordinator, their test runs share the cores by a hand rule (only the commit coordinator runs a full test script, one at a time; any other agent caps its test threads at cores divided by the agents running tests, at least 1; no script enforces this yet, so TC-39 does not cover it and a machine check is a lesson L-053 follow-up), multi-agent work (review waves, parallel coding waves, and drafting with an adversarial check) MUST run through a workflow rather than hand-launched agents, and only single-file or tightly coupled changes run sequentially (ADR-0020, amended 2026-12-15) | TC-39 | E-10, E-11 |
 | REQ-00-003 | PRs are advisory and never merged | TC-39 | E-13, E-14 |
 | REQ-00-004 | CI runs non-secret checks only | TC-40 | E-13 |
 | REQ-00-005 | Once slice 2 of the untrusted-input procedure exists (§3.2.1), the maintainer re-runs the full skill gate (all 44 skills) locally | TC-23 | E-13 |
@@ -2993,6 +3080,7 @@ read the whole change.
 | REQ-00-131 | Tier 2 and the CI `test` job run the Go tests as balanced parallel shards (`scripts/go-shards.sh`), with no CPU overcommit; times only move tests between shards, and `lm-gate gotest` still refuses a failed, skipped, or missing test | TC-224, TC-221 | E-134, E-135, E-139 |
 | REQ-00-132 | A full Tier 2 pass writes a vault-key-signed stamp for the tree, the coverage, and the context of §3.1.1 (platform and Go, git, and Bash versions); a valid stamp ends a later Tier 2 on the same tree at once, and any other state runs it in full | TC-221, TC-222 | E-136 |
 | REQ-00-133 | Gate A1A7 wakes each reviewer only for changed paths in its own domain, gives each reviewer its own paths (`lm-gate needed --paths`, `needed-paths.txt`), sends a path in no domain to the security and defect reviewers, and keeps the frozen A1A6 rules for A1A6 receipts at or before the baseline | TC-223, TC-225, TC-226 | E-137, E-138 |
+| REQ-00-134 | Every long step, on the developer PC, on GitHub, and in an agent's background shell, can run under `scripts/watch-run.sh` with a hard limit under its outer stop and an idle limit above its longest normal silence; a hit limit stops the whole process tree and fails with a plain-English line, never silently; agents start every long background shell command through it, and the 3/6/10-minute watchdog of rulebook section 14.1 covers every background task (shell commands, workflow runs, and CI watches), not only subagents; and no agent cancels a heavy run by hand (§3.9.1, a Tier 0 review-process rule) | TC-229 | E-110, E-143 |
 
 ## 9. Open questions
 

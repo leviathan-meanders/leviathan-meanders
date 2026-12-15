@@ -180,7 +180,7 @@ func TestTier2StampContextCut(t *testing.T) {
 		t.Fatal(err)
 	}
 	dir, envLog := newTier2Repo(t)
-	fake := "#!/usr/bin/env bash\n" +
+	fake := "#!/bin/bash\n" +
 		"if [ \"${1:-}\" = --version ]; then\n" +
 		"  printf 'git version %0250d\\n' 0; exit 0\nfi\n" +
 		"exec '" + filepath.ToSlash(real) + "' \"$@\"\n"

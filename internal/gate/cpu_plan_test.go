@@ -109,9 +109,9 @@ func TestCPUPlanRefusesBadCoreCount(t *testing.T) {
 	path := "PATH=" + dir + string(os.PathListSeparator) +
 		os.Getenv("PATH")
 	fake := func(prints string) {
-		body := "#!/usr/bin/env bash\necho '" + prints + "'\n"
+		body := "#!/bin/bash\necho '" + prints + "'\n"
 		if prints == "FAIL" {
-			body = "#!/usr/bin/env bash\nexit 7\n"
+			body = "#!/bin/bash\nexit 7\n"
 		}
 		name := filepath.Join(dir, "nproc")
 		if err := os.WriteFile(name, []byte(body), 0o700); err != nil {

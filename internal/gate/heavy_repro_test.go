@@ -13,7 +13,7 @@ import (
 	"time"
 )
 
-const fakeReproGo = `#!/usr/bin/env bash
+const fakeReproGo = `#!/bin/bash
 set -eu
 printf 'CACHE:%s ARGS:%s\n' "${GOCACHE:-}" "$*" >> "$CALLS"
 case "${GOCACHE:-}" in
