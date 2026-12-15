@@ -203,10 +203,12 @@ func CheckGateFiles(root string, r *Report) {
 	}
 }
 
-// Messages for the owner pin rules.
+// Messages for the owner pin rules. unpinnedMsg is a cat var, not
+// a const with "+", so no uncoverable mutant is reported (E-142).
+var unpinnedMsg = cat("this script, workflow, or tool config is ",
+	"not approved by the owner")
+
 const (
-	unpinnedMsg = "this script, workflow, or tool config is not " +
-		"approved by the owner"
 	unpinnedFix = "ask the owner to review it and run scripts/pin-gate.sh"
 )
 

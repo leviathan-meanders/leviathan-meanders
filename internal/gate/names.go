@@ -204,7 +204,7 @@ func IsRuleDoc(p string) bool {
 
 // cat joins text pieces. Long fixed text is split over lines with cat
 // instead of +, so mutation testing has no operator to flip in a
-// declaration that coverage cannot see.
+// declaration that coverage cannot see (E-142, TC-228).
 func cat(parts ...string) string {
 	return strings.Join(parts, "")
 }

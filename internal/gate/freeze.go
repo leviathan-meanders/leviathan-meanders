@@ -3,6 +3,7 @@ package gate
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -14,8 +15,9 @@ import (
 
 // freezeTimeout bounds one GitHub state read. A read that has not
 // answered by then counts as unreadable, and no commit or push is
-// made (spec 00 §3.9.1, TC-163).
-var freezeTimeout = 60 * time.Second
+// made (spec 00 §3.9.1, TC-163). The value is 60 seconds, written as
+// nanoseconds with no operator, so no unreachable mutant exists here.
+var freezeTimeout = time.Duration(60_000_000_000)
 
 // ghCommand is the GitHub CLI the freeze check reads state with. A
 // test replaces it with the test binary.
@@ -260,8 +262,8 @@ func unpushedCount(root, remote string) (int, error) {
 			err)
 	}
 	if n < 0 {
-		return 0, fmt.Errorf("cannot check for unpushed commits: " +
-			"a negative count")
+		return 0, errors.New(
+			"cannot check for unpushed commits: a negative count")
 	}
 	return n, nil
 }

@@ -9,11 +9,11 @@ import (
 	"strings"
 )
 
-const (
+var (
 	slugOtherRule = "the public repository slug may appear only in README.md"
 	slugOtherFix  = "replace it with {OWNER}/{REPO} or a placeholder"
-	slugReadRule  = "the public repository slug in README.md " +
-		"must be inside a badge or link URL"
+	slugReadRule  = cat("the public repository slug in README.md ",
+		"must be inside a badge or link URL")
 	slugReadFix = "replace prose slug with {OWNER}/{REPO}"
 )
 

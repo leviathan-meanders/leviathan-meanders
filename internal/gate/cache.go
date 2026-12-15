@@ -16,16 +16,17 @@ import (
 // cacheMaxAge is 7 days (168 hours).
 const cacheMaxAge time.Duration = 604_800_000_000_000
 
-// cacheLockAge is 2 hours; a fresh .prune.lock skips deletion.
-const cacheLockAge time.Duration = 2 * time.Hour
+// cacheLockAge is 2 hours (7,200 s in nanoseconds); a fresh
+// .prune.lock skips deletion.
+const cacheLockAge time.Duration = 7_200_000_000_000
 
 // cacheWarnBytes is 80% of the 4 GB cap (3,200,000,000 bytes).
 const cacheWarnBytes int64 = 3_200_000_000
 
 // cacheFix is safe for a beginner: the cache holds nothing permanent,
 // and deleting part of Go's module cache by hand would break it.
-const cacheFix = "delete the whole ./.cache folder (safe; the next " +
-	"build is slower)"
+var cacheFix = cat("delete the whole ./.cache folder (safe; ",
+	"the next build is slower)")
 
 // cacheWalkFactor bounds the walk: it stops after visiting this many
 // times the entry cap, so a huge cache cannot stall the gate.

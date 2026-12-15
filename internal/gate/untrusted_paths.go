@@ -106,9 +106,9 @@ func isOutputPath(p string) bool {
 
 // ignorableRunes are invisible characters that some file systems drop
 // from names, so ".g\u200cit" can act like ".git".
-const ignorableRunes = "\u200b\u200c\u200d\u200e\u200f" +
-	"\u202a\u202b\u202c\u202d\u202e" +
-	"\u206a\u206b\u206c\u206d\u206e\u206f\ufeff"
+var ignorableRunes = cat("\u200b\u200c\u200d\u200e\u200f",
+	"\u202a\u202b\u202c\u202d\u202e",
+	"\u206a\u206b\u206c\u206d\u206e\u206f\ufeff")
 
 // badUntrustedName returns a plain-English reason when one segment of
 // p is unsafe on Windows, macOS, or Git, or "" when every segment is

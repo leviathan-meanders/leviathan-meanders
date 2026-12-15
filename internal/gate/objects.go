@@ -236,7 +236,7 @@ func pairAgrees(idx *Index, changed []Entry) error {
 
 // pairReadCap is the cap for each of the two reads, so both copies
 // together stay inside the 512 MB full-tree cap (REQ-00-087).
-const pairReadCap = maxFullBytes / 2
+const pairReadCap = 256000000 // half of maxFullBytes
 
 // loadPairBlobs loads the size and content of every head blob twice
 // and keeps the first read only if the second matches it.

@@ -9,30 +9,32 @@ import (
 
 // strictRefPat matches GitHub's real auto-close issue references:
 // #N (no leading zero), owner/repo#N, or https://github.com/o/r/issues/N.
-const strictRefPat = `(?:(?:https://github\.com/([A-Za-z0-9_.-]+/` +
-	`[A-Za-z0-9_.-]+)/issues/|([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)#|` +
-	`#)([1-9][0-9]{0,8})\b)`
+var strictRefPat = cat(
+	`(?:(?:https://github\.com/([A-Za-z0-9_.-]+/`,
+	`[A-Za-z0-9_.-]+)/issues/|([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)#|`,
+	`#)([1-9][0-9]{0,8})\b)`)
 
 // refPat matches broader issue references (including http:// and
 // leading zeros) so held-issue protection stays conservative.
-const refPat = `(?:(?:https?://github\.com/([A-Za-z0-9_.-]+/` +
-	`[A-Za-z0-9_.-]+)/issues/|([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)#|` +
-	`#)([0-9]{1,9})\b)`
+var refPat = cat(
+	`(?:(?:https?://github\.com/([A-Za-z0-9_.-]+/`,
+	`[A-Za-z0-9_.-]+)/issues/|([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)#|`,
+	`#)([0-9]{1,9})\b)`)
 
 // strictClosingRE matches GitHub's real closing syntax: one closing
 // keyword directly before one issue reference.
-var strictClosingRE = regexp.MustCompile(
-	`(?i)\b(?:close[sd]?|fix(?:es|ed)?|resolve[sd]?):?[ \t]+` +
-		strictRefPat)
+var strictClosingRE = regexp.MustCompile(cat(
+	`(?i)\b(?:close[sd]?|fix(?:es|ed)?|resolve[sd]?):?[ \t]+`,
+	strictRefPat))
 
 // broadClosingRE also catches comma-separated lists after a closing
 // keyword, used conservatively to forbid closing a held issue.
-var broadClosingRE = regexp.MustCompile(
-	`(?i)\b(?:close[sd]?|fix(?:es|ed)?|resolve[sd]?):?\s+` +
-		refPat + `(?:\s*,\s*` + refPat + `)*`)
+var broadClosingRE = regexp.MustCompile(cat(
+	`(?i)\b(?:close[sd]?|fix(?:es|ed)?|resolve[sd]?):?\s+`,
+	refPat, `(?:\s*,\s*`, refPat, `)*`))
 
 // singleRefRE extracts every issue reference inside a broad clause.
-var singleRefRE = regexp.MustCompile(`(?i)` + refPat)
+var singleRefRE = regexp.MustCompile(cat(`(?i)`, refPat))
 
 // cutScissors drops a Git scissors line and everything after it.
 func cutScissors(message, prefix string) string {

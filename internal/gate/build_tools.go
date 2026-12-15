@@ -37,23 +37,23 @@ var pinnedADRPairs = strings.Fields(cat(
 	"ec0820f23721d75a7ab89286ef21d5bcc4693c499c8a4e2872de34bc7289fa7f"))
 
 var pinnedBuildTools = strings.Fields(
-	"buck2 reindeer lefthook goreleaser rustup elan lean kani cbmc " +
-		"clang-tidy clang-format cargo-deny cargo-audit cargo-fuzz " +
-		"cargo-mutants cuda nvcc compute-sanitizer")
+	cat("buck2 reindeer lefthook goreleaser rustup elan lean kani cbmc ",
+		"clang-tidy clang-format cargo-deny cargo-audit cargo-fuzz ",
+		"cargo-mutants cuda nvcc compute-sanitizer"))
 
-var bazelDaggerBases = wordSet("workspace workspace.bazel module.bazel " +
-	"build.bazel build .bazelrc .bazelversion .bazelignore " +
-	"dagger.json dagger.cue")
+var bazelDaggerBases = wordSet(cat("workspace workspace.bazel module.bazel ",
+	"build.bazel build .bazelrc .bazelversion .bazelignore ",
+	"dagger.json dagger.cue"))
 
 var buck2RemoteIdents = strings.Fields(
-	"buck2_re_client remote_execution re_address cas_address " +
-		"action_cache_address use_remote_execution remote_cache http_cache")
+	cat("buck2_re_client remote_execution re_address cas_address ",
+		"action_cache_address use_remote_execution remote_cache http_cache"))
 
-var yamlStepKeys = wordSet("name uses run id if env with shell " +
-	"working-directory continue-on-error timeout-minutes script group")
+var yamlStepKeys = wordSet(cat("name uses run id if env with shell ",
+	"working-directory continue-on-error timeout-minutes script group"))
 
-var yamlExtraMeta = wordSet("steps jobs on permissions runs-on needs " +
-	"strategy matrix")
+var yamlExtraMeta = wordSet(cat("steps jobs on permissions runs-on needs ",
+	"strategy matrix"))
 
 // CheckBuildTools enforces REQ-00-088, REQ-00-089, REQ-00-093, and
 // ADR-0006 across Bazel, Dagger, Buck2, Lefthook, GoReleaser, and

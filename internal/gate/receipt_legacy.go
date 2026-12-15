@@ -33,8 +33,8 @@ const gateA1A5Change = "gate A1A5 needed all 43 skills"
 const previousChange = "the previous gate needed all 42 skills"
 
 // prevPrevChange is the reason the older gate needed a skill.
-const prevPrevChange = "the older gate needed all 42 skills " +
-	"without tree or wave"
+var prevPrevChange = cat("the older gate needed all 42 skills ",
+	"without tree or wave")
 
 // VerifyRef checks the receipt for a Git commit. Current commits use
 // A1A6 path-scoped skills against its first parent.

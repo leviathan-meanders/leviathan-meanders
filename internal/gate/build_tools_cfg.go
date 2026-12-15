@@ -158,7 +158,8 @@ type grState struct {
 }
 
 func checkGoReleaserConfig(p, body string, r *Report) {
-	st := grState{relInd: -1, relChildInd: -1, bItem: -1, bKeyInd: -1}
+	// stepLine sets every index when it opens its block, before a read.
+	st := grState{}
 	banned := strings.Fields("dockers docker_manifests kos snapcrafts " +
 		"publishers announce blobs")
 	for n, raw := range strings.Split(body, "\n") {

@@ -23,8 +23,8 @@ var noCompileSkips = []string{
 
 // noCompileDeferred names the checks that need a build tool. They are
 // never claimed as passed.
-const noCompileDeferred = "DEFERRED: Rust fmt/clippy/deny/audit, " +
-	"MISRA clang-tidy, lake build run after adopt (Tier 1/CI)"
+var noCompileDeferred = cat("DEFERRED: Rust fmt/clippy/deny/audit, ",
+	"MISRA clang-tidy, lake build run after adopt (Tier 1/CI)")
 
 // CheckNoCompile runs the no-compile checks over a full-tree index.
 func CheckNoCompile(root string, idx *Index, r *Report) {

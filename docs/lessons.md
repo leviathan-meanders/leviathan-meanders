@@ -1977,3 +1977,17 @@ private names, domains, tokens, or user data.
 - Test: `TC-227`, `E-141`; the new `*_mut_test.go` and `*_loop_test.go` files; the next heavy run's 4 mutation shards.
 - Repeated: `L-036` (loops that a mutant makes endless), `L-047` and `L-049` (the mutation split).
 - Escalated: red-`main` freeze fix (issue #20), under the owner's standing written yes for `scripts/` and `internal/gate/` (2026-12-15).
+
+## L-051: Two shards missed 95% by a hair, and constants counted as untested code (Fixes #20)
+
+- Date: 2026-12-15.
+- Symptom: the hand-started heavy run 49466851144 on 450e5e9 kept all 4 runners alive with no timed-out mutant (the `L-050` loop and memory fixes held), and shards 1 and 4 passed. Shard 3 scored 94.83% efficacy (25 mutants lived), and shard 2 scored 94.52% mutant coverage (34 mutants not covered), each just under the 95% floor.
+- Cause: (1) 28 of shard 2's 34 uncovered mutants, and 2 of shard 3's, were `+` or `*` signs in package-level `const` and `var` values. Go's coverage never counts such a value, so the tool marks every operator in one as not covered: a mutant of a text `+` could not compile, and a mutant of a number (such as `2 * time.Hour` to `2 / time.Hour`) would compile but sits where no test's coverage is counted. Writing the values with no operator removes both kinds, and the existing tests pin the numbers (`freezeTimeout`, `pairReadCap`, `cacheLockAge`). (2) The other survivors had no test that told them apart, and some of the `L-050` loop rewrites in `hookspath.go` added boundary mutants that no input can tell apart from the real code.
+- Fix:
+  1. Every package-level value in the gate's production files is written with no arithmetic operator: text through the existing `cat` helper in `names.go`, a duration or size as a literal with a comment. `TestNoOperatorInPackageInit` (`TC-228`) scans the package so a new one fails Tier 2.
+  2. Five workers on separate files wrote tests for the remaining survivors (`*_mut2_test.go`), and a separate read-only checker traced each claim. The checkers found two tests that did not kill their mutant (`pruneDirs` in `cache.go`, the repeated-key line in `lefthook_read.go`), now fixed, and three mutants labelled killed that are in fact equivalent (`checks.go` 146 and two `stepBuild` boundaries in `build_tools_cfg.go`).
+  3. `checkGoReleaserConfig` starts from the zero `grState`: `stepLine` sets each index when it opens its block, before any read, so the `-1` starting values (four mutants) were never used.
+- Lesson: a tool's score can count code that no test can reach; find out what the tool counts before writing tests for it. And have a second, independent reader check every "killed" claim against the exact line and column: a test can kill a nearby mutant and look like it killed the one asked for.
+- Test: `TC-228`, `E-142`; the new `*_mut2_test.go` files and `names_init_test.go`; the next heavy run's 4 mutation shards.
+- Repeated: `L-050` (the first round of survivors), `L-049` (test against the tool's own rule).
+- Escalated: red-`main` freeze fix (issue #20), under the owner's standing written yes for `scripts/` and `internal/gate/` (2026-12-15).

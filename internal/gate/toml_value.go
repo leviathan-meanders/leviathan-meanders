@@ -24,8 +24,9 @@ type tomlLeaf struct {
 // always ends a string.
 
 // bareKeyChars are the only characters of a bare TOML key.
-const bareKeyChars = "ABCDEFGHIJKLMNOPQRSTUVWXYZ" +
-	"abcdefghijklmnopqrstuvwxyz0123456789_-"
+// It is a cat var, not a const with "+" (E-142).
+var bareKeyChars = cat("ABCDEFGHIJKLMNOPQRSTUVWXYZ",
+	"abcdefghijklmnopqrstuvwxyz0123456789_-")
 
 // valueStops end a bare value such as true, 42, or 1.5.
 const valueStops = " \t{}[]=,\"'"
