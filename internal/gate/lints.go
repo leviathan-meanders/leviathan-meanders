@@ -120,12 +120,15 @@ func tomlHeader(s string) ([]string, bool) {
 }
 
 // tomlKey splits a dotted key outside quotes, trims each segment, and
-// removes its quotes, so `"lints" . rust` reads as [lints rust].
+// removes its quotes, so `"lints" . rust` reads as [lints rust]. The
+// range runs one step past the last byte to close the last segment;
+// it is bounded by construction, so no mutated operator can make it
+// loop forever (L-036).
 func tomlKey(k string) []string {
 	var segs []string
 	start := 0
 	var q byte
-	for i := 0; i <= len(k); i++ {
+	for i := range len(k) + 1 {
 		if i < len(k) {
 			c := k[i]
 			switch {
@@ -216,9 +219,10 @@ func cutComment(line string) string {
 }
 
 // indexOutsideQuotes finds the first c that is not inside a string.
+// The range loop is bounded by construction (L-036).
 func indexOutsideQuotes(s string, c byte) int {
 	var q byte
-	for i := 0; i < len(s); i++ {
+	for i := range len(s) {
 		switch {
 		case q != 0:
 			if s[i] == q {
@@ -233,11 +237,12 @@ func indexOutsideQuotes(s string, c byte) int {
 	return -1
 }
 
-// bracketDelta counts [ and { minus ] and } outside quotes.
+// bracketDelta counts [ and { minus ] and } outside quotes. The range
+// loop is bounded by construction (L-036).
 func bracketDelta(s string) int {
 	d := 0
 	var q byte
-	for i := 0; i < len(s); i++ {
+	for i := range len(s) {
 		switch {
 		case q != 0:
 			if s[i] == q {

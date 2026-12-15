@@ -127,3 +127,21 @@ func toolPaths(t *testing.T, pkg string) []string {
 	}
 	return paths
 }
+
+// TC-227: the mutation tool runs under a 6 GiB address-space cap, so a
+// mutant that grows memory without end fails its own test instead of
+// starving the runner and losing the job's logs (E-141, issue #20).
+func TestHeavyMutateCapsMemory(t *testing.T) {
+	t.Parallel()
+	h := newHeavyRun(t, map[string]int{"a.go": 10, "b.go": 5})
+	lim := filepath.ToSlash(filepath.Join(h.dir, "limit.txt"))
+	writeExec(t, filepath.Join(h.dir, "runner", "bin", "gremlins"),
+		"#!/usr/bin/env bash\nulimit -v > \""+lim+"\"\n")
+	if out, code := h.run(t, "./pkg", "1", "1"); code != 0 {
+		t.Fatalf("heavy-mutate 1 1: exit %d, output %q", code, out)
+	}
+	b, err := os.ReadFile(lim)
+	if err != nil || strings.TrimSpace(string(b)) != "6291456" {
+		t.Errorf("memory cap = %q %v, want 6291456", b, err)
+	}
+}

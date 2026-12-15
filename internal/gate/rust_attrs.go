@@ -121,17 +121,22 @@ func clip40(s string) string {
 // rustAttrEnd scans the code view from just after the opening ( of an
 // attribute to the byte after its closing ). The view has no comment
 // and no literal text left, so every bracket in it is code. It returns
-// -1 when the attribute never closes.
+// -1 when the attribute never closes. The loop ranges over the rest of
+// the view, so it ends after at most len(view)-i passes.
 func rustAttrEnd(view string, i int) int {
+	if i > len(view) {
+		return -1
+	}
+	rest := view[i:]
 	depth := 1
-	for ; i < len(view); i++ {
-		switch view[i] {
+	for k := range len(rest) {
+		switch rest[k] {
 		case '(', '[', '{':
 			depth++
 		case ')', ']', '}':
 			depth--
 			if depth == 0 {
-				return i + 1
+				return i + k + 1
 			}
 		}
 	}
@@ -226,12 +231,14 @@ func quotedLen(src string, i int) int {
 }
 
 // rawStringLen returns the length of r"..." or r#"..."# at i, 0 when
-// the r does not start a raw string, or -1 when it never ends.
+// the r does not start a raw string, or -1 when it never ends. The #
+// run is counted with strings.TrimLeft, so no hand-moved loop index.
 func rawStringLen(src string, i int) int {
-	j := i + 1
-	for j < len(src) && src[j] == '#' {
-		j++
+	if i+1 > len(src) {
+		return 0
 	}
+	rest := src[i+1:]
+	j := i + 1 + len(rest) - len(strings.TrimLeft(rest, "#"))
 	if j >= len(src) || src[j] != '"' {
 		return 0
 	}

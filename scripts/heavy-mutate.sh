@@ -38,6 +38,13 @@ GOBIN="$RUNNER_TEMP/bin" go install \
 per=2
 jobs=$("$BASH" scripts/cpu-plan.sh "$per")
 export GOMAXPROCS="$per"
+# A mutant can turn a loop into one that grows memory without end;
+# the runner then starves and loses its logs (issue #20, E-141). Each
+# process gets at most 6 GiB of address space as a backstop, so such
+# a mutant crashes its own test (the tool counts it killed), not the
+# job; the loops themselves are bounded too (L-036), because a slow
+# runaway may still reach the mutant timeout first.
+ulimit -v 6291456
 i=0
 for p in "${pk[@]}"; do
   i=$((i + 1))

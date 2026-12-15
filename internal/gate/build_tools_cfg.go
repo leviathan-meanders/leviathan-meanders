@@ -301,36 +301,36 @@ func unquoteYAML(v string) string {
 
 func scanUnquoted(code string, escDouble, triple bool,
 	fn func(i int, c byte) (int, bool)) bool {
-	for i := 0; i < len(code); i++ {
+	next := 0
+	for i := range len(code) {
+		if i < next {
+			continue
+		}
 		if code[i] == '\'' || code[i] == '"' {
-			i = skipQuoted(code, i, escDouble, triple)
+			next = skipQuoted(code, i, escDouble, triple) + 1
 		} else if adv, stop := fn(i, code[i]); stop {
 			return true
 		} else {
-			i += max(adv, 0)
+			next = i + max(adv, 0) + 1
 		}
 	}
 	return false
 }
 
 func skipQuoted(s string, i int, escDouble, triple bool) int {
-	q := s[i]
+	q, esc := s[i], false
 	tri := triple && i+2 < len(s) && s[i+1] == q && s[i+2] == q
-	j := i
-	if tri {
-		j += 2
-	}
-	for j++; j < len(s); j++ {
-		if q == '"' && escDouble && s[j] == '\\' {
-			j++
-		} else if s[j] == q && !tri {
+	for k := range len(s) - i - 1 {
+		switch j := i + 1 + k; {
+		case esc || (tri && k < 2):
+			esc = false
+		case q == '"' && escDouble && s[j] == '\\':
+			esc = true
+		case s[j] == q && !tri:
 			return j
-		} else if tri && s[j] == q && j+2 < len(s) &&
-			s[j+1] == q && s[j+2] == q {
-			end := min(j+5, len(s))
-			for j += 3; j < end && s[j] == q; j++ {
-			}
-			return j - 1
+		case tri && strings.HasPrefix(s[j:], s[i:i+3]):
+			ex := s[j+3 : min(j+5, len(s))]
+			return j + 2 + len(ex) - len(strings.TrimLeft(ex, s[i:i+1]))
 		}
 	}
 	return len(s) - 1
@@ -358,9 +358,7 @@ func hasYAMLAnchorOrAlias(code string) bool {
 		case c == '-' && posOK && (i+1 == len(code) ||
 			strings.IndexByte(" \t&*", code[i+1]) >= 0):
 		case c == '!' && posOK:
-			for prev = i; prev+1 < len(code) &&
-				code[prev+1] != ' ' && code[prev+1] != '\t'; prev++ {
-			}
+			prev = i + strings.IndexAny(code[i+1:]+" ", " \t")
 			return prev - i, false
 		default:
 			posOK = false
@@ -378,13 +376,14 @@ func wordSet(s string) map[string]bool {
 }
 
 func hasBounded(s, tok string, isWord func(byte) bool) bool {
-	for from, j := 0, 0; from < len(s); from += j + len(tok) {
-		if j = strings.Index(s[from:], tok); j < 0 {
-			return false
-		}
-		at, end := from+j, from+j+len(tok)
-		if (at == 0 || !isWord(s[at-1])) && (end == len(s) || !isWord(s[end])) {
-			return true
+	next := 0
+	for at := range len(s) {
+		if end := at + len(tok); at >= next && strings.HasPrefix(s[at:], tok) {
+			if (at == 0 || !isWord(s[at-1])) &&
+				(end == len(s) || !isWord(s[end])) {
+				return true
+			}
+			next = end
 		}
 	}
 	return false

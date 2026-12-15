@@ -1963,3 +1963,17 @@ private names, domains, tokens, or user data.
 - Test: `TC-227` (`internal/gate/mutate_guard_test.go`, `internal/gate/mutate_shard_test.go`), and the next heavy run's mutation shards.
 - Repeated: `L-047` (the mutation split this completes), `L-048` (a fix proven only on the platform that runs it).
 - Escalated: red-`main` freeze fix (issue #20), under the owner's standing written yes for `scripts/` and `internal/gate/` (2026-12-15).
+
+## L-050: Once the mutation split worked, the score was below 95% and loops could run away (Fixes #20)
+
+- Date: 2026-12-15.
+- Symptom: in the hand-started heavy run 49439355589 on 6091ffc, the 4 shards each mutated only their own files (the `L-049` fix held), but shards 1 and 3 scored 87.88% and 87.35% test efficacy against the 95% floor, and both also had timed-out mutants, which `--fail-on=timed-out` fails. Shard 2's runner "lost communication with the server" after about 54 minutes, twice (the second time on a re-run of that job alone), and GitHub kept no log for it. Shard 4 passed at 96.23%.
+- Cause: (1) the gate package had never been scored: every earlier run timed out before the tool wrote a report, so 143 surviving mutants in 15 files were unseen. (2) Some loops moved their index by hand (`i++` or `n++` in the body, or a helper's `return i + 1`), so one operator change made them spin; in `hooksPathSection` an `n++` turned to `n--` kept appending to the joined line, so memory grew until the runner starved and lost its logs.
+- Fix:
+  1. Five workers wrote tests for the 143 survivors, one new file each (`build_tools_mut_test.go`, `build_tools_cfg_mut_test.go`, `slug_mut_test.go`, `untrusted_mut_test.go`, `misc_mut_test.go`). Five read-only checkers then traced every claim by hand: 114 are killed and 29 are equivalent (no input can tell them apart). The checkers found one claimed kill that did not hold (`workflow_rules.go` line 47, needing an input with no final newline); it now has that case.
+  2. Every hand-moved loop in `hookspath.go`, `hookspath_lex.go`, `rust_attrs.go`, `lints.go`, `build_tools.go`, `build_tools_cfg.go`, and `slug.go` now runs over `range`, an iterator, or a "next index" that is only compared, so no single operator change can unbind it (`L-036`). New tests pin the loop edges (`*_loop_test.go`).
+  3. `scripts/heavy-mutate.sh` caps each process at 6 GiB of address space (`ulimit -v`), so a runaway mutant crashes its own test (counted killed) instead of the runner (`E-141`, `TestHeavyMutateCapsMemory`).
+- Lesson: a quality bar that has never been measured is not met; the first time a report can finish, expect a backlog. And a job that dies without logs points at the machine (memory or CPU), not the code under test: cap the resources of what the job runs so a failure stays inside one test.
+- Test: `TC-227`, `E-141`; the new `*_mut_test.go` and `*_loop_test.go` files; the next heavy run's 4 mutation shards.
+- Repeated: `L-036` (loops that a mutant makes endless), `L-047` and `L-049` (the mutation split).
+- Escalated: red-`main` freeze fix (issue #20), under the owner's standing written yes for `scripts/` and `internal/gate/` (2026-12-15).

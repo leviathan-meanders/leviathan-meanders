@@ -111,7 +111,7 @@ func validSlugPart(s string) bool {
 	if s == "" || s == "." || s == ".." || strings.HasPrefix(s, "-") {
 		return false
 	}
-	for i := 0; i < len(s); i++ {
+	for i := range len(s) {
 		c := s[i]
 		if !isSlugChar(c) && c != '.' {
 			return false
@@ -154,8 +154,18 @@ func checkEntrySlug(e Entry, slugs []string, r *Report) {
 	}
 }
 
+// findSlugAt returns the first whole-word offset of slug in lower at or
+// after from, or -1. The scan runs at most len(lower)+2 passes, so no
+// single operator change can make it endless (L-036). Each real pass
+// moves off forward by at least one byte, so the cap is never hit; if
+// it ever is, it reports offset 0, which every caller treats as a
+// blocking hit (offset 0 is never inside an https URL): fail closed.
 func findSlugAt(lower, slug []byte, from int) int {
-	for off := from; off <= len(lower)-len(slug); {
+	off := from
+	for range len(lower) + 2 {
+		if off < 0 || off > len(lower)-len(slug) {
+			return -1
+		}
 		idx := bytes.Index(lower[off:], slug)
 		if idx < 0 {
 			return -1
@@ -169,7 +179,7 @@ func findSlugAt(lower, slug []byte, from int) int {
 		}
 		off = at + 1
 	}
-	return -1
+	return 0
 }
 
 func checkReadmeSlugs(content []byte, slugs []string, r *Report) {
@@ -181,29 +191,48 @@ func checkReadmeSlugs(content []byte, slugs []string, r *Report) {
 	}
 }
 
+// lineHasBadSlug reports whether any slug in lower sits outside an
+// https URL. Each slug scan runs at most len(lower)+1 passes (L-036);
+// every real pass moves past a hit, so the cap is never hit, and if it
+// ever is the line is reported bad: fail closed.
 func lineHasBadSlug(lower []byte, slugs []string) bool {
 	for _, slug := range slugs {
-		sb := []byte(slug)
-		for off := 0; ; {
-			at := findSlugAt(lower, sb, off)
-			if at < 0 {
-				break
-			}
-			if !inHTTPSURL(lower, at) {
-				return true
-			}
-			off = at + len(sb)
+		if slugScanBad(lower, []byte(slug)) {
+			return true
 		}
 	}
 	return false
 }
 
-func inHTTPSURL(line []byte, at int) bool {
-	j := at - 1
-	for j >= 0 && !isURLBreak(line[j]) {
-		j--
+func slugScanBad(lower, sb []byte) bool {
+	off := 0
+	for range len(lower) + 1 {
+		at := findSlugAt(lower, sb, off)
+		if at < 0 {
+			return false
+		}
+		if !inHTTPSURL(lower, at) {
+			return true
+		}
+		off = at + len(sb)
 	}
-	return bytes.HasPrefix(line[j+1:at], []byte("https://"))
+	return true
+}
+
+// inHTTPSURL reports whether the URL-like run that ends at at starts
+// with https://. The run starts just after the last URL break before
+// at; a bounded forward range finds it (L-036).
+func inHTTPSURL(line []byte, at int) bool {
+	// Scan back from at to the nearest break, as the old loop did, so
+	// a long line with many hits stays linear; range keeps it bounded.
+	start := 0
+	for k := range at {
+		if j := at - 1 - k; isURLBreak(line[j]) {
+			start = j + 1
+			break
+		}
+	}
+	return bytes.HasPrefix(line[start:at], []byte("https://"))
 }
 
 func isURLBreak(c byte) bool {

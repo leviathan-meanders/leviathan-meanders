@@ -62,11 +62,10 @@ const (
 )
 
 // hasOddTrailingBackslash reports whether s ends with 1, 3, 5... "\".
+// It counts with TrimRight, not a hand-moved index, so no operator
+// mutation can make it loop forever (L-036).
 func hasOddTrailingBackslash(s string) bool {
-	n := 0
-	for i := len(s) - 1; i >= 0 && s[i] == '\\'; i-- {
-		n++
-	}
+	n := len(s) - len(strings.TrimRight(s, "\\"))
 	return n%2 == 1
 }
 
@@ -92,13 +91,14 @@ func CheckHooksPath(e Entry, r *Report) {
 	md, isGo := IsDoc(e.Path), strings.HasSuffix(strings.ToLower(e.Path),
 		".go")
 	lines := strings.Split(low, "\n")
-	for n := 0; n < len(lines); n++ {
-		start, raw := n+1, lines[n]
-		for !isHashComment(raw) && hasOddTrailingBackslash(raw) &&
-			n+1 < len(lines) {
-			raw = strings.TrimSuffix(raw, "\\") + lines[n+1]
-			n++
+	next := 0
+	for n := range lines {
+		if n < next {
+			continue
 		}
+		raw, last := joinShellLine(lines, n)
+		start := n + 1
+		next = last + 1
 		plain, pos := stripQuotesWithMap(raw)
 		if hooksPathLine(raw, plain, pos, md, isGo) {
 			r.Fail(e.Path, start, hooksPathMsg, hooksPathFix)
@@ -110,13 +110,47 @@ func CheckHooksPath(e Entry, r *Report) {
 	}
 }
 
+// joinShellLine joins lines[i] with the lines its odd trailing "\"
+// continues, as a shell does, unless it is a # comment. It returns
+// the joined line and the index of the last line it used. The loop
+// ranges over a finite slice, so it always ends (L-036).
+func joinShellLine(lines []string, i int) (string, int) {
+	raw, last := lines[i], i
+	for _, nl := range lines[i+1:] {
+		if isHashComment(raw) || !hasOddTrailingBackslash(raw) {
+			break
+		}
+		raw = strings.TrimSuffix(raw, "\\") + nl
+		last++
+	}
+	return raw, last
+}
+
+// joinConfigLine strips Git config comments from lines[i] and joins
+// the lines its odd trailing "\" continues, carrying quote state. It
+// returns the joined line and the index of the last line it used.
+func joinConfigLine(lines []string, i int) (string, int) {
+	line, inQ := stripConfigComment(lines[i], false)
+	last := i
+	for _, nl := range lines[i+1:] {
+		if !hasOddTrailingBackslash(line) {
+			break
+		}
+		next, nextQ := stripConfigComment(nl, inQ)
+		line = strings.TrimSuffix(line, "\\") + next
+		inQ = nextQ
+		last++
+	}
+	return line, last
+}
+
 // stripQuotesWithMap drops quotes and backslashes so a key split by
 // quotes reads whole, and maps each plain byte back to low.
 func stripQuotesWithMap(low string) (string, []int) {
 	var b strings.Builder
 	b.Grow(len(low))
 	pos := make([]int, 0, len(low))
-	for i := 0; i < len(low); i++ {
+	for i := range len(low) {
 		c := low[i]
 		if c == '"' || c == '\'' || c == '\\' {
 			continue
@@ -175,11 +209,18 @@ func lastHooksPathSeg(before string) string {
 
 // stripConfigComment removes a trailing # or ; comment outside double
 // quotes, carrying quote state across backslash-continued lines.
+// The index comes from range and an escaped byte is skipped by a flag,
+// so no operator mutation can stall the loop (L-036).
 func stripConfigComment(line string, inQ bool) (string, bool) {
-	for i := 0; i < len(line); i++ {
+	skip := false
+	for i := range len(line) {
+		if skip {
+			skip = false
+			continue
+		}
 		c := line[i]
 		if inQ && c == '\\' && i+1 < len(line) {
-			i++
+			skip = true
 			continue
 		}
 		if c == '"' {
@@ -196,17 +237,17 @@ func stripConfigComment(line string, inQ bool) (string, bool) {
 // hooksPathSection returns the 1-based line that sets hooksPath inside
 // a [core] section of a Git config or include file, or 0. Git also
 // reads chained headers, keys on the header line, or odd-\ wraps.
+// Each header match is at least "[]", so the header loop always
+// shrinks rest and ends.
 func hooksPathSection(lines []string) int {
-	inCore := false
-	for n := 0; n < len(lines); n++ {
-		start := n + 1
-		line, inQ := stripConfigComment(lines[n], false)
-		for hasOddTrailingBackslash(line) && n+1 < len(lines) {
-			next, nextQ := stripConfigComment(lines[n+1], inQ)
-			line = strings.TrimSuffix(line, "\\") + next
-			inQ = nextQ
-			n++
+	inCore, next := false, 0
+	for n := range lines {
+		if n < next {
+			continue
 		}
+		line, last := joinConfigLine(lines, n)
+		start := n + 1
+		next = last + 1
 		rest := line
 		for m := hpSection.FindStringSubmatchIndex(rest); m != nil; m =
 			hpSection.FindStringSubmatchIndex(rest) {

@@ -149,8 +149,8 @@ const heavyMutate = "scripts/heavy-mutate.sh"
 
 // heavyMutateSHA256 pins heavyMutate byte for byte (LF endings, as
 // committed), so a hard-coded worker count cannot slip in unseen.
-const heavyMutateSHA256 = "1a8aac92e4c99f3ab9fc126c981c1662" +
-	"8ee616ff629ea3eb7823030608284aac"
+const heavyMutateSHA256 = "9e9518f223bf83ebca458bd152f481a4" +
+	"97ac1818e41c39be24f3b9ec00da48df"
 
 // gremlinsReportLines are the only other workflow lines that may name
 // Gremlins: the upload of its reports. scripts/heavy-report.sh reads

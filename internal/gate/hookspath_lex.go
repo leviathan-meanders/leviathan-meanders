@@ -174,20 +174,27 @@ func (l *hpLexer) stepPlain(s string, i int) int {
 }
 
 // hpReadTokens splits s into shell/Go argument tokens respecting quotes.
+// Each step returns the last byte it used; the loop index comes from
+// range and next is only compared, so no operator mutation in a step
+// can stall the loop (L-036).
 func hpReadTokens(s string, md, isGo bool) ([]string, bool) {
 	l := hpLexer{stack: []hpFrame{{}}, md: md, isGo: isGo}
-	for i := 0; i < len(s); i++ {
+	next := 0
+	for i := range len(s) {
+		if i < next {
+			continue
+		}
 		if l.top().quote != 0 {
-			i = l.stepQuoted(s, i)
+			next = l.stepQuoted(s, i) + 1
 		} else {
-			i = l.stepPlain(s, i)
+			next = l.stepPlain(s, i) + 1
 		}
 	}
 	l.flush()
 	if l.bad || l.top().quote != 0 {
 		return nil, false
 	}
-	for i := 0; i < len(l.stack)-1; i++ {
+	for i := range len(l.stack) - 1 {
 		if l.stack[i].hasConfig {
 			return nil, false
 		}

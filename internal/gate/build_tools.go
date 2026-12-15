@@ -136,13 +136,9 @@ func collectDLFlags(lines []numberedLine) dlFlags {
 		f.verify = f.verify || hasBounded(norm, "sha256sum", isNameByte) ||
 			strings.Contains(norm, "shasum -a 256") ||
 			strings.Contains(norm, "shasum -a256")
-		for i, j := 0, 0; i < len(low); i = max(j, i+1) {
-			for j = i; j < len(low) && ((low[j] >= '0' && low[j] <= '9') ||
-				(low[j] >= 'a' && low[j] <= 'f')); j++ {
-			}
-			if j-i == 64 && (i == 0 || !isNameByte(low[i-1])) &&
-				(j == len(low) || !isNameByte(low[j])) {
-				f.hexes[low[i:j]] = true
+		for w := range strings.FieldsFuncSeq(low, notNameRune) {
+			if len(w) == 64 && strings.Trim(w, "0123456789abcdef") == "" {
+				f.hexes[w] = true
 			}
 		}
 		f.rustup0 = f.rustup0 ||
@@ -151,6 +147,12 @@ func collectDLFlags(lines []numberedLine) dlFlags {
 			slices.Contains(envVarValues(ln.text, "elan_auto_install"), "0")
 	}
 	return f
+}
+
+// notNameRune splits text into words of isNameByte characters.
+// notNameRune: a rune wider than a byte changes when cut to one.
+func notNameRune(r rune) bool {
+	return rune(byte(r)) != r || !isNameByte(byte(r))
 }
 
 func checkToolDownloads(p, body string, isYAML bool, r *Report) {
@@ -204,8 +206,8 @@ func checkStanzaLine(p string, ln numberedLine, st dlStanza, f dlFlags,
 func checkADRAssets(p string, ln numberedLine, st dlStanza, f dlFlags,
 	varDL bool, r *Report) bool {
 	low := strings.ToLower(ln.text)
-	for i := 0; i+1 < len(pinnedADRPairs); i += 2 {
-		a, sha := pinnedADRPairs[i], pinnedADRPairs[i+1]
+	for i := range len(pinnedADRPairs) / 2 {
+		a, sha := pinnedADRPairs[2*i], pinnedADRPairs[2*i+1]
 		la := strings.ToLower(a)
 		hit := strings.Contains(low, la) || (varDL && stanzaMatch(st, la) != "")
 		if hit && (!f.verify || !f.hexes[sha]) {
@@ -226,7 +228,7 @@ func linePinnedTool(low string) string {
 }
 
 func stanzaMatch(st dlStanza, needle string) string {
-	for i := 0; i < len(st.lines)+len(st.vars); i++ {
+	for i := range len(st.lines) + len(st.vars) {
 		s := ""
 		if i < len(st.lines) {
 			s = st.lines[i].text
@@ -357,7 +359,7 @@ func isVarDefLine(line string, isYAML bool) bool {
 }
 
 func hasVarRef(line string) bool {
-	for i := 0; i+1 < len(line); i++ {
+	for i := range len(line) - 1 {
 		if line[i] == '$' && (line[i+1] == '{' || isNameByte(line[i+1])) {
 			return true
 		}
@@ -366,12 +368,13 @@ func hasVarRef(line string) bool {
 }
 
 func envVarValues(code, name string) []string {
-	low, vals := strings.ToLower(code), []string(nil)
-	for from, j := 0, 0; from < len(low); from += j + len(name) {
-		if j = strings.Index(low[from:], name); j < 0 {
-			break
+	low, vals, next := strings.ToLower(code), []string(nil), 0
+	for at := range len(low) {
+		if at < next || !strings.HasPrefix(low[at:], name) {
+			continue
 		}
-		at, end := from+j, from+j+len(name)
+		end := at + len(name)
+		next = end
 		if at > 0 && (isNameByte(low[at-1]) || ((low[at-1] == '"' ||
 			low[at-1] == '\'') && at >= 2 && isNameByte(low[at-2]))) {
 			continue
