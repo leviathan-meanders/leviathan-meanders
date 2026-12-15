@@ -58,7 +58,9 @@ func scopeHeavy(root, event, base, head string,
 	if err != nil {
 		return HeavyScope{}, err
 	}
-	if now, err := commitID(root, "HEAD"); err != nil || now != head {
+	if now, err := commitID(root, "HEAD"); isGitTimeout(err) {
+		return HeavyScope{}, err
+	} else if err != nil || now != head {
 		return HeavyScope{}, fmt.Errorf("the scope reads the checked-" +
 			"out files, so head must be the checked-out commit")
 	}

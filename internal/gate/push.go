@@ -59,7 +59,9 @@ func verifyPushLine(root, line string, m *denyMatcher) error {
 	if err := scanMessage("a ref name", localRef, m); err != nil {
 		return err
 	}
-	if hasGrafts(root) {
+	if g, err := graftsWithin(root, gitTimeout); err != nil {
+		return err
+	} else if g {
 		return fmt.Errorf("a grafts or shallow file can change which " +
 			"commits are checked; remove it before you push")
 	}

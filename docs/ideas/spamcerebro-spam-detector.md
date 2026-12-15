@@ -192,7 +192,7 @@ This catalog records every spam method found in the public research on
 
 - **SC-10 Trust and spam propagation ideas (adopted ideas, bounded).**
   TrustRank (Gyöngyi, Garcia-Molina, Pedersen, 2004), SpamRank
-  (Benczúr et al., 2005), Anti-TrustRank with site-level seeds (2020),
+  (Benczúr et al., 2005), Anti-TrustRank with site-level seeds (2020; citation to be found by the adopting spec),
   and link-statistics classifiers (Castillo et al., 2007; Becchetti et
   al., 2008). Generic PageRank and the compressed sparse row layout
   stay with `mod_graph`. Spam-seeded propagation is abuse-specific and

@@ -160,7 +160,9 @@ func checkFreezeRepo(root, givenURL string,
 	if branch != "main" {
 		return "", "", fmt.Errorf("only main may be committed or pushed")
 	}
-	if hasGrafts(root) {
+	if g, err := graftsWithin(root, gitTimeout); err != nil {
+		return "", "", err
+	} else if g {
 		return "", "", fmt.Errorf("the repository has an " +
 			"info/grafts or shallow file; the freeze check " +
 			"cannot trust the history")

@@ -246,5 +246,14 @@ func legacyCommit(root, ref string) (bool, error) {
 			return isAncestor(root, sha, base)
 		}},
 	})
-	return err == nil && why == "", err
+	return passedAll(why, err)
+}
+
+// passedAll turns a firstFailure result into yes or no when only pass
+// or fail matters. An error never comes with yes (fail closed, E-145).
+func passedAll(why string, err error) (bool, error) {
+	if err != nil {
+		return false, err
+	}
+	return why == "", nil
 }

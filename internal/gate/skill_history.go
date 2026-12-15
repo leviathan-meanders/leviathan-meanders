@@ -103,7 +103,7 @@ func retiredPinsFor(root, sha string) (map[string]map[string]bool,
 		return nil, nil
 	}
 	if g, err := graftsWithin(root, gitTimeout); err != nil {
-		return nil, fmt.Errorf("cannot check the skill history: %v", err)
+		return nil, fmt.Errorf("cannot check the skill history: %w", err)
 	} else if g {
 		return nil, nil
 	}
@@ -111,23 +111,12 @@ func retiredPinsFor(root, sha string) (map[string]map[string]bool,
 	out := map[string]map[string]bool{}
 	for _, r := range hist {
 		ok, seen := known[r.upto]
-		if !seen && r.upto == sha {
-			ok = true
-		} else if !seen {
-			has, err := hasCommit(root, r.upto)
-			if err != nil {
+		if !seen {
+			var err error
+			if ok, err = retiredRowCounts(root, sha, r.upto); err != nil {
 				return nil, fmt.Errorf("cannot check the skill "+
-					"history: %v", err)
+					"history: %w", err)
 			}
-			ok = has
-		}
-		if !seen && ok && r.upto != sha {
-			anc, err := isAncestor(root, sha, r.upto)
-			if err != nil {
-				return nil, fmt.Errorf("cannot check the skill "+
-					"history: %v", err)
-			}
-			ok = anc
 		}
 		known[r.upto] = ok
 		if !ok {
@@ -139,6 +128,20 @@ func retiredPinsFor(root, sha string) (map[string]map[string]bool,
 		out[r.path][r.hash] = true
 	}
 	return out, nil
+}
+
+// retiredRowCounts reports whether a pin-history line whose upto
+// commit is upto still counts for commit sha: upto is sha itself, or
+// upto is in the repository and sha comes before it. A Git timeout is
+// returned, never read as "no" (E-145).
+func retiredRowCounts(root, sha, upto string) (bool, error) {
+	if upto == sha {
+		return true, nil
+	}
+	if has, err := hasCommit(root, upto); err != nil || !has {
+		return false, err
+	}
+	return isAncestor(root, sha, upto)
 }
 
 // hasCommit reports whether the repository holds commit id. Git

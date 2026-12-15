@@ -18,10 +18,10 @@ import (
 // fakeShardGo stands in for go. go test -list prints TESTS and
 // LONG_TESTS names (TestLong + LONG_W digits, default 100); go list
 // prints two packages. A shard logs -run to its own RUN_LOG.* file
-// (shards run at once, and a long line is not appended atomically on
-// Windows, so one shared file could mix two lines) and its start, end
-// and flags to PROC_LOG, writes a cover profile, passes unless FAIL_PAT
-// is in its pattern, and with HANG_MARK set writes pids.<pid> and waits.
+// (a long line shared by shards that run at once can mix on Windows),
+// and its start, end and flags to PROC_LOG (a pattern over 64 chars
+// logs as a short checksum key), writes a cover profile, passes unless
+// FAIL_PAT is in its pattern, and with HANG_MARK waits on pids.<pid>.
 const fakeShardGo = `#!/bin/bash
 set -eu
 if [ "${1:-}" = "list" ]; then
@@ -47,7 +47,9 @@ if [ -n "$list" ]; then
   echo ok; exit 0
 fi
 printf '%s\n' "$pat" > "$(mktemp "$RUN_LOG.XXXXXX")"
-echo "start $pat ${GOMAXPROCS:-unset} ${par:-0} ${p:-0} \
+key="$pat"
+[ "${#pat}" -gt 64 ] && key="k$(printf '%s' "$pat" | cksum | cut -d' ' -f1)"
+echo "start $key ${GOMAXPROCS:-unset} ${par:-0} ${p:-0} \
   ${to:-none}" >> "$PROC_LOG"
 if [ -n "${HANG_MARK:-}" ]; then
   echo $$ > "pids.$$"
@@ -60,7 +62,7 @@ for n in $(printf '%s' "$pat" | tr -d '^$()' | tr '|' ' '); do
   [ "$n" = ".*" ] && n=TestOther
   printf '{"Action":"pass",%s,"Test":"%s","Elapsed":1}\n' "$P" "$n"
 done
-echo "end $pat" >> "$PROC_LOG"
+echo "end $key" >> "$PROC_LOG"
 case "$pat" in *"${FAIL_PAT:-@none@}"*) exit 1 ;; esac
 exit 0
 `

@@ -58,11 +58,56 @@ func TestCommitAndGraftsKeepTimeout(t *testing.T) {
 	if g, err := graftsWithin(dir, gitTimeout); !g || err != nil {
 		t.Fatalf("a non-repository must read as grafts: %v, %v", g, err)
 	}
-	root, err := Root()
-	if err != nil {
-		t.Fatal(err)
+	repo := t.TempDir()
+	runGit(t, repo, "init", "-q")
+	first := e88Commit(t, repo, "a.md", "a\n", "first")
+	if got, err := commitIDWithin(repo, "HEAD", gitTimeout); err != nil ||
+		got != first {
+		t.Fatalf("HEAD must resolve to %s: %q %v", first, got, err)
 	}
-	if _, err := commitIDWithin(root, "HEAD", gitTimeout); err != nil {
-		t.Fatalf("HEAD must resolve: %v", err)
+	if g, err := graftsWithin(repo, gitTimeout); g || err != nil {
+		t.Fatalf("a plain repository has no grafts: %v, %v", g, err)
+	}
+}
+
+// TestRetiredRowCounts checks each case of one pin-history line: the
+// same commit counts, a later upto counts, an earlier or missing upto
+// does not, and none of them is an error (E-145).
+func TestRetiredRowCounts(t *testing.T) {
+	t.Parallel()
+	repo := t.TempDir()
+	runGit(t, repo, "init", "-q")
+	first := e88Commit(t, repo, "a.md", "a\n", "first")
+	second := e88Commit(t, repo, "a.md", "b\n", "second")
+	missing := strings.Repeat("1", len(first))
+	for _, c := range []struct {
+		sha, upto string
+		want      bool
+	}{
+		{second, second, true}, {first, second, true},
+		{second, first, false}, {first, missing, false},
+	} {
+		got, err := retiredRowCounts(repo, c.sha, c.upto)
+		if got != c.want || err != nil {
+			t.Fatalf("%.8s upto %.8s: got %v %v, want %v", c.sha,
+				c.upto, got, err, c.want)
+		}
+	}
+}
+
+// TestPassedAllFailsClosed checks the legacy-commit answer: a timeout
+// is never "yes" (E-145, TC-232).
+func TestPassedAllFailsClosed(t *testing.T) {
+	t.Parallel()
+	_, tmo := gitQuietWithin(t.TempDir(), expired, "status")
+	for _, c := range []struct {
+		why  string
+		err  error
+		want bool
+	}{{"", nil, true}, {"grafts", nil, false}, {"", tmo, false}} {
+		got, err := passedAll(c.why, c.err)
+		if got != c.want || !errors.Is(err, c.err) {
+			t.Fatalf("%q %v: got %v %v", c.why, c.err, got, err)
+		}
 	}
 }
