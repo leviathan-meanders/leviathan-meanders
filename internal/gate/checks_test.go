@@ -4,6 +4,7 @@ package gate
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -219,17 +220,44 @@ func fixtureFiles(spdx, sh string) map[string]string {
 	return files
 }
 
+// writeAt writes body at dir/rel. A file under a top bin/ folder is a
+// stand-in program found through PATH, so writeExec makes it runnable:
+// Linux skips a PATH entry without the execute bit and runs the real
+// tool instead (Windows Git Bash does not check it, which hid this).
 func writeAt(t *testing.T, dir, rel, body string) string {
 	t.Helper()
 	p := filepath.Join(dir, filepath.FromSlash(rel))
 	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 		t.Fatal(err)
 	}
+	if strings.HasPrefix(rel, "bin/") {
+		writeExec(t, p, body)
+		return p
+	}
 	writeFile(t, p, body)
 	if filepath.Base(rel) == "gate.key" {
 		secureKey(t, p)
 	}
 	return p
+}
+
+// TestWriteAtBinIsExecutable checks that writeAt makes a bin/ stand-in
+// executable and leaves other files plain, so a fake go, git, or nproc
+// shadows the real tool on Linux too.
+func TestWriteAtBinIsExecutable(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	cases := map[string]bool{"bin/go": true, "notes/bin.txt": false}
+	for rel, want := range cases {
+		fi, err := os.Stat(writeAt(t, dir, rel, "#!/bin/bash\n"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := fi.Mode().Perm()&0o100 != 0; runtime.GOOS != "windows" &&
+			got != want {
+			t.Errorf("%s: owner execute bit %v, want %v", rel, got, want)
+		}
+	}
 }
 
 // useVault points the gate at a test vault and puts the old value

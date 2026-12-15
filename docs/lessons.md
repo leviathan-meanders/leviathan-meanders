@@ -2044,3 +2044,14 @@ private names, domains, tokens, or user data.
 - Test: `TC-229` (`internal/gate/watch_run_test.go`), `E-143`, `REQ-00-134`; `TC-224` (`internal/gate/go_shards_test.go`, the new leftover-temp check). Both test files passed 3 runs in a row (`-count=3`) on Windows 11 Git Bash in a scratch copy of the tree; Linux runs in `ci.yml`.
 - Repeated: `L-004` and `L-023` (a rule change must reach every copy: the rulebooks, spec, ADR, manual, and roadmap), `L-048` (stand-in programs and how they start), `L-052` (item 8: a worker used a banned tool; here a stand-in reached a banned launcher).
 - Escalated: owner orders in chat, 2026-12-15 ("Up to 16, tests share cores"; workflows are mandatory; watch every background task; never cancel a heavy run).
+
+## L-054: bin/ stand-ins written by writeAt could not run on Linux (Fixes #24)
+
+- Date: 2026-12-15.
+- Symptom: the Linux CI `test` job failed on `e8eea1e` (gate A1A7) and again on `8ba28c3`. Seven `internal/gate` tests failed: every `TestGoShards*` run test said "go.mod file not found", and `TestTier2StampContextCut` saw the real, short git version. Tier 2 on the Windows developer PC had passed on the same trees.
+- Cause: `writeAt` writes every file with mode `0644`. The go-shards tests and the context-cut test used it for their stand-in `bin/go`, `bin/nproc`, and `bin/git`. Linux Bash passes over a PATH file without the run bit and runs the real tool further down the PATH; Windows has no run bit, so the PC run could not show it. This is the `L-048` mistake again, in a helper that `L-048` did not touch.
+- Fix: `writeAt` (`internal/gate/checks_test.go`) now hands every file under a top `bin/` folder to `writeExec`, which sets the mode with `os.Chmod` and, on Linux, fails the test at once when the file still cannot run. `TestWriteAtBinIsExecutable` checks a `bin/` file gets the run bit and another file does not.
+- Lesson: a stand-in program needs its run bit no matter which helper writes it. Put the rule in the shared helper by path (`bin/`), so a new test cannot forget it, and read the Linux CI result after every push, because the PC cannot catch this.
+- Test: `TestWriteAtBinIsExecutable` and the seven failing tests (`TC-224`, `TC-221`) on the Linux CI `test` job.
+- Repeated: `L-048` (stand-ins without the run bit), `L-052` (the go-shards tests it added).
+- Escalated: none; fix on sight under the owner's standing written yes for `internal/gate/` (2026-12-14).
