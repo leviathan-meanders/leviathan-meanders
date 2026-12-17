@@ -191,8 +191,13 @@ func freeAddr(t *testing.T) string {
 	return addr
 }
 
+// TestServeRefusesAddr passes a context that has already ended, so a
+// broken loopback check fails at once in Listen instead of serving on
+// all addresses until the mutation run times out (issue #20).
 func TestServeRefusesAddr(t *testing.T) {
-	err := Serve(context.Background(), "0.0.0.0:7790", nil)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	err := Serve(ctx, "0.0.0.0:7790", nil)
 	if err == nil || !strings.Contains(err.Error(), "loopback") {
 		t.Fatalf("error %v, want a loopback refusal", err)
 	}

@@ -2237,6 +2237,13 @@ private names, domains, tokens, or user data.
   `TestRetakeTestLockShrinks`, `TestTokenWriteFailKeepsRemoveError`,
   `TestNoOperatorInPackageInit`, `TestInitOperatorsFindsEach`
   (`internal/coord`).
+- Follow-up (heavy run on e4e563a): shard 4 scored 100% but one
+  mutant timed out, and `--fail-on=timed-out` fails the shard. The
+  mutant broke the loopback check in `Serve`, and
+  `TestServeRefusesAddr` passed a context that never ends, so the
+  mutated server listened on all addresses until the 2-minute limit.
+  A test that calls a blocking function now passes a context that has
+  already ended or has a deadline, so a mutant fails fast.
 - Repeated: `L-051` (operators in package-level values, first fixed
   in the gate, TC-228) and `L-014` (a limit needs edge tests).
 - Escalated: none; this commit fixes and closes #20.
