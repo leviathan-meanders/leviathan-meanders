@@ -196,3 +196,44 @@ func TestWriteAndClose(t *testing.T) {
 		}
 	}
 }
+
+// TestEncodeStateExactLimit accepts a state of exactly maxStateBytes
+// and refuses one byte less of room (issue #20 mutation boundary).
+func TestEncodeStateExactLimit(t *testing.T) {
+	data, err := encodeState(State{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := maxStateBytes
+	t.Cleanup(func() { maxStateBytes = old })
+	maxStateBytes = int64(len(data))
+	if _, err := encodeState(State{}); err != nil {
+		t.Fatalf("exact size refused: %v", err)
+	}
+	maxStateBytes = int64(len(data)) - 1
+	if _, err := encodeState(State{}); err == nil {
+		t.Fatal("one byte over the limit was accepted")
+	}
+}
+
+// TestSaveStateRemoveError keeps a failed temp-file removal in the
+// error, but not a temp file that is already gone (issue #20).
+func TestSaveStateRemoveError(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "s.json")
+	// A folder with a file in it at path makes the rename fail.
+	if err := os.MkdirAll(filepath.Join(path, "x"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	old := removeFile
+	t.Cleanup(func() { removeFile = old })
+	removeFile = func(string) error { return errors.New("remove broke") }
+	err := SaveState(path, State{})
+	if err == nil || !strings.Contains(err.Error(), "remove broke") {
+		t.Fatalf("remove error lost: %v", err)
+	}
+	removeFile = func(string) error { return os.ErrNotExist }
+	err = SaveState(path, State{})
+	if err == nil || strings.Contains(err.Error(), "does not exist") {
+		t.Fatalf("a gone temp file must not be reported: %v", err)
+	}
+}

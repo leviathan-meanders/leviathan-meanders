@@ -299,3 +299,16 @@ func TestNoteTrimming(t *testing.T) {
 		t.Fatalf("log = %d, first %q", len(v.Log), v.Log[0].Text)
 	}
 }
+
+// TestAddExactLimits allows a title of exactly maxTitle bytes and a
+// queue of exactly maxQueue bytes (issue #20 mutation boundaries).
+func TestAddExactLimits(t *testing.T) {
+	r := start(t)
+	rep := r.ok(t, Request{Op: "add", Agent: "boss",
+		Title: strings.Repeat("t", maxTitle),
+		Queue: strings.Repeat("q", maxQueue)})
+	if len(rep.Task.Title) != maxTitle ||
+		len(rep.Task.Queue) != maxQueue {
+		t.Fatalf("task = %+v", rep.Task)
+	}
+}

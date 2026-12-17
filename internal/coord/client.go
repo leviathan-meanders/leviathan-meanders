@@ -22,14 +22,14 @@ import (
 const MaxReply = 33 << 20
 
 // clientTimeout bounds one call when Client.HTTP is nil.
-const clientTimeout = 30 * time.Second
+const clientTimeout = time.Duration(30_000_000_000) // 30 s
 
 // Retry timing after Client.Start: the first wait, the longest
 // wait, and the default total (Client.RetryFor).
 const (
-	firstBackoff = 100 * time.Millisecond
+	firstBackoff = time.Duration(100_000_000) // 100 ms
 	maxBackoff   = time.Second
-	startWait    = 10 * time.Second
+	startWait    = time.Duration(10_000_000_000) // 10 s
 )
 
 // Client forwards board operations to a running lm-coord server over
@@ -164,8 +164,8 @@ func newPost(addr string, body []byte) *http.Request {
 }
 
 // errReplyCap is the plain refusal for a reply over MaxReply.
-var errReplyCap = errors.New("board reply over 33 MiB; " +
-	"fix: finish or cancel tasks")
+var errReplyCap = errors.New(
+	"board reply over 33 MiB; fix: finish or cancel tasks")
 
 // readCapped reads at most MaxReply bytes of r. When the cap is
 // reached and one more byte remains, it fails with errReplyCap

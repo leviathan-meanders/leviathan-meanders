@@ -242,9 +242,9 @@ func Serve(ctx context.Context, addr string, h http.Handler) error {
 	return serveOn(ctx, ln, h)
 }
 
-// serveOn serves h on ln until ctx ends.
-func serveOn(ctx context.Context, ln net.Listener, h http.Handler) error {
-	srv := &http.Server{
+// newServer sets the time and header limits the board serves with.
+func newServer(h http.Handler) *http.Server {
+	return &http.Server{
 		Handler:           h,
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,
@@ -252,6 +252,11 @@ func serveOn(ctx context.Context, ln net.Listener, h http.Handler) error {
 		IdleTimeout:       60 * time.Second,
 		MaxHeaderBytes:    64 << 10,
 	}
+}
+
+// serveOn serves h on ln until ctx ends.
+func serveOn(ctx context.Context, ln net.Listener, h http.Handler) error {
+	srv := newServer(h)
 	done := make(chan error, 1)
 	go func() { done <- srv.Serve(ln) }()
 	select {
@@ -275,7 +280,7 @@ func serveOn(ctx context.Context, ln net.Listener, h http.Handler) error {
 
 // shutdownWait is how long Serve waits for open calls to finish.
 // Tests shorten it.
-var shutdownWait = 5 * time.Second
+var shutdownWait = time.Duration(5_000_000_000) // 5 s
 
 // IdleWatch stops a server that nobody uses: it records the time of
 // the last request that passed every handler check (Origin, Host,

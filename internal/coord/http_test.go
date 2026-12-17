@@ -304,3 +304,15 @@ func TestCardJSON(t *testing.T) {
 		t.Fatalf("card %s lacks the A2A url", b)
 	}
 }
+
+// TestNewServerLimits pins the server time and header limits.
+func TestNewServerLimits(t *testing.T) {
+	s := newServer(http.NotFoundHandler())
+	if s.ReadHeaderTimeout != 10*time.Second ||
+		s.ReadTimeout != 30*time.Second ||
+		s.WriteTimeout != 30*time.Second ||
+		s.IdleTimeout != 60*time.Second ||
+		s.MaxHeaderBytes != 64<<10 {
+		t.Fatalf("server limits = %+v", s)
+	}
+}

@@ -17,6 +17,11 @@ import (
 // lower it.
 var maxStateBytes int64 = 32 << 20
 
+// removeFile deletes a half-written state temp file or token file
+// after a failed write. It is a variable only so a test can make it
+// fail.
+var removeFile = os.Remove
+
 // createTemp makes the temp file SaveState writes. It is a variable
 // only so a test can make it fail.
 var createTemp = os.CreateTemp
@@ -98,7 +103,7 @@ func SaveState(path string, st State) error {
 		err = os.Rename(tmp, path)
 	}
 	if err != nil {
-		if rerr := os.Remove(tmp); rerr != nil &&
+		if rerr := removeFile(tmp); rerr != nil &&
 			!errors.Is(rerr, fs.ErrNotExist) {
 			err = errors.Join(err, rerr)
 		}

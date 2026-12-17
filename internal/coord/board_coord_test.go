@@ -188,3 +188,13 @@ func TestSaveFailRestoresActing(t *testing.T) {
 		t.Fatalf("acting = %q log = %q", r.b.acting, r.logTexts())
 	}
 }
+
+// TestHandoverTextSameAgent: a hand-over to the same agent is not
+// "back to" (issue #20 mutation boundary).
+func TestHandoverTextSameAgent(t *testing.T) {
+	r := start(t)
+	got := r.b.handoverText("boss", "boss")
+	if !strings.HasPrefix(got, "coordinator handed from boss to boss") {
+		t.Fatalf("handoverText = %q", got)
+	}
+}

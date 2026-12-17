@@ -54,7 +54,7 @@ func LoadOrCreateToken(path string) (string, error) {
 			"check the folder permissions", path, err)
 	}
 	if err := writeAndClose(f, []byte(tok+"\n")); err != nil {
-		if rerr := os.Remove(path); rerr != nil {
+		if rerr := removeFile(path); rerr != nil {
 			err = errors.Join(err, rerr)
 		}
 		return "", fmt.Errorf("cannot write token file %s: %w; fix: "+

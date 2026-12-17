@@ -285,3 +285,19 @@ func TestMCPCoordinatorTools(t *testing.T) {
 		}
 	}
 }
+
+// TestToolListRequired lists "required" only for tools that have
+// required arguments (issue #20 mutation boundary).
+func TestToolListRequired(t *testing.T) {
+	for i, tool := range toolList() {
+		schema, ok := tool["inputSchema"].(map[string]any)
+		if !ok {
+			t.Fatalf("tool %d has no schema", i)
+		}
+		_, has := schema["required"]
+		if has != (len(toolSpecs[i].required) > 0) {
+			t.Errorf("tool %s: required listed = %v",
+				toolSpecs[i].name, has)
+		}
+	}
+}

@@ -228,3 +228,36 @@ func TestAgentCard(t *testing.T) {
 		t.Errorf("card %s mentions a token", s)
 	}
 }
+
+// TestErrorCodeValues pins every JSON-RPC and A2A error code to its
+// published number, so a sign flip in neg fails (issue #20).
+func TestErrorCodeValues(t *testing.T) {
+	got := []int{codeParse, codeInvalidRequest, codeNoMethod,
+		codeInvalidParams, codeInternal, codeTaskNotFound,
+		codeNotCancelable, codeUnsupported, codeVersion,
+		rpcParse, rpcInvalidRequest, rpcNoMethod, rpcInvalidParams}
+	want := []int{-32700, -32600, -32601, -32602, -32603, -32001,
+		-32002, -32004, -32009, -32700, -32600, -32601, -32602}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Errorf("code %d = %d, want %d", i, got[i], want[i])
+		}
+	}
+}
+
+// TestDurationValues pins every duration written as a plain literal,
+// so a typo in its digits fails (issue #20).
+func TestDurationValues(t *testing.T) {
+	got := []time.Duration{ClaimLease, CommitLease, TestExtra,
+		CoordLease, clientTimeout, firstBackoff, startWait,
+		gitTimeout, shutdownWait}
+	want := []time.Duration{15 * time.Minute, 15 * time.Minute,
+		5 * time.Minute, 20 * time.Minute, 30 * time.Second,
+		100 * time.Millisecond, 10 * time.Second, time.Minute,
+		5 * time.Second}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Errorf("duration %d = %v, want %v", i, got[i], want[i])
+		}
+	}
+}

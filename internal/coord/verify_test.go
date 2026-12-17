@@ -200,3 +200,32 @@ func TestDefaultGitTimeout(t *testing.T) {
 		t.Fatalf("want a timeout, got %v", err)
 	}
 }
+
+// TestCheckInsideExactCap names exactly maxListed outside paths with
+// no "more" note, and adds the note at one past the cap (issue #20).
+func TestCheckInsideExactCap(t *testing.T) {
+	staged := make([]string, maxListed)
+	for i := range staged {
+		staged[i] = "out/f" + strconv.Itoa(i)
+	}
+	err := checkInside(staged, []string{"in"})
+	if err == nil || strings.Contains(err.Error(), "more") {
+		t.Fatalf("at the cap: %v", err)
+	}
+	err = checkInside(append(staged, "out/x"), []string{"in"})
+	if err == nil || !strings.Contains(err.Error(), "; and 1 more") {
+		t.Fatalf("past the cap: %v", err)
+	}
+}
+
+// TestGitTimedOutNamesSeconds names the limit in whole seconds.
+func TestGitTimedOutNamesSeconds(t *testing.T) {
+	old := gitTimeout
+	t.Cleanup(func() { gitTimeout = old })
+	gitTimeout = 2 * time.Second
+	err := gitTimedOut([]string{"status"})
+	if err == nil ||
+		!strings.Contains(err.Error(), "after 2 s: git status") {
+		t.Fatalf("gitTimedOut = %v", err)
+	}
+}

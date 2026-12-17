@@ -3,8 +3,14 @@ package coord
 
 import (
 	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 // finish adds a task and cancels it, so it is finished.
@@ -128,5 +134,140 @@ func TestTrimNotes(t *testing.T) {
 	got[0].Text = "z"
 	if notes[1].Text != "bbb" {
 		t.Fatal("trimmed slice shares memory with the input")
+	}
+}
+
+// TestNoOperatorInPackageInit: no package-level const or var value in
+// the board's production files holds an arithmetic operator or a
+// leading minus, because Go coverage never counts one and the
+// mutation run reports it uncovered (issue #20, lesson L-062; the
+// gate has the same scan, lesson L-051, TC-228).
+func TestNoOperatorInPackageInit(t *testing.T) {
+	files, err := filepath.Glob("*.go")
+	if err != nil || len(files) == 0 {
+		t.Fatalf("glob: %v %d", err, len(files))
+	}
+	fset := token.NewFileSet()
+	for _, f := range files {
+		if strings.HasSuffix(f, "_test.go") {
+			continue
+		}
+		file, err := parser.ParseFile(fset, f, nil, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, pos := range initOperators(file) {
+			t.Errorf("%s: operator in a package-level value",
+				fset.Position(pos))
+		}
+	}
+}
+
+// TestInitOperatorsFindsEach: the scanner finds each operator in a
+// package-level value once, and skips one inside a function.
+func TestInitOperatorsFindsEach(t *testing.T) {
+	src := "package p\nconst a = 1 + 2\nvar b = 3 - 4\n" +
+		"const (\n\tc = 5 * 6\n\td = 7 / 8\n\te = 9 % 5\n" +
+		"\tf = -1\n)\nvar g = func() int { return 1 + 1 }\n" +
+		"var h = \"x\"\nfunc k() int { return 2 * 3 }\n"
+	file, err := parser.ParseFile(token.NewFileSet(), "p.go", src, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := len(initOperators(file)); got != 6 {
+		t.Errorf("found %d operators, want 6", got)
+	}
+}
+
+// initOperators returns the position of every + - * / % and leading
+// minus in a package-level const or var value.
+func initOperators(file *ast.File) []token.Pos {
+	var out []token.Pos
+	for _, d := range file.Decls {
+		g, ok := d.(*ast.GenDecl)
+		if !ok || (g.Tok != token.CONST && g.Tok != token.VAR) {
+			continue
+		}
+		ast.Inspect(g, func(n ast.Node) bool {
+			if _, lit := n.(*ast.FuncLit); lit {
+				return false
+			}
+			if b, ok := n.(*ast.BinaryExpr); ok && isArith(b.Op) {
+				out = append(out, b.OpPos)
+			}
+			if u, ok := n.(*ast.UnaryExpr); ok && u.Op == token.SUB {
+				out = append(out, u.OpPos)
+			}
+			return true
+		})
+	}
+	return out
+}
+
+// isArith reports whether op is + - * / or %.
+func isArith(op token.Token) bool {
+	return op == token.ADD || op == token.SUB || op == token.MUL ||
+		op == token.QUO || op == token.REM
+}
+
+// taskLease returns the lease of task id.
+func taskLease(t *testing.T, r *rig, id string) time.Time {
+	t.Helper()
+	for _, k := range r.b.st.Tasks {
+		if k.ID == id {
+			return k.Lease
+		}
+	}
+	t.Fatalf("no task %s", id)
+	return time.Time{}
+}
+
+// TestClaimExactMaxPaths allows a claim of exactly MaxPaths paths
+// (issue #20 mutation boundary).
+func TestClaimExactMaxPaths(t *testing.T) {
+	r := start(t)
+	id := r.add(t, "many")
+	paths := make([]string, MaxPaths)
+	for i := range paths {
+		paths[i] = "d" + strconv.Itoa(i) + "/"
+	}
+	r.ok(t, Request{Op: "claim", Agent: "w1", Task: id, Paths: paths})
+}
+
+// TestHeartbeatRenewsOnlyOwnTasks: a heartbeat renews the caller's
+// tasks and leaves another agent's lease alone (issue #20).
+func TestHeartbeatRenewsOnlyOwnTasks(t *testing.T) {
+	r := start(t)
+	a, c := r.add(t, "a"), r.add(t, "c")
+	r.ok(t, Request{Op: "claim", Agent: "w1", Task: a,
+		Paths: []string{"a/"}})
+	r.ok(t, Request{Op: "claim", Agent: "w2", Task: c,
+		Paths: []string{"c/"}})
+	before := taskLease(t, r, c)
+	r.now = r.now.Add(time.Minute)
+	r.ok(t, Request{Op: "heartbeat", Agent: "w1"})
+	if !taskLease(t, r, c).Equal(before) {
+		t.Fatal("w1's heartbeat renewed w2's task")
+	}
+	if !taskLease(t, r, a).Equal(r.now.Add(ClaimLease)) {
+		t.Fatal("w1's heartbeat did not renew its own task")
+	}
+}
+
+// TestRetakeTestLockShrinks: taking the test lock again with a
+// smaller hard limit shortens its lease, while the commit lock keeps
+// the later lease (issue #20).
+func TestRetakeTestLockShrinks(t *testing.T) {
+	r := claimed(t)
+	r.ok(t, Request{Op: "lock", Agent: "w1", Lock: LockCommit})
+	r.ok(t, Request{Op: "lock", Agent: "w1", Lock: LockTest, Hard: 600})
+	commit := r.b.st.Locks[LockCommit].Lease
+	r.ok(t, Request{Op: "lock", Agent: "w1", Lock: LockTest, Hard: 60})
+	if got := r.b.st.Locks[LockCommit].Lease; !got.Equal(commit) {
+		t.Fatalf("commit lease = %v, want %v", got, commit)
+	}
+	want := r.now.Add(60*time.Second + TestExtra)
+	if got := r.b.st.Locks[LockTest].Lease; !got.Equal(want) {
+		t.Fatalf("test lease = %v, want %v", got, want)
 	}
 }

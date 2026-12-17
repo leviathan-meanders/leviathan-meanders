@@ -14,7 +14,7 @@ import (
 // gitTimeout bounds one git call; gitBin is the git program. Both
 // are variables so tests can shorten the wait or force a failure.
 var (
-	gitTimeout = 60 * time.Second
+	gitTimeout = time.Minute
 	gitBin     = "git"
 )
 
@@ -37,21 +37,24 @@ func DefaultGit(root string, args ...string) ([]byte, error) {
 	cmd.Stderr = &errb
 	err := cmd.Run()
 	if ctx.Err() != nil {
-		return nil, fmt.Errorf("git timed out after %d s: git %s; "+
-			"fix: check the repository is not locked and retry",
-			int(gitTimeout/time.Second), strings.Join(args, " "))
+		return nil, gitTimedOut(args)
 	}
 	if err != nil {
 		msg := errb.Bytes()
-		if len(msg) > maxGitErr {
-			msg = msg[:maxGitErr]
-		}
+		msg = msg[:min(len(msg), maxGitErr)]
 		return nil, fmt.Errorf("git %s failed: %w: %s; fix: run it "+
 			"by hand in the repository root to see why",
 			strings.Join(args, " "), err,
 			strings.TrimSpace(string(msg)))
 	}
 	return out.Bytes(), nil
+}
+
+// gitTimedOut names the time limit a git call ran out of.
+func gitTimedOut(args []string) error {
+	return fmt.Errorf("git timed out after %d s: git %s; "+
+		"fix: check the repository is not locked and retry",
+		int(gitTimeout/time.Second), strings.Join(args, " "))
 }
 
 // splitZ splits NUL-separated git output and drops empty names.

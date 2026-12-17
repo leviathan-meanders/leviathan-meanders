@@ -2196,3 +2196,47 @@ private names, domains, tokens, or user data.
   #20; the owner allowed it in this red-`main` fix (chat, 2026-12-17).
 - Escalated: owner yes for the `tier2.sh` change (2026-12-17); this
   commit fixes and closes #17 and #20.
+
+## L-062: A test failure can hide a weak mutation score
+
+- Date: 2026-12-17.
+- Symptom: the hand-started heavy run on the L-061 fix (86a904f) passed
+  every job except mutation: shards scored 88.8%, 96.1% (mutator cover
+  85.6%), and 88.5% (cover 75.3%), all in `internal/coord`, against the
+  95% efficacy and 95% cover floors (issue #20).
+- Cause: the board package came in with b9e81d7, but every heavy run on
+  it stopped at the L-061 test failure before mutation started, so its
+  score was never measured. Two kinds of gaps showed: boundary checks
+  with no test at the exact limit (title and queue length, claim path
+  count, the listed
+  path cap, the state size cap, the "~0" and "~9" short names, a
+  one-byte path, a reply that starts with a newline, the "required"
+  key of a tool with no required argument), and operators in
+  package-level values (negative error codes, `15 * time.Minute`,
+  joined text), which coverage never reaches.
+- Fix: tests at each exact limit; code reshaped where a mutant cannot
+  change behaviour (`max(cores, 1)`, `strings.Cut`, `min` for the git
+  error cap, `slices.SortFunc` with `strings.Compare`, the slice
+  capacity); the server limits moved into `newServer` and the git
+  timeout message into `gitTimedOut`, both tested; a `removeFile` seam
+  tests a failed removal of a state temp file or token file; error codes are `neg(32700)` and
+  so on, pinned by `TestErrorCodeValues`; durations are plain literals
+  with a comment, or `time.Minute`, pinned by `TestDurationValues`; the tool tables are built inside functions.
+  `TestNoOperatorInPackageInit` now guards `internal/coord` too.
+- Lesson: a failing test early in a heavy job hides every later check.
+  After fixing one, read the next run in full before calling `main`
+  green; and run the package-level operator scan on every Go package,
+  not only the gate.
+- Test: `TestAddExactLimits`, `TestHandoverTextSameAgent`,
+  `TestShortNameDigitEdges`, `TestPathShapeOneByte`,
+  `TestFirstLineLeadingNewline`, `TestCheckInsideExactCap`,
+  `TestGitTimedOutNamesSeconds`, `TestEncodeStateExactLimit`,
+  `TestSaveStateRemoveError`, `TestNewServerLimits`,
+  `TestToolListRequired`, `TestErrorCodeValues`, `TestDurationValues`,
+  `TestClaimExactMaxPaths`, `TestHeartbeatRenewsOnlyOwnTasks`,
+  `TestRetakeTestLockShrinks`, `TestTokenWriteFailKeepsRemoveError`,
+  `TestNoOperatorInPackageInit`, `TestInitOperatorsFindsEach`
+  (`internal/coord`).
+- Repeated: `L-051` (operators in package-level values, first fixed
+  in the gate, TC-228) and `L-014` (a limit needs edge tests).
+- Escalated: none; this commit fixes and closes #20.

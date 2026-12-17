@@ -166,3 +166,25 @@ func TestLoadTokenMissingKeepsError(t *testing.T) {
 		t.Fatalf("loadToken error %v loses the path %s", err, path)
 	}
 }
+
+// TestTokenWriteFailKeepsRemoveError: when writing a new token fails
+// and the half-written file cannot be removed, both errors are kept
+// (issue #20 mutation).
+func TestTokenWriteFailKeepsRemoveError(t *testing.T) {
+	dir := t.TempDir()
+	ro := filepath.Join(dir, "ro")
+	if err := os.WriteFile(ro, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	oldOpen, oldRemove := openFile, removeFile
+	t.Cleanup(func() { openFile, removeFile = oldOpen, oldRemove })
+	// A read-only file makes the token write fail.
+	openFile = func(string, int, fs.FileMode) (*os.File, error) {
+		return os.Open(ro)
+	}
+	removeFile = func(string) error { return errors.New("remove broke") }
+	_, err := LoadOrCreateToken(filepath.Join(dir, "token"))
+	if err == nil || !strings.Contains(err.Error(), "remove broke") {
+		t.Fatalf("remove error lost: %v", err)
+	}
+}

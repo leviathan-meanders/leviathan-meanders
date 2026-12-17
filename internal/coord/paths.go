@@ -70,9 +70,7 @@ func hasShortName(seg string) bool {
 // COM1 to COM9, or LPT1 to LPT9.
 func isDeviceName(seg string) bool {
 	base := strings.ToUpper(seg)
-	if i := strings.IndexByte(base, '.'); i >= 0 {
-		base = base[:i]
-	}
+	base, _, _ = strings.Cut(base, ".")
 	switch base {
 	case "CON", "PRN", "AUX", "NUL":
 		return true

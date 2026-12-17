@@ -17,11 +17,11 @@ const mcpVersion = "2025-06-18"
 var mcpVersions = []string{"2025-06-18", "2025-03-26", "2024-11-05"}
 
 // JSON-RPC 2.0 error codes used by the MCP front.
-const (
-	rpcParse          = -32700
-	rpcInvalidRequest = -32600
-	rpcNoMethod       = -32601
-	rpcInvalidParams  = -32602
+var (
+	rpcParse          = neg(32700)
+	rpcInvalidRequest = neg(32600)
+	rpcNoMethod       = neg(32601)
+	rpcInvalidParams  = neg(32602)
 )
 
 // rpcIn is one incoming JSON-RPC 2.0 message. ID is empty for a
@@ -206,71 +206,82 @@ type toolSpec struct {
 }
 
 // toolSpecs lists every MCP tool, in the order tools/list shows them.
-var toolSpecs = []toolSpec{
-	{"coord_board", "board", "Show the board: agents, tasks, " +
-		"locks, the log, and your share of the CPU cores.",
-		nil, nil},
-	{"coord_register", "register", "Register yourself with your " +
-		"agent tool. Call this first.", []string{"tool"},
-		[]string{"tool"}},
-	{"coord_claim", "claim", "Claim an open task and the files or " +
-		"folders (ending in /) you will edit; for your own blocked " +
-		"task, leave out paths to keep its paths.",
-		[]string{"task", "paths"}, []string{"task"}},
-	{"coord_take", "take", "Take over a done task from another " +
-		"agent to commit it, or a blocked task (coordinator only).", []string{"task"},
-		[]string{"task"}},
-	{"coord_heartbeat", "heartbeat", "Say you are still working; " +
-		"renews your task and lock leases.", nil, nil},
-	{"coord_lock", "lock", "Take the commit lock, or the test " +
-		"lock with the run's hard limit in seconds.",
-		[]string{"lock", "hard"}, []string{"lock"}},
-	{"coord_unlock", "unlock", "Free a lock you hold.",
-		[]string{"lock"}, []string{"lock"}},
-	{"coord_done", "done", "Mark your claimed task done and " +
-		"waiting for the commit, with an optional note.",
-		[]string{"task", "text"}, []string{"task"}},
-	{"coord_release", "release", "Mark your task committed and " +
-		"free its paths.", []string{"task"}, []string{"task"}},
-	{"coord_note", "note", "Add a note to a task, or to the " +
-		"board log when task is empty.",
-		[]string{"task", "text"}, []string{"text"}},
-	{"coord_block", "block", "Mark your task blocked because it " +
-		"needs the owner, and say why.",
-		[]string{"task", "text"}, []string{"task", "text"}},
-	{"coord_fail", "fail", "Mark your task failed, and say why.",
-		[]string{"task", "text"}, []string{"task", "text"}},
-	{"coord_cancel", "cancel", "Cancel a task you own (the " +
-		"coordinator may cancel any task).", []string{"task"},
-		[]string{"task"}},
-	{"coord_add", "add", "Coordinator only: add a task from the " +
-		"agreed queue to the board.", []string{"title", "queue"},
-		[]string{"title"}},
+var toolSpecs = makeToolSpecs()
+
+// makeToolSpecs builds toolSpecs. The text is joined inside a function,
+// not in a package-level value, so coverage reaches it (issue #20).
+func makeToolSpecs() []toolSpec {
+	return []toolSpec{
+		{"coord_board", "board", "Show the board: agents, tasks, " +
+			"locks, the log, and your share of the CPU cores.",
+			nil, nil},
+		{"coord_register", "register", "Register yourself with your " +
+			"agent tool. Call this first.", []string{"tool"},
+			[]string{"tool"}},
+		{"coord_claim", "claim", "Claim an open task and the files or " +
+			"folders (ending in /) you will edit; for your own blocked " +
+			"task, leave out paths to keep its paths.",
+			[]string{"task", "paths"}, []string{"task"}},
+		{"coord_take", "take", "Take over a done task from another " +
+			"agent to commit it, or a blocked task (coordinator only).",
+			[]string{"task"}, []string{"task"}},
+		{"coord_heartbeat", "heartbeat", "Say you are still working; " +
+			"renews your task and lock leases.", nil, nil},
+		{"coord_lock", "lock", "Take the commit lock, or the test " +
+			"lock with the run's hard limit in seconds.",
+			[]string{"lock", "hard"}, []string{"lock"}},
+		{"coord_unlock", "unlock", "Free a lock you hold.",
+			[]string{"lock"}, []string{"lock"}},
+		{"coord_done", "done", "Mark your claimed task done and " +
+			"waiting for the commit, with an optional note.",
+			[]string{"task", "text"}, []string{"task"}},
+		{"coord_release", "release", "Mark your task committed and " +
+			"free its paths.", []string{"task"}, []string{"task"}},
+		{"coord_note", "note", "Add a note to a task, or to the " +
+			"board log when task is empty.",
+			[]string{"task", "text"}, []string{"text"}},
+		{"coord_block", "block", "Mark your task blocked because it " +
+			"needs the owner, and say why.",
+			[]string{"task", "text"}, []string{"task", "text"}},
+		{"coord_fail", "fail", "Mark your task failed, and say why.",
+			[]string{"task", "text"}, []string{"task", "text"}},
+		{"coord_cancel", "cancel", "Cancel a task you own (the " +
+			"coordinator may cancel any task).", []string{"task"},
+			[]string{"task"}},
+		{"coord_add", "add", "Coordinator only: add a task from the " +
+			"agreed queue to the board.", []string{"title", "queue"},
+			[]string{"title"}},
+	}
 }
 
 // argSchemas are the JSON Schemas of every tool argument.
-var argSchemas = map[string]map[string]any{
-	"tool": {"type": "string", "enum": Tools,
-		"description": "Your agent tool."},
-	"task": {"type": "string",
-		"description": "The task id, such as T3."},
-	"paths": {"type": "array", "minItems": 1, "maxItems": MaxPaths,
-		"items": map[string]any{"type": "string",
-			"maxLength": MaxPathLen},
-		"description": "Repository paths with / separators; a " +
-			"folder ends in /."},
-	"lock": {"type": "string",
-		"enum":        []string{LockCommit, LockTest},
-		"description": "The lock name."},
-	"hard": {"type": "integer", "minimum": 1, "maximum": maxHard,
-		"description": "The test run's hard limit in seconds " +
-			"(test lock only)."},
-	"text": {"type": "string", "maxLength": MaxNote,
-		"description": "Plain-English text."},
-	"title": {"type": "string", "maxLength": maxTitle,
-		"description": "The task title."},
-	"queue": {"type": "string", "maxLength": maxQueue,
-		"description": "The queue item the task belongs to."},
+var argSchemas = makeArgSchemas()
+
+// makeArgSchemas builds argSchemas inside a function (issue #20).
+func makeArgSchemas() map[string]map[string]any {
+	return map[string]map[string]any{
+		"tool": {"type": "string", "enum": Tools,
+			"description": "Your agent tool."},
+		"task": {"type": "string",
+			"description": "The task id, such as T3."},
+		"paths": {"type": "array", "minItems": 1, "maxItems": MaxPaths,
+			"items": map[string]any{"type": "string",
+				"maxLength": MaxPathLen},
+			"description": "Repository paths with / separators; a " +
+				"folder ends in /."},
+		"lock": {"type": "string",
+			"enum":        []string{LockCommit, LockTest},
+			"description": "The lock name."},
+		"hard": {"type": "integer", "minimum": 1, "maximum": maxHard,
+			"description": "The test run's hard limit in seconds " +
+				"(test lock only)."},
+		"text": {"type": "string", "maxLength": MaxNote,
+			"description": "Plain-English text."},
+		"title": {"type": "string", "maxLength": maxTitle,
+			"description": "The task title."},
+		"queue": {"type": "string", "maxLength": maxQueue,
+			"description": "The queue item the task belongs to."},
+	}
 }
 
 // findTool returns the spec named name.

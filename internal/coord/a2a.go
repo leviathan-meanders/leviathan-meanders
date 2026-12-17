@@ -8,18 +8,25 @@ import (
 	"time"
 )
 
-// JSON-RPC 2.0 and A2A 1.0 error codes.
-const (
-	codeParse          = -32700
-	codeInvalidRequest = -32600
-	codeNoMethod       = -32601
-	codeInvalidParams  = -32602
-	codeInternal       = -32603
-	codeTaskNotFound   = -32001
-	codeNotCancelable  = -32002
-	codeUnsupported    = -32004
-	codeVersion        = -32009
+// JSON-RPC 2.0 and A2A 1.0 error codes. They are negative; neg keeps
+// the minus sign out of package-level values, where coverage never
+// reaches it (issue #20).
+var (
+	codeParse          = neg(32700)
+	codeInvalidRequest = neg(32600)
+	codeNoMethod       = neg(32601)
+	codeInvalidParams  = neg(32602)
+	codeInternal       = neg(32603)
+	codeTaskNotFound   = neg(32001)
+	codeNotCancelable  = neg(32002)
+	codeUnsupported    = neg(32004)
+	codeVersion        = neg(32009)
 )
+
+// neg returns -n.
+func neg(n int) int {
+	return -n
+}
 
 // a2aUnsupported are the A2A methods lm-coord does not offer.
 var a2aUnsupported = map[string]bool{

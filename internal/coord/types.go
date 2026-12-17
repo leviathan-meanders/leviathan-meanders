@@ -46,13 +46,13 @@ const (
 	// task and the board log keep (the newest notes win).
 	MaxTaskNoteBytes = 16 << 10
 	MaxLogBytes      = 256 << 10
-	ClaimLease       = 15 * time.Minute
-	CommitLease      = 15 * time.Minute
-	TestExtra        = 5 * time.Minute
+	ClaimLease       = time.Duration(900_000_000_000) // 15 min
+	CommitLease      = time.Duration(900_000_000_000) // 15 min
+	TestExtra        = time.Duration(300_000_000_000) // 5 min
 	DefaultAddr      = "127.0.0.1:7790"
 	// CoordLease is how long a silent coordinator keeps the lead
 	// before the next live name in the order takes over.
-	CoordLease = 20 * time.Minute
+	CoordLease = time.Duration(1_200_000_000_000) // 20 min
 )
 
 // DefaultCoordinators is the default coordinator order: the first

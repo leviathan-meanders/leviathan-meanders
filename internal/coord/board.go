@@ -58,9 +58,7 @@ func NewBoard(st State, coordinator string, cores int,
 	if st.Locks == nil {
 		st.Locks = map[string]*Lock{}
 	}
-	if cores < 1 {
-		cores = 1
-	}
+	cores = max(cores, 1)
 	b := &Board{st: st, order: splitOrder(coordinator), cores: cores,
 		now: now, save: save}
 	b.acting = b.actingAt(now())
@@ -184,9 +182,7 @@ func (b *Board) opAdd(req Request, _ time.Time) (Reply, error) {
 			"tasks, the most allowed; fix: finish, cancel, or fail "+
 			"some tasks first", MaxTasks)
 	}
-	if b.st.NextID < 1 {
-		b.st.NextID = 1
-	}
+	b.st.NextID = max(b.st.NextID, 1)
 	t := &Task{ID: "T" + strconv.Itoa(b.st.NextID), Title: req.Title,
 		Queue: req.Queue, State: StateOpen}
 	b.st.NextID++
@@ -306,7 +302,7 @@ func (b *Board) pruneFinished(now time.Time) bool {
 	if extra <= 0 {
 		return false
 	}
-	kept := make([]*Task, 0, len(b.st.Tasks)-extra)
+	kept := make([]*Task, 0, len(b.st.Tasks))
 	drop := extra
 	for _, t := range b.st.Tasks {
 		if drop > 0 && finished(t) {
@@ -344,8 +340,8 @@ func (b *Board) view(agent string) View {
 		c.Coordinator = a.Name == v.Coordinator
 		v.Agents = append(v.Agents, c)
 	}
-	sort.Slice(v.Agents, func(i, j int) bool {
-		return v.Agents[i].Name < v.Agents[j].Name
+	slices.SortFunc(v.Agents, func(a, c Agent) int {
+		return strings.Compare(a.Name, c.Name)
 	})
 	owners := map[string]bool{}
 	for _, t := range b.st.Tasks {

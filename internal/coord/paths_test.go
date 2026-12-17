@@ -118,3 +118,26 @@ func TestIsProtected(t *testing.T) {
 		}
 	}
 }
+
+// TestShortNameDigitEdges checks the digit range ends: "~0" and "~9"
+// are short names; "~/" and "~:" (just outside) are not (issue #20).
+func TestShortNameDigitEdges(t *testing.T) {
+	for _, s := range []string{"a~0", "a~9"} {
+		if !hasShortName(s) {
+			t.Errorf("%q must be a short name", s)
+		}
+	}
+	for _, s := range []string{"a~/", "a~:"} {
+		if hasShortName(s) {
+			t.Errorf("%q must not be a short name", s)
+		}
+	}
+}
+
+// TestPathShapeOneByte accepts a one-byte path, which has no drive
+// letter to check (issue #20 mutation boundary).
+func TestPathShapeOneByte(t *testing.T) {
+	if err := pathShape("a"); err != nil {
+		t.Fatalf("pathShape(a) = %v", err)
+	}
+}

@@ -371,3 +371,11 @@ func TestNeedsStart(t *testing.T) {
 		t.Error("tokenError must wrap")
 	}
 }
+
+// TestFirstLineLeadingNewline: text that starts with a newline has an
+// empty first line (issue #20 mutation boundary).
+func TestFirstLineLeadingNewline(t *testing.T) {
+	if got := firstLine([]byte("\nrest")); got != "" {
+		t.Fatalf("firstLine = %q", got)
+	}
+}
