@@ -2160,3 +2160,39 @@ private names, domains, tokens, or user data.
 - Escalated: owner orders in chat, 2026-12-15 (the board; one clone
   per agent; automatic coordinator handover and a board that starts
   and stops by itself, so the owner never uses the command line).
+
+## L-061: A path through a file is "missing" on Windows, "not a directory" on Linux
+
+- Date: 2026-12-17.
+- Symptom: the nightly heavy run on `main` (b9e81d7) failed the `heavy`
+  job and all four `mutation` shards (issues #17 and #20) in one test,
+  `TestLoadOrCreateTokenFailures`: "token file …/file/sub/token is
+  damaged" where the test wanted "cannot make token folder". The same
+  test passed on the developer PC.
+- Cause: the board token reader treated only `fs.ErrNotExist` as "no
+  token yet". Reading `file/sub/token`, where `file` is a regular file,
+  gives "path not found" on Windows, which matches `fs.ErrNotExist`,
+  but `ENOTDIR` on Linux, which does not. So on Linux the reader called
+  the token damaged instead of trying to make its folder. The PC only
+  runs Windows, so only the Linux runners saw it.
+- Fix: `internal/coord/token.go` adds `tokenMissing`, which counts both
+  `fs.ErrNotExist` and `syscall.ENOTDIR` as missing, and `loadToken`
+  returns an error that still matches `fs.ErrNotExist` and keeps the
+  path.
+- Lesson: an error class from the file system is not the same on both
+  platforms. When a check depends on "does not exist", list what each
+  platform returns, and test the error values directly so the Windows
+  PC exercises the Linux branch too.
+- Test: `TestTokenMissingNotDir` (both error values, plus a plain error
+  and nil) and `TestLoadTokenMissingKeepsError`
+  (`internal/coord/token_test.go`); `TestLoadOrCreateTokenFailures`
+  covers the Linux path in the heavy run.
+- Repeated: `L-053` (heavy failures only seen on GitHub, because the PC
+  runs Windows).
+- Same commit: `scripts/tier2.sh` now resolves `.cache` to its real
+  folder for test temp files and the Git ceiling. The fix was checked in
+  an agent clone, whose `.cache` is a junction that Go cannot resolve
+  (`TestRoot` and others failed there). This is not a cause of #17 or
+  #20; the owner allowed it in this red-`main` fix (chat, 2026-12-17).
+- Escalated: owner yes for the `tier2.sh` change (2026-12-17); this
+  commit fixes and closes #17 and #20.

@@ -18,13 +18,18 @@ fi
 ROOT="$(git rev-parse --show-toplevel)" || exit 1
 cd "$ROOT" || exit 1
 mkdir -p "$ROOT/.cache/tmp" || exit 1
-export TMPDIR="$ROOT/.cache/tmp"
+# An agent clone links .cache to the main checkout with a Windows
+# junction, and Go cannot resolve test temp paths through one. Test temp
+# and the Git ceiling use the real folder; the other paths only need
+# plain file reads and writes, which work through the junction.
+CACHE_REAL="$(cd "$ROOT/.cache" && pwd -P)" || exit 1
+export TMPDIR="$CACHE_REAL/tmp"
 WTMP="$TMPDIR"
 if command -v cygpath >/dev/null 2>&1; then
   WTMP="$(cygpath -w "$TMPDIR")" || exit 1
 fi
 export TMP="$WTMP" TEMP="$WTMP" GOTMPDIR="$WTMP"
-CEIL="$ROOT/.cache"
+CEIL="$CACHE_REAL"
 if command -v cygpath >/dev/null 2>&1; then
   CEIL="$(cygpath -w "$CEIL")" || exit 1
 fi

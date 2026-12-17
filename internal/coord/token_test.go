@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 )
 
@@ -129,5 +130,39 @@ func TestTokenEqual(t *testing.T) {
 	if TokenEqual(goodToken, goodToken[:63]) ||
 		TokenEqual(goodToken, "f"+goodToken[1:]) || TokenEqual("", "a") {
 		t.Fatal("different tokens are equal")
+	}
+}
+
+// TestTokenMissingNotDir is the regression test for issues #17 and
+// #20: on Linux a token path through a regular file fails with ENOTDIR,
+// which must count as missing, not damaged, on every platform.
+func TestTokenMissingNotDir(t *testing.T) {
+	notDir := &fs.PathError{Op: "open", Path: "file/sub/token",
+		Err: syscall.ENOTDIR}
+	for _, err := range []error{fs.ErrNotExist, notDir} {
+		if !tokenMissing(err) {
+			t.Errorf("%v must count as a missing token", err)
+		}
+	}
+	if tokenMissing(errors.New("read error")) || tokenMissing(nil) {
+		t.Error("other errors and nil must not count as missing")
+	}
+}
+
+// TestLoadTokenMissingKeepsError checks that a missing token or an
+// ENOTDIR parent still matches fs.ErrNotExist and keeps the path.
+func TestLoadTokenMissingKeepsError(t *testing.T) {
+	dir := t.TempDir()
+	parent := filepath.Join(dir, "file")
+	if err := os.WriteFile(parent, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(parent, "sub", "token")
+	_, err := loadToken(path)
+	if !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("loadToken missing: %v, want fs.ErrNotExist", err)
+	}
+	if err == nil || !strings.Contains(err.Error(), path) {
+		t.Fatalf("loadToken error %v loses the path %s", err, path)
 	}
 }

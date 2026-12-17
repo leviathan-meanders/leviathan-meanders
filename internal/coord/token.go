@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 )
 
 // tokenBytes is the size of the random token before hex encoding.
@@ -66,14 +67,24 @@ func LoadOrCreateToken(path string) (string, error) {
 // returns an error that matches fs.ErrNotExist.
 func loadToken(path string) (string, error) {
 	data, err := readLimited(path, 1024)
-	if errors.Is(err, fs.ErrNotExist) {
-		return "", err
+	if tokenMissing(err) {
+		return "", errors.Join(fs.ErrNotExist, err)
 	}
 	if err != nil || !validToken(strings.TrimSpace(string(data))) {
 		return "", fmt.Errorf("token file %s is damaged; fix: delete "+
 			"it and restart lm-coord serve", path)
 	}
 	return strings.TrimSpace(string(data)), nil
+}
+
+// tokenMissing reports whether a read error means there is no token
+// file yet. On Linux a path through a regular file fails with ENOTDIR
+// instead of ENOENT, so both count as missing; LoadOrCreateToken then
+// reports the folder it cannot make (issues #17 and #20). Example:
+// "file/sub/token", where "file" is a file, is missing, not damaged.
+func tokenMissing(err error) bool {
+	return errors.Is(err, fs.ErrNotExist) ||
+		errors.Is(err, syscall.ENOTDIR)
 }
 
 // validToken reports whether s is 64 lowercase hex characters.
