@@ -2,6 +2,10 @@
 
 Status: Accepted
 Date: 2026-12-14
+Amended: 2026-12-16 (52-skill gate: 6 builders and 46 reviewers, 14
+canaries). The count was 44 when accepted on 2026-12-14, rose to 48 on
+2026-12-15 (four canaries), to 49 on 2026-12-16 (`spec-depth-review`), and to 52 later that day
+(three quality canaries).
 Decided by: Owner
 Replaces: nothing.
 Amends: ADR-0018 item 8. Item 8 refuses untrusted code
@@ -49,7 +53,7 @@ The procedure is owned by spec 00 §3.2.1 (steps S0 to S10). In short:
 - The candidate exists only as Git objects in a bare scratch
   repository, `{CACHE_ROOT}/untrusted/<id>.git`, with no hooks folder.
   It is never checked out, archived, built, tested, or resolved on the
-  PC before the 44-skill PASS and the owner's written yes
+  PC before the 52-skill PASS and the owner's written yes
   (REQ-00-126, REQ-00-127).
 - `lm-gate check --no-compile` reads the candidate from those objects
   and runs only the mechanical, pin, and deny-list checks plus
@@ -83,13 +87,19 @@ It is built in Baby Step 4b in three slices:
   400 lines, plus one Bash script for slices 2 and 3.
 - A few hundred MB of disk per scratch repository while it exists,
   inside the 4 GB cache cap; `clean` deletes it.
-- The owner reviews every untrusted change with all 44 skills, which
+- The owner reviews every untrusted change with all 52 skills, which
   takes longer than a path-scoped review.
 - GitHub minutes for the `dep-probe` job.
 - Risk left open: once adopted, reviewed code runs with full user
   rights at the pre-push Tier 2 and could read the vault key. The
   review and the owner yes are the guard. Moving the key into the
-  operating system's secret store is a possible follow-up.
+  operating system's secret store was weighed and rejected (owner,
+  2026-12-15): Windows Credential Manager and the Linux secret service
+  hand the key to any program that runs as the same user, so they do
+  not close this risk; they only stop a copied file from leaking, and
+  the strict owner-only ACL check on the key file already covers that.
+  Reading the store from Go would also need the `unsafe` package in
+  the gate. Do not re-plan it without a new threat it would stop.
 
 ## Alternatives considered
 
@@ -100,7 +110,7 @@ It is built in Baby Step 4b in three slices:
   by the owner (decision 1): it gives a hostile tree a path to replace
   the gate itself.
 - **Run Tier 2 on the PC before the full review, with only a few
-  reviewers first.** Rejected: spec 00 §3.2 needs all 44 skills before
+  reviewers first.** Rejected: spec 00 §3.2 needs all 52 skills before
   anything of the candidate runs.
 - **Keep an owner fork so CI tests dependency candidates.** Rejected by
   the owner in favour of the `dep-probe` job (decision 2).
@@ -113,7 +123,7 @@ It is built in Baby Step 4b in three slices:
 
 - Easier: the owner can take a fork pull request or a new library
   without ever running its code before the review.
-- Harder: every untrusted change needs the full 44-skill review, CI or
+- Harder: every untrusted change needs the full 52-skill review, CI or
   `dep-probe` evidence, and a written owner yes.
 - Until slice 2 lands, fork pull requests are still closed with a
   note. Until slice 3 lands, dependency changes are still refused.

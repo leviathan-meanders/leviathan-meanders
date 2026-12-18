@@ -12,6 +12,7 @@ first written record. This is an owner reversal.
 The owner wrote, in chat on 2026-12-10:
 
 > BUCK2 IS THE TOP-LEVEL BUILD GRAPH.
+>
 > - Buck2 orchestrates the repository build.
 > - Native compilers remain rustc, nvcc, the Go toolchain, and
 >   pnpm/Angular.

@@ -45,8 +45,7 @@ func TestLefthookNoAutoInstall(t *testing.T) {
 // binary that prints its arguments and hook env vars.
 func stubRepo(t *testing.T) (string, string, string) {
 	t.Helper()
-	src := readText(t, filepath.Join("..", "..", "scripts", "hooks",
-		"stubs.sh"))
+	src := string(readRepoFile(t, "scripts/hooks/stubs.sh"))
 	dir := filepath.Join(t.TempDir(), "repo")
 	writeAt(t, dir, "scripts/hooks/stubs.sh", src)
 	rel := ".cache/tools/lefthook-2.3.2/fake"
@@ -181,8 +180,7 @@ func TestLefthookStubsRefuse(t *testing.T) {
 // the 7-day prune keeps (ADR-0003), and writes the fail-closed hook
 // files after the Lefthook install.
 func TestLefthookInstallKeepsBinary(t *testing.T) {
-	inst := readText(t, filepath.Join("..", "..", "scripts", "hooks",
-		"install.sh"))
+	inst := string(readRepoFile(t, "scripts/hooks/install.sh"))
 	ro := strings.Index(inst, "chmod 0555 \"$BIN\"")
 	lh := strings.Index(inst, "\"$BIN\" install --reset-hooks-path")
 	st := strings.Index(inst,
@@ -218,11 +216,9 @@ func TestLefthookInstallKeepsBinary(t *testing.T) {
 // TC-195: the install pins equal the ADR-0005 pin table, and HOOKS
 // covers all four hooks.
 func TestLefthookPinsMatchADR(t *testing.T) {
-	root := filepath.Join("..", "..")
-	adr := readText(t, filepath.Join(root, "docs", "adr",
-		"0005-lefthook-replaces-githooks.md"))
-	inst := readText(t, filepath.Join(root, "scripts", "hooks",
-		"install.sh"))
+	adr := string(readRepoFile(t,
+		"docs/adr/0005-lefthook-replaces-githooks.md"))
+	inst := string(readRepoFile(t, "scripts/hooks/install.sh"))
 	for _, pin := range []struct{ asset, key string }{
 		{"lefthook_2.3.2_Linux_x86_64", "SHA_LINUX"},
 		{"lefthook_2.3.2_Windows_x86_64.exe", "SHA_WINDOWS"},
@@ -262,10 +258,8 @@ func TestLefthookPinsMatchADR(t *testing.T) {
 // whose real SHA-256 is patched into scripts/hooks/install.sh.
 func standInInstallRepo(t *testing.T) (string, string, string) {
 	t.Helper()
-	inst := readText(t, filepath.Join("..", "..", "scripts", "hooks",
-		"install.sh"))
-	stubs := readText(t, filepath.Join("..", "..", "scripts", "hooks",
-		"stubs.sh"))
+	inst := string(readRepoFile(t, "scripts/hooks/install.sh"))
+	stubs := string(readRepoFile(t, "scripts/hooks/stubs.sh"))
 	fakeBody := "#!/bin/bash\necho \"STANDIN $*\"\n"
 	sum := sha256.Sum256([]byte(fakeBody))
 	want := hex.EncodeToString(sum[:])

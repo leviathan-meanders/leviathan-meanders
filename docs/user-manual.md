@@ -65,7 +65,7 @@ later step. The source build is in `README.md`.
 ### Link guardrails
 
 These rules make every link suggestion safe to trust. They are planned
-in spec 04, which owns the exact numbers.
+in spec 17, which owns the exact numbers.
 
 - No cross-linking between WordPress and XenForo. A WordPress page
   links only to WordPress pages, and forum content links only to forum
@@ -74,10 +74,10 @@ in spec 04, which owns the exact numbers.
   or competing content across them.
 - One contextual link per target per page.
 - A soft cap of 3 to 5 new contextual links per 1,000 words.
-- Early, relevant placement is preferred. This is modelled on the
-  expired "reasonable surfer" patent US 7,716,225, where a link's
-  position is one feature; it is not a claim about how any search
-  engine ranks today.
+- Early, relevant placement is preferred. This cites the link-placement
+  patent set in ADR-0024 (`docs/adr/0024-google-parity-decisions.md`,
+  decision C10) as evidence only, not a single expired patent and not a
+  claim about how any search engine ranks today.
 - No link inside a heading, an image caption, or a navigation block.
 - No link to a page that is noindex, redirected, missing (404),
   private, or in the wrong language.
@@ -102,7 +102,7 @@ The app produces a blueprint and a prompt for Claude. Claude writes the
 draft. The check skills review the draft. The human approves it. The app
 never publishes.
 
-Planned (specs 07, 08, and 10): the app ships the Claude plugin.
+Planned (specs 23, 25, and 28): the app ships the Claude plugin.
 
 1. Install the plugin in Claude.
 2. Inside Claude, connect Windsor.ai (Search Console, GA4, and Bing)
@@ -148,27 +148,46 @@ An update keeps the vault and cache and rolls back on failure.
 ## How changes are checked
 
 Every change to the project is checked by independent AI reviewers from
-a pool of 38 reviewer skills (44 skills in all, with 6 builder skills)
-before it is saved. Six core canary reviewers start first: spec
-compliance, code quality, tests, lessons, documentation, and one that
-tries to break the change. If any canary fails, the change is fixed and
-the canary restarts; the other 32 wait. If all six pass, only the domain
-reviewers for the files that changed start on the same frozen tree (for
-example WordPress, XenForo, database, or screen checks; routine
-checklists use a fast model, while code, adversarial, security, and spec
-checks use the strong model). Each one looks at one thing. Reviewers only
-read; they never run tests. Saves and uploads refuse until every needed
-skill says PASS, naming the missing skill; the release check
-(`lm-gate release`, planned, Baby Step 4b; until it exists, no release
-can be made) will enforce all 44 skills: all 38 reviewers (the 12 core
-reviewers, 2 process skills, and 24 skills for special areas) plus 6
-builder skills (`lm-gate needed --full` prints that full list now).
+a pool of 46 reviewer skills (52 skills in all, with 6 builder skills)
+before it is saved. Fourteen canary reviewers start first: spec
+compliance, code quality, tests, lessons, documentation, one that
+tries to break the change, and eight that every change must pass: best
+practices, tech debt, stability (errors, crashes, and slow spikes),
+"reuse before build" (use what already exists instead of writing it
+again), spec depth (`spec-depth-review`), consistency (the same fact
+never stated two ways), worked examples (every example recomputed by
+hand), and unfinished work (no half-done part and no claim without
+proof). Two machine checks back them up: an empty or cut-off spec or code
+file blocks every commit, and an agent can mark a board task done only
+after the full test run has passed on its exact files. Spec depth reads every
+file in `specs/` in full, changed or not; the review pack always
+includes all of them. A thin spec, or one with steps left out, blocks.
+Code must follow a new or deeper requirement, or the build plan must
+name the step that writes it; a draft spec enters `specs/` only through
+a commit that passes.
+If any canary fails, the change is fixed and the canary restarts; the
+other 32 wait. If all fourteen pass, only the domain reviewers for the
+files that changed start on the same frozen tree (for example
+WordPress, XenForo, database, or screen checks; routine checklists use
+a fast model, while code, adversarial, security, spec, the eight new
+canary checks, and the MISRA review use the strong model). Each one
+looks at one thing.
+Reviewers only read; they never run tests. Saves and uploads refuse
+until every needed skill says PASS, naming the missing skill; the
+release check (`lm-gate release`, planned, Baby Step 4b; until it
+exists, no release can be made) will enforce all 52 skills: all 46
+reviewers (the 12 core reviewers, 2 process skills, 24 skills for
+special areas, and the 8 newer canary skills) plus 6 builder skills
+(`lm-gate needed --full` prints that full list now).
 
-- Example: a one-word typo fix in this manual checks 14 skills (6 builder
-  skills, 6 core reviewers, documentation, and user-screen clarity), while
-  a full release checks all 44 skills.
+- Example: a one-word typo fix in this manual checks 22 skills (6 builder
+  skills, 14 canary reviewers, documentation, and user-screen clarity),
+  while a full release checks all 52 skills.
 - Each reviewer reads only the changed files in its own area (gate
-  A1A7, since 2026-12-14). A change to the checking tool itself no
+  A1A9, since 2026-12-16; path scoping since gate A1A7, 2026-12-14),
+  except `spec-depth-review`: it wakes on every change and reads every
+  tracked `specs/` file in full, changed or not (owner, 2026-12-16).
+  A change to the checking tool itself no
   longer wakes the screen, API, or database reviewers, and a change to
   an ordinary doc wakes no code reviewer (the rulebooks and specs also
   go to the security reviewer). A file in no known area, and any code
@@ -183,7 +202,7 @@ builder skills (`lm-gate needed --full` prints that full list now).
   bad stamp runs the full suite.
 - A change to graphics-card (CUDA) code, a changed shortcut link or
   submodule, or a file name the gate cannot trust (for example a Windows
-  short name like `ENGINE~1`) fails closed and checks all 44 skills plus
+  short name like `ENGINE~1`) fails closed and checks all 52 skills plus
   the MISRA safety reviewer, in its own session.
 - When the owner approves a new version of a skill, the old version
   is kept in a history list, with the newest commit at that moment.
@@ -202,13 +221,19 @@ The project checks every change at its tier before the next one starts:
   check (`main` is the project's one branch; red means the newest heavy
   run has not passed, or a blocking `ci-failure` issue is open; it
   reads GitHub with `gh` and refuses offline saves). It does not run
-  unit tests.
+  unit tests. See Commit checks and Docs checks at commit below for
+  the message, drive path, sleep, encoded privacy, Vale, and rumdl
+  rules that also run on save.
 - Every upload runs the unit tests and coverage on your PC. Today they
-  take a few minutes, under the 15-minute limit (spec 00 3.1), or a
-  moment when a signed stamp shows the same version already passed.
-- Every normal upload runs fast checks on GitHub (`ci.yml` and
-  `security.yml`): format, vet, build, unit tests on Linux and Windows,
-  and CodeQL + `govulncheck`. Routine uploads do not wait 30 minutes
+  take a few minutes, inside the 15-minute target and the 30-minute
+  per-attempt limit (60 minutes at most with one 2-shard retry after a
+  watchdog stop, spec 00 §3.1), or a moment when a signed stamp shows
+  the same version already passed.
+- Every normal upload runs fast checks on GitHub (`push-checks.yml`
+  runs `ci.yml` and `security.yml`): format, vet, build, unit tests on
+  Linux and Windows, and CodeQL + `govulncheck`. A failed check opens
+  a `ci-failure` issue and pauses new work until it is fixed, the same
+  as a failed heavy job. Routine uploads do not wait 30 minutes
   for heavy jobs.
 - Every night (`schedule`) and on demand/release (`workflow_dispatch`,
   ADR-0020), GitHub runs all Tier 3 heavy checks (a few hours, inside
@@ -230,7 +255,12 @@ The project checks every change at its tier before the next one starts:
   heavy run fails, `main` freezes and nothing else is saved until it is
   fixed.
 - An official release is blocked until every single check and
-  reviewer has passed on that exact version.
+  reviewer has passed on that exact version, including the read-only
+  GitHub settings check (`lm-gate github-settings`): `main` blocks
+  force-push and deletion, auto-merge is off, no self-hosted runner is
+  registered, the five workflows are present (`ci.yml`, `security.yml`,
+  `heavy.yml`, `push-checks.yml`, and `heavy-scans.yml`), and no
+  CODEOWNERS file exists. A failed read blocks the release.
 
 Example: fast metal detectors check every bag going through security
 (every upload), while the full X-ray and audit sweep checks the whole
@@ -238,11 +268,13 @@ building overnight and before launch (nightly and release).
 
 How the AI helpers stay on time (since 2026-12-15):
 
-- **Agent limit.** Up to 16 AI agents may work at once, each on its
-  own files. Their test runs share your PC's cores (the parts of the
-  processor that each run one job at a time). Only one full test run
-  runs at a time. Every other agent keeps to its share of the cores.
-  A small local program, `lm-coord`, keeps track of this (see below).
+- **Agent limit.** Up to 8 AI agents may work at once (the harness's
+  active cap; 32 when the harness supports 32; owner 2026-12-16), each
+  on its own files. Their test runs share your
+  PC's cores (the parts of the processor that each run one job at a
+  time). Only one full test run runs at a time. Every other agent keeps
+  to its share of the cores. A small local program, `lm-coord`, keeps
+  track of this (see below).
 - **One shared board.** AI agents from different tools (Claude Code,
   OpenCode, Gemini, Codex, a DeepSeek harness) can work at the same
   time. You never start or stop the board: the first agent that
@@ -283,12 +315,72 @@ How the AI helpers stay on time (since 2026-12-15):
 - **`scripts/watch-run.sh`.** Long commands run through this script.
   It stops a command that runs past its time limit, or that prints
   nothing for too long. Then it says so in one plain line
-  (`WATCH FAIL`). A stopped run always counts as failed.
+  (`WATCH FAIL`). A stopped run always counts as failed. A run that is
+  still making progress can get more time under `WATCH_MAX` (see
+  "Jobs always finish" below).
 - **Never cancel a heavy run.** An agent never cancels a nightly or
   hand-started heavy run. It lets an out-of-date run finish.
 
 Example: a kitchen timer takes the pot off after 30 minutes, and also
 as soon as it stops bubbling for 5 minutes.
+
+### Nightly heavy scans
+
+The nightly and hand-started heavy run also calls
+`.github/workflows/heavy-scans.yml` as one job (see the heavy checks
+above). It runs six pinned scans:
+
+- **Secrets (`gitleaks`).** Scans the Git history for keys, tokens,
+  and passwords. A found secret is redacted in the log, the scan
+  fails, and the job opens the normal heavy-failure issue.
+- **Vulnerabilities (`osv-scanner`).** Checks every supported lockfile
+  (`go.mod`, `Cargo.lock`, `pnpm-lock.yaml`, and `composer.lock`) for
+  known vulnerable packages. A known vulnerability fails. Lean
+  (`proofs/lake-manifest.json`) is not read by `osv-scanner` and is
+  pinned by hand instead.
+- **SBOM and licences.** Writes a CycloneDX software bill of
+  materials (a list of every part in the build) and keeps it as a
+  `.cache/sbom.cdx.json` artifact. Every component must have an
+  allowed licence: Apache-2.0, MIT, BSD-2-Clause, BSD-3-Clause, ISC,
+  Zlib, or Unicode-3.0. A missing or other licence fails.
+- **Links (`lychee`).** Checks every Markdown link and fails on a
+  broken one. Placeholders such as `{SITE_DOMAIN}` and local test
+  addresses are skipped.
+- **Hook mutation.** `scripts/heavy-hookmut.sh` runs in four shards.
+  Using `scripts/hookmut.map`, it flips one operator at a time in the
+  hook scripts, `scripts/watch-run.sh`, and `scripts/tier2.sh`, runs
+  the matching gate tests, and requires 95% of changes to be caught.
+  A score below 95% fails the job (and lists every surviving change).
+- **Base-vs-candidate diff.** `scripts/heavy-diff.sh` compares the
+  last passed heavy commit on `main` with the candidate. A test that
+  passed on the base and now fails, disappears, or is renamed is
+  listed as a regression and fails the job. With no tested base, the
+  scan prints a skip line and passes.
+
+Example: a building gets a deep night inspection. It checks the
+wiring for hidden keys, the locks against known bad parts, the parts
+list, every door sign, and whether yesterday's repairs still pass.
+
+### Jobs always finish
+
+Every job the engine or the dev tooling runs always finishes. A job
+that keeps making progress gets more time, and a stopped job resumes
+from its last checkpoint in smaller batches (fewer shards or less
+parallel work). Only a job that cannot succeed, such as bad input or
+a full disk, stops with a plain Repair message.
+
+Long steps pass `WATCH_MAX=M` to `scripts/watch-run.sh`, where `M` is
+at least `HARD` and below the outer job limit. A run that reaches
+`HARD` while its log is still growing (written in the last
+`WATCH_RECENT` seconds, 60 by default) gets more time, up to `M`
+seconds in all, and the watchdog logs one `WATCH EXTEND` line. If the log stops
+growing for `IDLE` seconds, the idle limit still stops the run. A run
+that hits a limit exits 124 or 125 and counts as a failure, never a
+pass. A `WATCH_MAX` below `HARD` is refused with exit 64.
+
+Example: a delivery van gets more time while it keeps moving, up to
+a set curfew, but not if it stops moving. If the curfew is reached,
+the driver carries on from the last depot with a smaller load.
 
 ## When the project is "red"
 
@@ -307,26 +399,29 @@ Then work carries on. No official release is made while an issue is open, so a
 broken version never reaches your install. The README shows the
 number of open failures.
 
-Sometimes a heavy-test failure is not the project's fault: GitHub
-lost its test machine, GitHub had an outage, or someone cancelled the
-run. Then the agent re-runs that job once, notes the error on the
-issue, tells you, and waits; work carries on once the re-run
-passes and you mark the issue `held-for-owner` (open the issue, click
-Labels, type `held-for-owner`, and click it; or close it). A lost
-machine can hide a project bug (a job that uses up all
-the memory), so if the machine is lost again on the re-run or within
-30 days, or the log shows the job ran out of memory, CPU, or disk,
-the agent looks for the bug and fixes it. If it finds none, it tells
-you, and work stays stopped until a heavy run passes and you mark the
-issue `held-for-owner` (the same Labels steps; or close it): you decide
-whether to start a new heavy run on GitHub or wait for the nightly
-one. To start one, open the repository on GitHub, click Actions,
-choose Heavy, and click Run workflow, or ask the agent to run
-`gh workflow run heavy.yml --ref main` for you. If
-not-our-fault failures are the only kind on the issue since it last
-opened, only you can close it, and no release is made until you do.
-Example: if the oven breaks during an inspection, the chef re-runs
-the test on another oven, but the manager signs off the report.
+Sometimes a heavy-test failure has no repository cause: GitHub lost
+its test machine, GitHub had an outage, or someone cancelled the run.
+Then the agent notes the log line on the issue, re-runs that job once
+on the same commit, tells you, and waits while `main` stays red. A
+lost machine can hide a project bug (a job that uses up all the
+memory), so if the machine is lost again on the re-run or another
+time within 30 days, or the log shows the job ran out of memory, CPU,
+or disk, the agent looks for a repository cause and fixes it with a
+`Fixes #N` commit and a regression test. If it finds no cause, it
+records that search on the issue and the failure stays one with no
+repository cause; `main` stays red until a nightly or hand-started
+heavy run on `main` passes (you may wait for the nightly run, start
+one on GitHub under Actions -> Heavy -> Run workflow, or ask the
+agent to run `gh workflow run heavy.yml --ref main`). Once a nightly
+or hand-started heavy run on `main` has passed, an agent closes an
+issue whose failures since it last opened all had no repository cause
+on your behalf, with a comment naming the passing run and the
+evidence that no repository cause exists. Agents never ask you to
+label or close such an issue, and no release is made while it stays
+open or without a passing heavy run on the exact commit. Example: if
+the oven breaks during an inspection, the baker re-runs the batch in
+a working oven and files the passing log in the book once the full
+inspection passes.
 
 Every heavy run, the nightly one included, counts as "not passed"
 until it finishes, inside the 4-hour limit (spec 00 3.1). While a
@@ -355,10 +450,10 @@ after a commit, and before a push.
 - `lefthook.yml` lists the four alarms (`pre-commit`, `commit-msg`,
   `post-commit`, and `pre-push`, with `no_auto_install: true`). Each
   one runs one Bash script in `scripts/hooks/`: `pre-commit.sh` runs
-  the commit check, `commit-msg.sh` runs the red-`main` freeze check,
-  `post-commit.sh` checks the review receipt and pushes `main`, and
-  `pre-push.sh` checks every pushed commit, repeats the freeze check,
-  and runs the push tests.
+  the commit check, `commit-msg.sh` checks the commit message format
+  and runs the red-`main` freeze check, `post-commit.sh` checks the
+  review receipt and pushes `main`, and `pre-push.sh` checks every
+  pushed commit, repeats the freeze check, and runs the push tests.
 - Set it up once per clone. Put the pinned Lefthook file
   (`lefthook_2.3.2_Windows_x86_64.exe` on Windows or
   `lefthook_2.3.2_Linux_x86_64` on Linux) in
@@ -400,6 +495,69 @@ after a commit, and before a push.
   with it would overwrite the fail-closed hook files), and `lefthook
   self-update` would alter the pinned file so the SHA-256 check stops
   the hooks with `"HOOK FAIL"`.
+
+### Commit checks
+
+Each commit also passes these checks (since 2026-12-15):
+
+- **No absolute drive paths.** Code, scripts, and configs may not name
+  a path that starts with a drive letter and a folder, such as
+  `C:\work\file`. Use `{CACHE_ROOT}` or a setting instead. Tests and
+  Markdown may mention one for their own purpose, but a personal
+  machine path is refused everywhere as a private value.
+- **No fixed sleep in a Go test.** A test may not call `time.Sleep`
+  outside a loop; instead, wait for a condition in a loop with a
+  deadline. For example, poll for the output file until it appears
+  instead of sleeping a fixed 50 ms.
+- **No private name hidden by one encoding layer.** The check decodes
+  one layer of URL encoding, HTML entities, JavaScript escapes,
+  base64, or punycode before it matches the private deny-list. A
+  match is refused and the private name is never printed. Remove the
+  encoded name; do not hide it again.
+- **Commit message format.** The first line must be a Conventional
+  Commit: a known type (`feat`, `fix`, `docs`, `style`, `refactor`,
+  `perf`, `test`, `build`, `ci`, `chore`, or `revert`), an optional
+  lowercase scope in parentheses, an optional `!`, a colon, one
+  space, and a subject of at most 72 characters. The message must
+  also have a `Signed-off-by:` line, which `git commit -s` adds. For
+  example, `fix(gate): name Git timeouts` passes; `Update files` is
+  refused.
+
+Example: a commit message is like a parcel label. It needs the right
+kind of label, a short clear title, and the sender's signature. A
+blank or scribbled label comes back.
+
+### Docs checks at commit
+
+The commit check runs two pinned tools on every staged Markdown file:
+
+- **Vale** checks plain-English word choices with `.vale.ini` and the
+  house rules in `.vale/styles/LM/PlainWords.yml`. It prefers
+  everyday words such as use, help, and before. Spelling and code
+  terms are off because docs name tools, paths, and commands.
+- **rumdl** checks Markdown layout with `.rumdl.toml`. The line-length
+  rule `MD013` is off because docs have no line limit; the other
+  default rules apply.
+
+Set up both tools once per clone: run `"$BASH" scripts/docs-tools.sh`
+in Git Bash or a Linux terminal. It downloads pinned Vale v3.30.0 and
+rumdl v0.4.2 into `.cache/tools/`, checks each SHA-256 fingerprint,
+and makes the files read-only. The commit check fails closed when a
+tool is missing, so run that setup before your first commit on a new
+clone.
+
+When either tool reports a finding, fix the word or Markdown at the
+file and line it names. For Vale, use the plain word in the message.
+For rumdl, fix the spacing, list, heading, or other Markdown rule it
+names. Do not turn off a rule; fix the text. To check this manual
+yourself, run (without `.exe` on Linux)
+`.cache/tools/rumdl-0.4.2/rumdl.exe check --config .rumdl.toml -- docs/user-manual.md`
+and
+`.cache/tools/vale-3.30.0/vale.exe --config .vale.ini --output=line -- docs/user-manual.md`.
+
+Example: a copy editor and a typesetter read the same page. The editor
+fixes a hard word; the typesetter fixes a broken list. Both must be
+happy before the page goes to print.
 
 Troubleshooting:
 
@@ -443,7 +601,7 @@ Troubleshooting:
 A pull request from someone else's fork, or a change that adds a new
 third-party library, is "untrusted input". Its code could run hidden
 programs the moment it is built or tested. So none of it runs on your
-PC until all 44 skills have reviewed it and you have said yes in
+PC until all 52 skills have reviewed it and you have said yes in
 writing.
 
 Everyday example: a parcel from a stranger stays in a locked box in
@@ -477,7 +635,7 @@ are in spec 00 §3.2.1 and ADR-0021.
 - A connector fails: check the address, the read-only key, and the
   network. The app never writes to the site.
 - A job is stuck: `lm jobs` shows the state. `lm stop` drains and saves.
-- The cache is full: in the installed app (planned, spec 10),
+- The cache is full: in the installed app (planned, spec 28),
   `lm cache prune` keeps the one cache folder under
   4,000,000,000 bytes (4 GB) and prunes files older than 7 days. The
   cache folder is `%LOCALAPPDATA%\Leviathan Meanders\cache\` on Windows

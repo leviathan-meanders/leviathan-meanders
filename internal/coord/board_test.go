@@ -27,6 +27,7 @@ func newRig(t *testing.T, st State, cores int) *rig {
 			r.last = s
 			return r.saveErr
 		})
+	r.b.SetTestProof(passedTree)
 	return r
 }
 
@@ -239,7 +240,8 @@ func TestBoardOpAndCoreShare(t *testing.T) {
 	if r.b.st.Tasks[0].Paths[0] != "docs/a.md" {
 		t.Fatal("view shares memory with the board")
 	}
-	r.ok(t, Request{Op: "done", Agent: "w2", Task: b2})
+	r.ok(t, Request{Op: "done", Agent: "w2", Task: b2,
+		Tree: okTree})
 	if v := r.b.Snapshot("w1"); v.CoreShare != 4 {
 		t.Fatalf("CoreShare = %d; want 4 with a done task",
 			v.CoreShare)
@@ -265,13 +267,16 @@ func TestBoardOpAndCoreShare(t *testing.T) {
 func TestTaskLookupErrors(t *testing.T) {
 	r := start(t)
 	id := r.add(t, "a")
-	r.no(t, Request{Op: "done", Agent: "w1", Task: "T99"},
+	r.no(t, Request{Op: "done", Agent: "w1", Task: "T99",
+		Tree: okTree},
 		`no task "T99"`)
-	r.no(t, Request{Op: "done", Agent: "w1", Task: id},
+	r.no(t, Request{Op: "done", Agent: "w1", Task: id,
+		Tree: okTree},
 		"task T1 has no owner; claim it first")
 	r.ok(t, Request{Op: "claim", Agent: "w1", Task: id,
 		Paths: []string{"docs/"}})
-	r.no(t, Request{Op: "done", Agent: "w2", Task: id},
+	r.no(t, Request{Op: "done", Agent: "w2", Task: id,
+		Tree: okTree},
 		"task T1 belongs to w1")
 	r.no(t, Request{Op: "block", Agent: "w2", Task: id, Text: "x"},
 		"task T1 belongs to w1")

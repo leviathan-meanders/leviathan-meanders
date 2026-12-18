@@ -4,6 +4,7 @@ package gate
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -101,12 +102,15 @@ func TestVerifyMissingReceipt(t *testing.T) {
 	}
 }
 
-// The six canaries, six builders, and 32 others have fixed waves.
+// The fourteen canaries, six builders, and 32 others have fixed waves.
 func TestExpectedWave(t *testing.T) {
 	t.Parallel()
 	canaries := []string{"spec-compliance-review", "code-review",
 		"jit-tests-review", "lessons-review", "documentation-review",
-		"adversarial-review"}
+		"adversarial-review", "best-practices-review",
+		"reuse-before-build", "stability-review", "tech-debt-review",
+		"spec-depth-review", "consistency-review",
+		"unfinished-work-review", "worked-example-review"}
 	isCanary := map[string]bool{}
 	for _, n := range canaries {
 		isCanary[n] = true
@@ -196,6 +200,14 @@ func allSkillRecords(t *testing.T, root string,
 	return buildRecordsFor(t, root, idx, allSkills())
 }
 
+// oldSkillRecords is every record an older gate (A1A7 or before)
+// could need: the 44 skills before the A1A8 canaries.
+func oldSkillRecords(t *testing.T, root string,
+	idx *Index) []SkillRecord {
+	t.Helper()
+	return buildRecordsFor(t, root, idx, gateA1A7Skills())
+}
+
 func buildRecordsFor(t *testing.T, root string, idx *Index,
 	names []string) []SkillRecord {
 	t.Helper()
@@ -259,4 +271,95 @@ func blobHash(root string, idx *Index, p string) (string, error) {
 	}
 	sum := sha256.Sum256([]byte(body))
 	return hex.EncodeToString(sum[:]), nil
+}
+
+func TestMechanicalErrorRedactionAndFormatting(t *testing.T) {
+	t.Parallel()
+	const pfx = "mechanical checks failed; fix them before signing: "
+	isPriv := func(p string) bool {
+		return strings.Contains(p, "private.example")
+	}
+	cases := []struct {
+		name string
+		sens func(string) bool
+		f    Finding
+		want string
+		bad  []string
+	}{
+		{
+			"sensitive-line-and-fix", isPriv,
+			Finding{"docs/private.example.md", 42, "bad", "edit priv"},
+			pfx + "{PATH}:42: bad. fix: redacted",
+			[]string{"private.example", "edit priv"},
+		},
+		{
+			"sensitive-no-line-no-fix", isPriv,
+			Finding{Path: "docs/private.example.md", Rule: "bad"},
+			pfx + "{PATH}: bad",
+			[]string{":0", ". fix:", "private.example"},
+		},
+		{
+			"plain-no-line-no-fix", isPriv,
+			Finding{Path: "docs/ok.md", Rule: "plain"},
+			pfx + "docs/ok.md: plain",
+			nil,
+		},
+		{
+			"plain-line-and-fix", nil,
+			Finding{"docs/ok.md", 7, "plain", "wrap the line"},
+			pfx + "docs/ok.md:7: plain. fix: wrap the line",
+			nil,
+		},
+	}
+	for _, tc := range cases {
+		r := &Report{Sensitive: tc.sens, Findings: []Finding{tc.f}}
+		got := mechanicalError(r).Error()
+		if got != tc.want {
+			t.Errorf("%s: got %q, want %q", tc.name, got, tc.want)
+		}
+		for _, s := range tc.bad {
+			if strings.Contains(got, s) {
+				t.Errorf("%s: %q leaked %q", tc.name, got, s)
+			}
+		}
+	}
+	t.Run("sign", checkSignRedactsSensitive)
+}
+
+func checkSignRedactsSensitive(t *testing.T) {
+	dir := buildFixture(t)
+	deny := filepath.Join(vaultPath(dir), "policy", "denylist.txt")
+	writeFile(t, deny, "private.example\n")
+	writeAt(t, dir, "private.example.txt", "\xEF\xBB\xBFhi\n")
+	runGit(t, dir, "add", "-A")
+	idx, err := LoadIndex(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rev := Reviews{
+		Author: "author",
+		Waves:  []string{"w"},
+		Skills: skillRecords(t, dir, idx),
+	}
+	raw, err := json.Marshal(rev)
+	if err != nil {
+		t.Fatal(err)
+	}
+	revPath := filepath.Join(t.TempDir(), "reviews.json")
+	writeFile(t, revPath, string(raw))
+	err = Sign(dir, idx, revPath)
+	if err == nil {
+		t.Fatal("Sign must fail on a sensitive mechanical finding")
+	}
+	msg := err.Error()
+	for _, want := range []string{"{PATH}:1: ", ". fix: redacted"} {
+		if !strings.Contains(msg, want) {
+			t.Fatalf("Sign error %q missing %q", msg, want)
+		}
+	}
+	for _, leak := range []string{"private.example", "remove the BOM"} {
+		if strings.Contains(msg, leak) {
+			t.Fatalf("Sign error %q leaked %q", msg, leak)
+		}
+	}
 }

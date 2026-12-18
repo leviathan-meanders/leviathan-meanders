@@ -26,7 +26,7 @@ Docs are part of the product. A wrong doc is a bug.
 ## Style example
 
 Good: "Click Save. The app keeps your settings."
-Bad: "Utilize the persistence affordance to commit configuration."
+Bad: `Utilize the persistence affordance to commit configuration.`
 
 ## What blocks
 

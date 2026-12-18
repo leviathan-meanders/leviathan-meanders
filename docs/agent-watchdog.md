@@ -33,11 +33,11 @@ pot. If the backup stalls too at 10 minutes, you call the head chef.
   the skill, session ID, start time, last output, and the action taken.
 - The parent records the final session ID and review run ID for
   every skill the change needs in the receipt: the path-scoped required
-  skills (up to all 44 skills on a release or fail-closed tree), plus
+  skills (up to all 52 skills on a release or fail-closed tree), plus
   `misra-safety-rules/review` when spec 00 §3.2 asks for it. Only
   Claude-check sessions and stalled or replacement sessions go in the
   review notes.
-- The 6 canary reviewers start first (Wave 1). After all six PASS, the
+- The 14 canary reviewers start first (Wave 1). After all fourteen PASS, the
   needed subset of the other 32 starts at once on the same tree
   (Wave 2). Reviewers only read: they run no tests, no builds, and no
   shell commands, so a quiet reviewer is reading, never waiting for a
@@ -70,6 +70,14 @@ one timer for each, not one timer for the bread only.
   the last log line. Treat 124 and 125 as a failure, never as a pass.
   A command can exit 124 or 125 by itself, so trust the `WATCH FAIL`
   line, not the code alone.
+- Jobs always finish (owner, 2026-12-15). Set `WATCH_MAX` to a cap
+  under the outer stop, and a run that wrote to its log in the last
+  `WATCH_RECENT` seconds (60 by default) when it reaches `HARD` gets
+  more time, up to that cap. A stall still stops
+  it at `IDLE`. If a step is stopped, resume it from its last
+  checkpoint in smaller batches (fewer shards, less parallel work);
+  never call it a pass. Example: a slow oven gets ten more minutes
+  while the bread is still rising, but not if the oven went cold.
 - Arm the same `180s` coordinator timer when a background task
   starts.
 - **3 minutes silent:** read the task's log tail (for a CI run,
@@ -89,15 +97,19 @@ one timer for each, not one timer for the bread only.
   still checked at 3 and 6 minutes by reading its log. "Silent" means
   the log did not grow, not that the task is still running. A step
   that is quiet on purpose is judged by its own limits and its
-  process, not by its log alone.
+  process, not by its log alone. Tier 2 prints its own heartbeat
+  while its shards run (spec 00 §3.4), so its log grows during a
+  healthy run.
 - Never wait on a background task with a bare sleep loop or with no
   timer. Never re-run a stalled task more than once without telling
   the owner.
 - Multi-agent work (review waves, parallel coding waves, and drafting
   with an adversarial check) runs through a workflow, never through
   hand-launched agents (the owner may start each outside agent by
-  hand in its own clone; the board gives it its work), with up to 16
-  agents at once whose test runs
+  hand in its own clone; the board gives it its work), with up to the
+  harness's active subagent cap: 8 active agents at once today, and 32
+  when the harness supports 32 (owner, 2026-12-16; never more than 32),
+  whose test runs
   share the cores through `lm-coord` (rulebook section 14, spec 00
   §3.14): one full test script at a time under the test lock, which
   each agent takes itself; other

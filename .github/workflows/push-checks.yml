@@ -1,0 +1,96 @@
+name: Push checks
+# Every push to main, and a weekly run, calls ci.yml and security.yml;
+# a failed or cancelled job opens or updates one ci-failure issue,
+# which freezes main until a fix lands (spec 00 §3.9.1, REQ-00-158).
+# No pull request starts this workflow, so the report job alone may
+# write issues.
+on:
+  push:
+    branches:
+      - main
+  schedule:
+    - cron: '0 4 * * 1'
+permissions:
+  contents: read
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
+  security:
+    uses: ./.github/workflows/security.yml
+    permissions:
+      contents: read
+      security-events: write
+      actions: read
+  report:
+    needs:
+      - ci
+      - security
+    if: >-
+      always() && (contains(needs.*.result, 'failure') ||
+      contains(needs.*.result, 'cancelled'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      # Plain git fetches the commit and full main history (E-66, E-88).
+      - name: Check out the SHA-256 repository
+        shell: bash
+        env:
+          REPO_URL: ${{ github.server_url }}/${{ github.repository }}
+        run: |
+          git init -q --object-format=sha256 .
+          git remote add origin "$REPO_URL"
+          git fetch -q --no-tags origin "$GITHUB_SHA" main
+          git checkout -q --detach "$GITHUB_SHA"
+      - name: Open or update one issue per failed job
+        id: report
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KIND: push
+          RESULTS: >-
+            ci=${{ needs.ci.result }}
+            security=${{ needs.security.result }}
+        run: |
+          "$BASH" scripts/heavy-report.sh
+      # If the checkout or the script fails, one plain issue still opens,
+      # so a failed push run is never left without an issue.
+      - name: Open a plain issue if the report failed
+        if: failure() && steps.report.outcome != 'success'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          r="$GITHUB_REPOSITORY" t="[CI] Push job failed: report"
+          b="Commit $GITHUB_SHA failed and the report could not name the"
+          b="$b jobs: $GITHUB_SERVER_URL/$r/actions/runs/$GITHUB_RUN_ID"
+          gh label create ci-failure --repo "$r" --force || true
+          q="[.[]|select(.title==\"$t\")]|sort_by(.number)"
+          row=$(gh issue list --repo "$r" --state all --limit 1000 \
+            --label ci-failure --json number,state,title \
+            --jq "$q"'|[0]|select(.)|"\(.number) \(.state)"')
+          if [ -n "$row" ]; then
+            n="${row%% *}" st="${row#* }"
+            [ "$st" = "OPEN" ] || gh issue reopen "$n" --repo "$r"
+            gh issue comment "$n" --repo "$r" --body "$b"
+          else
+            url=$(gh issue create --repo "$r" --label ci-failure --title "$t" \
+              --body "$b")
+            me="${url##*/}"; me="${me%%[[:space:]]*}"
+            low=$(gh issue list --repo "$r" --state all --limit 1000 \
+              --label ci-failure --json number,state,title \
+              --jq "$q"'|[0]|select(.)|"\(.number) \(.state)"')
+            lnum="${low%% *}" lst="${low#* }"
+            if [[ "$lnum" =~ ^[0-9]+$ && "$me" =~ ^[0-9]+$ ]] && \
+               [ "$lnum" -lt "$me" ]; then
+              gh issue close "$me" --repo "$r" \
+                --comment "Duplicate of #$lnum (created concurrently)."
+              gh issue edit "$me" --repo "$r" --remove-label ci-failure
+              [ "$lst" = "OPEN" ] || gh issue reopen "$lnum" --repo "$r"
+              gh issue comment "$lnum" --repo "$r" --body "$b"
+            fi
+          fi

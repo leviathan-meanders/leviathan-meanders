@@ -89,6 +89,11 @@ func tokenMissing(err error) bool {
 
 // validToken reports whether s is 64 lowercase hex characters.
 func validToken(s string) bool {
+	return isHex64(s)
+}
+
+// isHex64 reports whether s holds 64 lower-case hexadecimal digits.
+func isHex64(s string) bool {
 	if len(s) != 2*tokenBytes {
 		return false
 	}

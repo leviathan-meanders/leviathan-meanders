@@ -79,8 +79,8 @@ cupboard.
 
 1. **Search:** Tantivy is the lexical index, with
    `default-features = false` and only `mmap`, `stopwords`,
-   `lz4-compression`, and `stemmer`. Spec 03 owns BM25F: it is our own
-   Rust scorer, because Tantivy scores per-field BM25 only. The index
+   `lz4-compression`, and `stemmer`. Spec 09 (old 03) owns BM25F: it is
+   our own Rust scorer, because Tantivy scores per-field BM25 only. The index
    is a derived copy of `mod_corpus` data in PostgreSQL and can always
    be rebuilt from it. `mod_corpus` (Go host) owns its path, its single
    writer, and its rebuild job. It passes the index path and the
@@ -130,8 +130,8 @@ cupboard.
    TreeSHAP, reading the saved `.ubj` or `.json` model. A parity test
    compares Rust TreeSHAP with XGBoost `pred_contribs` (exact mode,
    `approx_contribs=False`) within a tolerance, and checks that each
-   row sums to the raw margin. Spec 06 owns the model format, the
-   tolerance, and the rollback.
+   row sums to the raw margin. Spec 20 (old 06) owns the model format
+   and the tolerance; spec 21 (old 06) owns the rollback.
 9. **Runtime crates:** rayon, crossbeam, parking_lot, thiserror (anyhow
    only at binary edges), tracing, metrics, memmap2 (0.9.11 or newer),
    half, bytemuck, serde, and arrow (`default-features = false`, never
@@ -239,14 +239,16 @@ scoped, and reviewed like any other exception.
   research-only licence. The download refuses a model whose registry
   entry has no licence.
 - Spec 01 must settle the crate versions, `deny.toml`, the model
-  registry, the engine for each model family, the VRAM budget inside
-  the 3.8 GB soft cap (the owner proposed about 3.5 GB for the
-  engine), CUDA runtime packaging, and the licence review.
-- Spec 03 owns Tantivy's index layout and BM25F. Spec 06 owns the
-  XGBoost model format and parity tolerance.
-- Spec 03 (BM25F, PageRank) and spec 06 (the tree evaluator and
-  TreeSHAP) cite each method's primary paper, carry a clean-room note,
-  and record any patent status.
+  registry, the engine for each model family, CUDA runtime packaging,
+  and the licence review. Spec 05 (old 01) (`specs/05-gpu-and-cuda.md`)
+  owns the VRAM budget inside the 4 GB soft cap (raised from 3.8 GB on
+  2026-12-15; ADR-0012, planned; the owner proposed about 3.5 GB for
+  the engine).
+- Spec 09 (old 03) owns Tantivy's index layout and BM25F. Spec 20
+  (old 06) owns the XGBoost model format and parity tolerance.
+- Spec 09 (BM25F) and spec 10 (PageRank), both old 03, and spec 20
+  (old 06; the tree evaluator and TreeSHAP) cite each method's primary
+  paper, carry a clean-room note, and record any patent status.
 - The cargo-deny bans become a machine check when the Rust workspace
   exists. Until then, reviewers apply this list by hand.
 
@@ -256,3 +258,19 @@ Write a new ADR, change `AGENTS.md` section 9, `deny.toml`, and spec
 01 together. Dropping E1 means models that need Tract stop until a Rust
 port lands. Switching engines for a model family needs its parity test
 re-run.
+
+## Amendment (2026-12-15)
+
+ADR-0012 (planned) adds one dated exception to the Candle CUDA ban: automatic
+training may use Candle's CUDA features on the RTX 3050, under the
+4 GB VRAM cap and the CUDA alerts of hard law 11. Inference still uses
+CPU Candle plus the `engine_cuda/` kernels only. Python stays banned;
+E3 (XGBoost through its C API from a Rust job) is unchanged.
+
+Amendment 2 (2026-12-15, owner, ADR-0024 C2): the pure-Rust `parquet`
+crate joins `arrow` for long telemetry history files, with
+`default-features = false` and only pure-Rust codecs (for example
+`snap` and `lz4_flex`); the C-backed codecs (zstd, brotli, the C lz4
+and snappy bindings) stay banned. Spec 01 pins both crates and checks
+their licences with `cargo deny` when `engine_rust/` is created;
+spec 02 owns the file layout. PostgreSQL stays the source of truth.

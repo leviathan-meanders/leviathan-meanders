@@ -103,10 +103,7 @@ func runShards(t *testing.T, times string, args []string,
 	if times != "" {
 		writeAt(t, dir, ".cache/go-shards/times.txt", times)
 	}
-	script, err := filepath.Abs("../../scripts/go-shards.sh")
-	if err != nil {
-		t.Fatal(err)
-	}
+	script := repoScript(t, "go-shards.sh")
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, gitBash(t), append([]string{"-c",
@@ -324,12 +321,12 @@ func TestGoShardsPatternTooLong(t *testing.T) {
 	}
 }
 
-// TC-224: a TERM or INT sent to the script while its shards run stops
-// every shard (none lives on or logs its end), removes the work
-// folder, and exits 143 or 130.
+// TC-224: a TERM, INT, or HUP sent to the script while its shards run
+// stops every shard (none lives on or logs its end), removes the work
+// folder, and exits 143, 130, or 129.
 func TestGoShardsKillStopsShards(t *testing.T) {
 	t.Parallel()
-	for sig, want := range map[string]int{"TERM": 143, "INT": 130} {
+	for sig, want := range map[string]int{"TERM": 143, "INT": 130, "HUP": 129} {
 		mark := filepath.Join(t.TempDir(), "hang")
 		writeAt(t, filepath.Dir(mark), "hang", "x")
 		dir, out, code, _ := runShards(t, "", []string{"ev.json", "",

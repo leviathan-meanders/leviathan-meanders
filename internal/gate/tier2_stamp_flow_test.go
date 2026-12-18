@@ -201,3 +201,190 @@ func TestTier2StampContextCut(t *testing.T) {
 			len(ctx))
 	}
 }
+
+// stubTimesGoShards checks that Tier 2 copied the seeded times.txt into
+// the private export, writes updated timing data, and emits passing
+// shard output.
+const stubTimesGoShards = `#!/usr/bin/env bash
+set -eu
+[ -f .cache/go-shards/times.txt ] || exit 2
+got="$(cat .cache/go-shards/times.txt; printf X)"
+want="$(printf 'TestOld 1.5 S\nX')"
+[ "$got" = "$want" ] || exit 2
+printf 'TestNew 2.5 P\n' > .cache/go-shards/times.txt
+printf '{"Action":"pass","Package":"example.com/x","Test":"TestA"}\n' \
+  > "$1"
+printf 'mode: set\n' > "$2"
+`
+
+// failTimesTool wraps a real cp or mv binary and exits 1 when any
+// argument mentions the staged .times. file.
+const failTimesTool = `#!/bin/bash
+set -eu
+case " $* " in
+  *".times."*) exit 1 ;;
+esac
+exec "$REAL_TOOL" "$@"
+`
+
+// newTier2TimesRepo prepares a Tier 2 test repo with stubTimesGoShards
+// committed and .cache/go-shards/times.txt seeded with old timing data.
+func newTier2TimesRepo(t *testing.T) (string, string) {
+	t.Helper()
+	dir, envLog := newTier2Repo(t)
+	writeAt(t, dir, "scripts/go-shards.sh", stubTimesGoShards)
+	runGit(t, dir, "add", "scripts/go-shards.sh")
+	runGit(t, dir, "commit", "-q", "-m", "stub go-shards times")
+	if err := os.MkdirAll(filepath.Join(dir, ".cache", "go-shards"),
+		0o700); err != nil {
+		t.Fatal(err)
+	}
+	writeAt(t, dir, ".cache/go-shards/times.txt", "TestOld 1.5 S\n")
+	return dir, envLog
+}
+
+// assertTier2TimesState checks that dir/.cache/go-shards/times.txt
+// equals want and that no staged .times.*.part file remains.
+func assertTier2TimesState(t *testing.T, dir, want string) {
+	t.Helper()
+	shardsDir := filepath.Join(dir, ".cache", "go-shards")
+	raw, err := os.ReadFile(filepath.Join(shardsDir, "times.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(raw) != want {
+		t.Fatalf("times.txt = %q, want %q", raw, want)
+	}
+	left, err := filepath.Glob(filepath.Join(shardsDir, ".times.*.part"))
+	if err != nil || len(left) != 0 {
+		t.Fatalf("staged times files left: %v %v", left, err)
+	}
+}
+
+// TestTier2TimesRoundTripAndFailure checks that Tier 2 copies seeded
+// go-shards/times.txt into the private export, writes the updated file
+// back atomically, and cleans up staged .part files without writing a
+// stamp when cp or mv fails (TC-140, REQ-00-131).
+func TestTier2TimesRoundTripAndFailure(t *testing.T) {
+	t.Parallel()
+	t.Run("roundtrip", func(t *testing.T) {
+		t.Parallel()
+		dir, envLog := newTier2TimesRepo(t)
+		if out, code := runTier2Script(t, dir, envLog); code != 0 {
+			t.Fatalf("roundtrip: exit %d\n%s", code, out)
+		}
+		assertTier2TimesState(t, dir, "TestNew 2.5 P\n")
+	})
+	for _, tool := range []string{"cp", "mv"} {
+		t.Run(tool+"_fail", func(t *testing.T) {
+			t.Parallel()
+			realTool, err := exec.LookPath(tool)
+			if err != nil {
+				t.Fatalf("find %s: %v", tool, err)
+			}
+			dir, envLog := newTier2TimesRepo(t)
+			writeAt(t, filepath.Dir(dir), "bin/"+tool, failTimesTool)
+			out, code := runTier2Script(t, dir, envLog,
+				"REAL_TOOL="+filepath.ToSlash(realTool))
+			if code == 0 {
+				t.Fatalf("%s fail: exit 0\n%s", tool, out)
+			}
+			assertTier2TimesState(t, dir, "TestOld 1.5 S\n")
+			assertNoStampWrite(t, dir)
+		})
+	}
+}
+
+// TestTier2HeartbeatUpperLimit checks that Tier 2 accepts the exact
+// upper boundary TIER2_HEARTBEAT_SECONDS=3600 (TC-140, E-143,
+// REQ-00-134).
+func TestTier2HeartbeatUpperLimit(t *testing.T) {
+	t.Parallel()
+	dir, envLog := newTier2Repo(t)
+	out, code := runTier2Script(t, dir, envLog,
+		"TIER2_HEARTBEAT_SECONDS=3600")
+	if code != 0 {
+		t.Fatalf("heartbeat 3600: exit %d\n%s", code, out)
+	}
+	if _, err := os.Stat(envLog); err != nil {
+		t.Fatal("heartbeat 3600 did not run go test")
+	}
+}
+
+// TestTier2RefusesWSL checks that Tier 2 refuses WSL and runs no Go
+// tests when either WSL_DISTRO_NAME or WSL_INTEROP is set.
+// TC-106, TC-254, REQ-00-099, REQ-00-153:
+func TestTier2RefusesWSL(t *testing.T) {
+	t.Parallel()
+	cases := [][]string{
+		{"WSL_DISTRO_NAME=Ubuntu", "WSL_INTEROP="},
+		{"WSL_DISTRO_NAME=", "WSL_INTEROP=/tmp/wsl"},
+	}
+	for _, env := range cases {
+		dir, envLog := newTier2Repo(t)
+		out, code := runTier2Script(t, dir, envLog, env...)
+		if code != 1 ||
+			!strings.Contains(out, "WSL is banned (ADR-0010)") {
+			t.Fatalf("%v: exit %d\n%s", env, code, out)
+		}
+		if _, err := os.Stat(envLog); !os.IsNotExist(err) {
+			t.Fatalf("%v: go test ran despite WSL (err=%v)",
+				env, err)
+		}
+	}
+}
+
+// TestTier2GotestEmptyCoverAndStampFail checks that Tier 2 fails when
+// gotest fails or coverage output is empty, and runs in full when
+// tier2-stamp check exits non-zero while printing a percentage.
+// TC-140, TC-254, REQ-00-084, REQ-00-153:
+func TestTier2GotestEmptyCoverAndStampFail(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		env, want string
+	}{
+		{
+			"STAMP_GOTESTFAIL=1",
+			"official Go run failed or skipped a test",
+		},
+		{"STAMP_EMPTYCOVER=1", "cannot read coverage"},
+	} {
+		dir, envLog := newTier2Repo(t)
+		out, code := runTier2Script(t, dir, envLog, tc.env)
+		if code != 1 || !strings.Contains(out, tc.want) {
+			t.Fatalf("%s: exit %d\n%s", tc.env, code, out)
+		}
+		assertNoStampWrite(t, dir)
+	}
+	dir, envLog := newTier2Repo(t)
+	out, code := runTier2Script(t, dir, envLog, "STAMP_CHKFAIL=1")
+	if code != 0 || strings.Contains(out, "signed stamp") {
+		t.Fatalf("STAMP_CHKFAIL=1: exit %d\n%s", code, out)
+	}
+	if _, err := os.Stat(envLog); err != nil {
+		t.Fatalf("STAMP_CHKFAIL=1 did not run go test: %v", err)
+	}
+}
+
+// TestTier2TimesStageSignalCleanup verifies cleanup removes staged times
+// when tier2.sh receives SIGTERM before mv promotes the file.
+// TC-140, TC-254, REQ-00-114, REQ-00-153:
+func TestTier2TimesStageSignalCleanup(t *testing.T) {
+	t.Parallel()
+	dir, envLog := newTier2TimesRepo(t)
+	realMv, err := exec.LookPath("mv")
+	if err != nil {
+		t.Fatal(err)
+	}
+	script := "#!/bin/bash\nset -eu\ncase \" $* \" in\n" +
+		"  *\".times.\"*) kill -TERM \"$PPID\"; sleep 0.2; exit 0 ;;\n" +
+		"esac\nexec \"$REAL_TOOL\" \"$@\"\n"
+	writeAt(t, filepath.Dir(dir), "bin/mv", script)
+	out, code := runTier2Script(t, dir, envLog,
+		"REAL_TOOL="+filepath.ToSlash(realMv))
+	if code != 143 {
+		t.Fatalf("signal cleanup: exit %d, want 143\n%s", code, out)
+	}
+	assertTier2TimesState(t, dir, "TestOld 1.5 S\n")
+	assertNoStampWrite(t, dir)
+}

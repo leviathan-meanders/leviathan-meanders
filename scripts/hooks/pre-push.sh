@@ -25,7 +25,7 @@ if [ "$REMOTE" != "origin" ] || [ -z "$REMOTE_URL" ]; then
 fi
 VAULT="$(cd "$ROOT/.." && pwd)/leviathan-meanders-vault"
 PINS="$VAULT/policy/gate-pins.txt"
-TMP="${TMPDIR:-$ROOT/.cache/tmp}"
+HOOK_TMP_DIR="${TMPDIR:-$ROOT/.cache/tmp}"
 
 [ -f "$PINS" ] || {
   echo "GATE FAIL: the gate pins are missing." >&2
@@ -40,10 +40,22 @@ if [ -z "$EXPECTED" ] || [ "$EXPECTED" != "$ACTUAL" ]; then
 fi
 SCRIPT=""
 T2=""
-trap 'rm -f "$SCRIPT" "$T2"' EXIT
-mkdir -p "$TMP" || exit 1
-SCRIPT="$(mktemp "$TMP/lm-gate.XXXXXX")" || exit 1
-T2="$(mktemp "$TMP/lm-tier2.XXXXXX")" || exit 1
+WATCH=""
+cleaned=0
+cleanup() {
+  if [ "$cleaned" = 1 ]; then return 0; fi
+  cleaned=1
+  trap '' INT TERM HUP
+  rm -f "$SCRIPT" "$T2" "$WATCH"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+trap 'exit 129' HUP
+mkdir -p "$HOOK_TMP_DIR" || exit 1
+SCRIPT="$(mktemp "$HOOK_TMP_DIR/lm-gate.XXXXXX")" || exit 1
+T2="$(mktemp "$HOOK_TMP_DIR/lm-tier2.XXXXXX")" || exit 1
+WATCH="$(mktemp "$HOOK_TMP_DIR/lm-watch.XXXXXX")" || exit 1
 git -C "$ROOT" cat-file blob "$EXPECTED" > "$SCRIPT" || exit 1
 
 T2_EXPECTED="$(awk '$2 == "scripts/tier2.sh" { print $1 }' "$PINS")"
@@ -54,9 +66,18 @@ if [ -z "$T2_EXPECTED" ] || [ "$T2_EXPECTED" != "$T2_ACTUAL" ]; then
   exit 1
 fi
 git -C "$ROOT" cat-file blob "$T2_EXPECTED" > "$T2" || exit 1
+W_EXPECTED="$(awk '$2 == "scripts/watch-run.sh" { print $1 }' "$PINS")"
+if [ -z "$W_EXPECTED" ] ||
+  [ "$W_EXPECTED" != "$(git -C "$ROOT" rev-parse :scripts/watch-run.sh)" ]
+then
+  echo "GATE FAIL: the watchdog script is not pinned." >&2
+  echo "  fix: owner review, then re-pin." >&2
+  exit 1
+fi
+git -C "$ROOT" cat-file blob "$W_EXPECTED" > "$WATCH" || exit 1
 
-# Tier 2 tests the checkout, so the checkout must be exactly the
-# pushed commit: no edits and no untracked files.
+# Tier 2 tests the exported index tree, so the checkout must be
+# exactly the pushed commit: no edits and no untracked files.
 if [ -n "$(git -C "$ROOT" status --porcelain --untracked-files=all)" ]
 then
   echo "GATE FAIL: commit or stash changes before pushing." >&2
@@ -82,7 +103,7 @@ fi
 # 300 s, freeze 70 s, then Tier 2 30 minutes (its target is 15).
 # The commit-msg hook uses the same 70 s freeze stop.
 run_limited() {
-  limit="$1" name="$2"
+  local limit="$1" name="$2" status
   shift 2
   timeout --kill-after=10 "$limit" "$@"
   status=$?
@@ -100,9 +121,60 @@ then
   run_limited 70 "freeze" "$BASH" "$SCRIPT" freeze --push \
     --url "$REMOTE_URL" || exit 1
 fi
-run_limited 1800 "Tier 2" "$BASH" "$T2" || exit 1
-# Tier 2 ran on the live checkout. If a file changed or HEAD moved
-# while it ran, it did not test the pushed commit.
+# TIER2_OUTER_SECONDS may only tighten the 1800 s outer stop for tests
+# (whole number 1..1800, no leading zero); anything else fails closed.
+OUTER="${TIER2_OUTER_SECONDS:-1800}"
+case "$OUTER" in
+  "" | *[!0-9]* | 0* | ?????*)
+    echo "GATE FAIL: bad TIER2_OUTER_SECONDS." >&2
+    exit 1
+    ;;
+esac
+if [ "$OUTER" -gt 1800 ]; then
+  echo "GATE FAIL: bad TIER2_OUTER_SECONDS." >&2
+  exit 1
+fi
+# run_tier2 SHARDS: Tier 2 under the pinned watchdog (spec 00 §3.1,
+# REQ-00-142). A run whose log wrote in the last 60 s at 1500 s (the
+# Tier 2 heartbeat writes every 30 s) gets more time up to 1740 s,
+# under the 1800 s outer stop. SHARDS empty means automatic. The
+# watchdog prints its own WATCH FAIL line, so a watchdog stop (124 or
+# 125) prints no GATE FAIL here; only the outer stop, which the
+# watchdog should always beat, does; it returns 2 and is never retried.
+run_tier2() {
+  local start status
+  mkdir -p "$ROOT/.cache/logs" || return 1
+  start=$SECONDS
+  LM_T2_SHARDS="$1" WATCH_MAX=1740 timeout --kill-after=10 "$OUTER" \
+    "$BASH" "$WATCH" 1500 1500 "$ROOT/.cache/logs/tier2-push-$$.log" \
+    -- "$BASH" "$T2"
+  status=$?
+  if { [ "$status" -eq 124 ] || [ "$status" -eq 137 ]; } &&
+    [ $((SECONDS - start)) -ge "$OUTER" ]; then
+    echo "GATE FAIL: Tier 2 hit the $OUTER s outer stop." >&2
+    echo "  fix: read the WATCH lines in the log, then retry." >&2
+    return 2
+  fi
+  return "$status"
+}
+# A watchdog stop (124 or 125) is never a pass: Tier 2 runs once more
+# from the start in smaller batches (2 shards); a second stop fails.
+run_tier2 "" || {
+  status=$?
+  if [ "$status" -ne 124 ] && [ "$status" -ne 125 ]; then exit 1; fi
+  echo "TIER2 NOTE: stopped by a time limit; retrying in 2 shards." >&2
+  run_tier2 2 || {
+    code=$?
+    # An outer stop (2) has already printed its own GATE FAIL and fix.
+    if [ "$code" -ne 2 ]; then
+      echo "GATE FAIL: Tier 2 failed again after the 2-shard retry." >&2
+      echo "  fix: read the Tier 2 log, fix the cause, then push." >&2
+    fi
+    exit 1
+  }
+}
+# Tier 2 tested the exported index tree. If a file changed or HEAD
+# moved while it ran, it may not have tested the pushed commit.
 if [ -n "$(git -C "$ROOT" status --porcelain --untracked-files=all)" ] ||
   [ "$(git -C "$ROOT" rev-parse HEAD)" != "$HEAD_SHA" ]; then
   echo "GATE FAIL: the checkout changed while Tier 2 ran." >&2

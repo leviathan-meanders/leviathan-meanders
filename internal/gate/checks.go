@@ -77,10 +77,34 @@ func Check(root string, idx *Index, r *Report, o Options) {
 	for _, e := range runIdx.Entries {
 		checkEntry(e, m, r)
 	}
-	CheckSpecs(runIdx, r)
+	CheckEmptyTracked(idx, r)
+	checkSpecsAndChanges(root, idx, runIdx, r, o)
+	CheckMarkdownDuplicates(runIdx, r)
+	CheckDocsGuards(idx, runIdx, r)
+	if !o.CI {
+		CheckDocsStyle(root, idx, r)
+	}
 	CheckBuildTools(runIdx, r)
 	CheckBadgeSlug(root, runIdx, r)
 	CheckCache(root, r)
+}
+
+// checkSpecsAndChanges checks every tracked spec (using the full index
+// when o.Full is set), then runs CheckSpecChanges outside CI (!o.CI)
+// for same-change requirement evidence (REQ-00-164, TC-265, TC-266,
+// E-176). That covers commit (CheckAll), full check (CheckFull), and
+// sign, while CheckCI and CheckNoCompile skip it.
+func checkSpecsAndChanges(root string, idx, runIdx *Index,
+	r *Report, o Options) {
+	if o.Full {
+		CheckSpecs(runIdx, r)
+		CheckCodeMap(runIdx, r)
+	} else {
+		CheckTrackedSpecs(root, idx, r)
+	}
+	if !o.CI {
+		CheckSpecChanges(root, idx, r)
+	}
 }
 
 func checkEntry(e Entry, m *denyMatcher, r *Report) {
@@ -91,10 +115,13 @@ func checkEntry(e Entry, m *denyMatcher, r *Report) {
 	CheckGoLayout(e, r)
 	CheckSize(e, r)
 	CheckFormat(e, r)
+	CheckScanHider(e, r)
+	CheckCutOff(e, r)
 	if e.Deleted {
 		return
 	}
 	CheckDenyList(e, m, r)
+	CheckEncodedDenyList(e, m, r)
 	CheckSecrets(e, r)
 	if e.TypeChanged || e.Binary || !IsText(e.Path) {
 		return
@@ -103,9 +130,12 @@ func checkEntry(e Entry, m *denyMatcher, r *Report) {
 	CheckGeometry(e, r)
 	CheckLicense(e, r)
 	CheckShebang(e, r)
+	CheckDrivePath(e, r)
+	CheckTestSleep(e, r)
 	CheckFunctions(e, r)
 	CheckShell(e, r)
 	CheckSuppressions(e, r)
+	CheckScanMarker(e, r)
 	CheckHooksPath(e, r)
 }
 
@@ -288,6 +318,8 @@ func pinFinding(p, sha, mode string,
 		return unpinnedMsg, unpinnedFix
 	case needsOwnerPin(p, mode) && sha != want:
 		return "a pinned CI file changed", "owner review, then re-pin"
+	case pinned && sha != want:
+		return "a pinned file changed", "owner review, then re-pin"
 	}
 	return "", ""
 }
@@ -346,5 +378,3 @@ func CheckAttributes(root string, idx *Index, r *Report) {
 			"set a * rule with text=auto and eol=lf")
 	}
 }
-
-// CheckCache prunes old files and enforces the 4 GB cap.

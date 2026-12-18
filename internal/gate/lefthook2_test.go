@@ -294,11 +294,7 @@ func TestLefthookGateFiles(t *testing.T) {
 // when body is not empty, a stand-in Lefthook binary.
 func installRepo(t *testing.T, body string) string {
 	t.Helper()
-	src, err := os.ReadFile(filepath.Join("..", "..", "scripts",
-		"hooks", "install.sh"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	src := readRepoFile(t, "scripts/hooks/install.sh")
 	dir := filepath.Join(t.TempDir(), "repo")
 	writeAt(t, dir, "scripts/hooks/install.sh", string(src))
 	asset := "lefthook_2.3.2_Linux_x86_64"

@@ -22,6 +22,7 @@ func TestNeededCommand(t *testing.T) {
 		"code-review | canary | strong | core canary",
 		"documentation | all | fast | domain path changed",
 		"google-standards | pin | pin | pinned builder skill",
+		"spec-depth-review | canary | strong | core canary",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("needed output missing %q\n%s", want, out)
@@ -32,13 +33,22 @@ func TestNeededCommand(t *testing.T) {
 		t.Fatalf("docs change unexpectedly needed CMS reviewer\n%s",
 			out)
 	}
+}
+
+func TestNeededCommandPathsAndErrors(t *testing.T) {
+	dir := t.TempDir()
+	writeScope(t, dir, "docs/guide.md", "# guide\n")
+	gitScope(t, dir, "init", "-q")
+	gitScope(t, dir, "add", "-A")
 
 	fullOut, fullCode := captureStdout(t, func() int {
 		return run([]string{"--root", dir, "needed", "--full"})
 	})
 	if fullCode != 0 ||
 		!strings.Contains(fullOut, "xenforo-connector-review") ||
-		!strings.Contains(fullOut, "wordpress-connector-review") {
+		!strings.Contains(fullOut, "wordpress-connector-review") ||
+		!strings.Contains(fullOut, "spec-depth-review | canary | "+
+			"strong | full sweep (all 52 skills)") {
 		t.Fatalf("needed --full code=%d\n%s", fullCode, fullOut)
 	}
 
@@ -48,6 +58,9 @@ func TestNeededCommand(t *testing.T) {
 	if pathCode != 0 ||
 		!strings.Contains(pathOut, "code-review\t*\n") ||
 		!strings.Contains(pathOut, "documentation\tdocs/guide.md\n") ||
+		!strings.Contains(pathOut,
+			"spec-depth-review\tdocs/guide.md\n") ||
+		strings.Contains(pathOut, "spec-depth-review\t*\n") ||
 		strings.Contains(pathOut, "google-standards") {
 		t.Fatalf("needed --paths code=%d\n%s", pathCode, pathOut)
 	}

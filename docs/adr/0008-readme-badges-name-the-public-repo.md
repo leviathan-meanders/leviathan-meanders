@@ -2,6 +2,7 @@
 
 Status: Accepted
 Date: 2026-12-10
+Amended: 2026-12-15 (see Amendment)
 Decided by: Owner
 Replaces: nothing. It is a narrow exception to `AGENTS.md` hard law 6
 and section 12 (no account IDs in Git).
@@ -64,3 +65,22 @@ already public on GitHub, so this reveals nothing new.
 
 Replace the slug with `{OWNER}` in `README.md`. The badges stop
 rendering; nothing else changes.
+
+## Amendment (2026-12-15): the OpenSSF Scorecard badge is removed
+
+Decided by: Owner, in chat on 2026-12-15; recorded in ADR-0022.
+
+The OpenSSF Scorecard badge is removed from `README.md` (the badge line
+that links the Scorecard result). No bestpractices.dev badge is added.
+The CI, Heavy tests, Security, Open CI failures, Latest release, Last
+commit, Go version, License, Coverage gate, and Mutation gate badges
+stay. (Note: `push-checks.yml` (`REQ-00-158`) later combined the `CI`
+and `Security` badges in `README.md` into `Push checks`.) Everything
+else in this ADR is unchanged: the public
+`owner/repository` slug is allowed only inside badge image URLs and
+their links in `README.md`, every other file keeps `{OWNER}`, and the
+Tier 1 `Badge slug` check (`CheckBadgeSlug`, `REQ-00-094`, `TC-100`)
+still enforces it (owner decision, 2026-12-15; ADR-0022).
+
+Example: the shop keeps its opening-hours sign and its licence, and
+takes down the scoreboard sign it does not trust.

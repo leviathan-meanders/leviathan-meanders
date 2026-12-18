@@ -1,8 +1,6 @@
 name: Heavy
 on:
-  # Nightly and manual/release runs execute all Tier 3 heavy checks;
-  # pushes stay fast on CI and Security, and a red main freezes work
-  # (ADR-0020, spec 00 §3.9.1, §3.9.3).
+  # Tier 3 heavy checks (ADR-0020, spec 00 §3.9.1, §3.9.3); red main freezes.
   schedule:
     - cron: '0 3 * * *'
   workflow_dispatch:
@@ -13,13 +11,10 @@ env:
   GOENV: 'off'
   GOWORK: 'off'
   GO111MODULE: 'on'
-concurrency:
-  group: heavy-${{ github.ref }}
-  cancel-in-progress: false
+# No concurrency group: GitHub cancels a pending run in a shared group,
+# and a heavy run is never cancelled (§3.9.1, L-053).
 jobs:
-  # Nightly and hand-started runs test everything (full mode);
-  # ScopeHeavy returns full for schedule and workflow_dispatch
-  # (spec 00 §3.9.3, ADR-0020).
+  # ScopeHeavy returns full for schedule/dispatch (spec 00 §3.9.3, ADR-0020).
   scope:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -33,10 +28,8 @@ jobs:
       contents: read
       actions: read
     steps:
-      # actions/checkout cannot fetch a SHA-256 repository, so plain git
-      # fetches the exact commit under test (spec 00 E-66), then its
-      # whole history, so the scope can check the base is an earlier
-      # commit (E-107). A shallow history makes the scope test all.
+      # Plain git fetches SHA-256 commit (spec 00 E-66) and full history so
+      # scope checks earlier base (E-107); shallow history tests everything.
       - name: Check out the SHA-256 repository
         shell: bash
         env:
@@ -52,9 +45,7 @@ jobs:
         with:
           go-version: '1.27.5'
           cache: true
-      # The base is the commit of the newest heavy run on main that
-      # passed, not the commit before the push: a run GitHub dropped,
-      # cancelled, or that failed never counts as tested (E-107).
+      # Base is last passing main run; failed/cancelled ignored (E-107).
       - name: Decide the heavy scope
         id: scope
         env:
@@ -80,8 +71,7 @@ jobs:
       MODE: ${{ needs.scope.outputs.mode }}
       PKGS: ${{ needs.scope.outputs.packages }}
     steps:
-      # actions/checkout cannot fetch a SHA-256 repository, so plain git
-      # fetches the exact commit under test (spec 00 E-66).
+      # Plain git checks out the SHA-256 commit (spec 00 E-66).
       - name: Check out the SHA-256 repository
         shell: bash
         env:
@@ -168,8 +158,6 @@ jobs:
           - 3
           - 4
     steps:
-      # actions/checkout cannot fetch a SHA-256 repository, so plain git
-      # fetches the exact commit under test (spec 00 E-66).
       - name: Check out the SHA-256 repository
         shell: bash
         env:
@@ -202,8 +190,6 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      # actions/checkout cannot fetch a SHA-256 repository, so plain git
-      # fetches the exact commit under test (spec 00 E-66).
       - name: Check out the SHA-256 repository
         shell: bash
         env:
@@ -230,8 +216,6 @@ jobs:
       MODE: ${{ needs.scope.outputs.mode }}
       PKGS: ${{ needs.scope.outputs.packages }}
     steps:
-      # actions/checkout cannot fetch a SHA-256 repository, so plain git
-      # fetches the exact commit under test (spec 00 E-66).
       - name: Check out the SHA-256 repository
         shell: bash
         env:
@@ -260,8 +244,6 @@ jobs:
       MODE: ${{ needs.scope.outputs.mode }}
       PKGS: ${{ needs.scope.outputs.packages }}
     steps:
-      # actions/checkout cannot fetch a SHA-256 repository, so plain git
-      # fetches the exact commit under test (spec 00 E-66).
       - name: Check out the SHA-256 repository
         shell: bash
         env:
@@ -288,8 +270,6 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      # actions/checkout cannot fetch a SHA-256 repository, so plain git
-      # fetches the exact commit under test (spec 00 E-66).
       - name: Check out the SHA-256 repository
         shell: bash
         env:
@@ -318,9 +298,17 @@ jobs:
       - name: UI not built
         if: steps.ui.outputs.exists == '0'
         run: echo "UI not built yet."
+  # Pinned scans in one reusable file (REQ-00-149 to REQ-00-153).
+  scans:
+    needs: scope
+    uses: ./.github/workflows/heavy-scans.yml
+    permissions:
+      contents: read
+      actions: read
   report:
     needs:
       - scope
+      - scans
       - heavy
       - mutation
       - fuzz
@@ -369,12 +357,12 @@ jobs:
             integration=${{ needs.integration.result }}
             e2e=${{ needs.e2e.result }}
             windows=${{ needs.windows.result }}
+            scans=${{ needs.scans.result }}
           MODE: ${{ needs.scope.outputs.mode }}
           REASON: ${{ needs.scope.outputs.reason }}
           FILES: ${{ needs.scope.outputs.files }}
         run: '"$BASH" scripts/heavy-report.sh'
-      # If the checkout or the script fails, one plain issue still opens,
-      # so a failed run is never left without an issue.
+      # If checkout or script fails, one plain issue still opens.
       - name: Open a plain issue if the report failed
         if: failure() && steps.report.outcome != 'success'
         env:
@@ -384,13 +372,28 @@ jobs:
           b="Commit $GITHUB_SHA failed and the report could not name the"
           b="$b jobs: $GITHUB_SERVER_URL/$r/actions/runs/$GITHUB_RUN_ID"
           gh label create ci-failure --repo "$r" --force || true
-          n=$(gh issue list --repo "$r" --state all --limit 1000 \
-            --label ci-failure --json number,title --jq ".[] |
-            select(.title == \"$t\") | .number" | head -1)
-          if [ -n "$n" ]; then
-            gh issue reopen "$n" --repo "$r" || true
+          q="[.[]|select(.title==\"$t\")]|sort_by(.number)"
+          row=$(gh issue list --repo "$r" --state all --limit 1000 \
+            --label ci-failure --json number,state,title \
+            --jq "$q"'|[0]|select(.)|"\(.number) \(.state)"')
+          if [ -n "$row" ]; then
+            n="${row%% *}" st="${row#* }"
+            [ "$st" = "OPEN" ] || gh issue reopen "$n" --repo "$r"
             gh issue comment "$n" --repo "$r" --body "$b"
           else
-            gh issue create --repo "$r" --label ci-failure --title "$t" \
-              --body "$b"
+            url=$(gh issue create --repo "$r" --label ci-failure --title "$t" \
+              --body "$b")
+            me="${url##*/}"; me="${me%%[[:space:]]*}"
+            low=$(gh issue list --repo "$r" --state all --limit 1000 \
+              --label ci-failure --json number,state,title \
+              --jq "$q"'|[0]|select(.)|"\(.number) \(.state)"')
+            lnum="${low%% *}" lst="${low#* }"
+            if [[ "$lnum" =~ ^[0-9]+$ && "$me" =~ ^[0-9]+$ ]] && \
+               [ "$lnum" -lt "$me" ]; then
+              gh issue close "$me" --repo "$r" \
+                --comment "Duplicate of #$lnum (created concurrently)."
+              gh issue edit "$me" --repo "$r" --remove-label ci-failure
+              [ "$lst" = "OPEN" ] || gh issue reopen "$lnum" --repo "$r"
+              gh issue comment "$lnum" --repo "$r" --body "$b"
+            fi
           fi

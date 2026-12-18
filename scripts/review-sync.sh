@@ -50,8 +50,19 @@ if [ "$REPO" != "$ORIGIN_REPO" ]; then
   fail "only the origin repository may be updated"
 fi
 
-TMP="$(mktemp -d)" || exit 1
-trap 'rm -rf "$TMP"' EXIT
+mkdir -p "$ROOT/.cache/tmp" || exit 1
+SYNC_DIR="$(mktemp -d "$ROOT/.cache/tmp/review-sync.XXXXXX")" || exit 1
+cleaned=0
+cleanup() {
+  trap '' INT TERM HUP
+  [ "$cleaned" -eq 0 ] || return 0
+  cleaned=1
+  rm -rf "$SYNC_DIR"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+trap 'exit 129' HUP
 
 # Run the gate only through the pinned launcher, as the hooks do: the
 # staged scripts/gate.sh must match the vault pin, and the pinned blob
@@ -62,7 +73,7 @@ PIN="$(awk '$2 == "scripts/gate.sh" { print $1 }' \
   "$VAULT/policy/gate-pins.txt" 2>/dev/null)"
 [ -n "$PIN" ] && [ "$PIN" = "$(git rev-parse :scripts/gate.sh)" ] ||
   fail "the gate launcher is not pinned"
-GATE="$TMP/gate.sh"
+GATE="$SYNC_DIR/gate.sh"
 git cat-file blob "$PIN" > "$GATE" || fail "cannot export the gate"
 
 for label in review gate severity:critical severity:high \
@@ -90,31 +101,113 @@ verify_finding() {
   esac
   "$BASH" "$GATE" verify-commit "$commit" ||
     fail "$id has no valid receipt"
-  rm -rf "$TMP/src" || fail "cannot clear the test folder"
-  mkdir -p "$TMP/src" || fail "cannot create the test folder"
-  git archive "$commit" | tar -x -C "$TMP/src" ||
+  rm -rf "$SYNC_DIR/src" || fail "cannot clear the test folder"
+  mkdir -p "$SYNC_DIR/src" || fail "cannot create the test folder"
+  git archive "$commit" | tar -x -C "$SYNC_DIR/src" ||
     fail "$id cannot export the commit"
   # The test run is bounded like Tier 2: go test stops itself at 20
   # min, and timeout stops the whole run 60 s later.
   rc=0
-  ( cd "$TMP/src" &&
+  ( cd "$SYNC_DIR/src" &&
     timeout --kill-after=10 1260 \
       go test ./... -run "^${testn}$" -v -count=1 -timeout=20m ) \
-    > "$TMP/test.log" 2>&1 || rc=$?
+    > "$SYNC_DIR/test.log" 2>&1 || rc=$?
   case "$rc" in
     0) ;;
     124|137) fail "$id test took over 21 minutes; check for a hang" ;;
     *) fail "$id has a failing test" ;;
   esac
-  if grep -q -- "--- SKIP: ${testn} " "$TMP/test.log"; then
+  if grep -q -- "--- SKIP: ${testn} " "$SYNC_DIR/test.log"; then
     fail "$id test was skipped"
   fi
-  if ! grep -q -- "--- PASS: ${testn} " "$TMP/test.log"; then
+  if ! grep -q -- "--- PASS: ${testn} " "$SYNC_DIR/test.log"; then
     fail "$id test did not run"
   fi
 }
 
+# list_review_issues prints "<number> <state>" lines for every review
+# issue whose title starts with "[$id] ".
+list_review_issues() {
+  local id="$1"
+  net gh issue list --repo "$REPO" --state all --limit 1000 \
+    --label review --json number,state,title \
+    --jq ".[] | select(.title | startswith(\"[$id] \")) |
+      \"\\(.number) \\(.state)\"" || return 1
+}
+
+# update_review_issue edits an existing issue and closes or reopens it
+# to match the finding status.
+update_review_issue() {
+  local num="$1" state="$2" id="$3" title="$4" body="$5"
+  local labels="$6" status="$7"
+  state="${state%$'\r'}"
+  net gh issue edit "$num" --repo "$REPO" \
+    --title "[$id] $title" --body "$body" \
+    --add-label "$labels" >/dev/null || return 1
+  if [ "$status" = "verified" ]; then
+    if [ "$state" = "OPEN" ]; then
+      net gh issue close "$num" --repo "$REPO" \
+        >/dev/null || return 1
+    fi
+  else
+    if [ "$state" = "CLOSED" ]; then
+      net gh issue reopen "$num" --repo "$REPO" \
+        >/dev/null || return 1
+    fi
+  fi
+  return 0
+}
+
+# create_review_dedup creates an issue, deduplicates concurrent creates
+# by keeping the lowest number, and stores the winner in DEDUP_NUM.
+create_review_dedup() {
+  local id="$1" title="$2" body="$3" labels="$4" status="$5"
+  local url created all lowest="" wstate="" n="" st="" msg=""
+  url="$(net gh issue create --repo "$REPO" \
+    --title "[$id] $title" --body "$body" \
+    --label "$labels")" || return 1
+  url="${url//$'\r'/}"
+  url="$(printf '%s\n' "$url" | \
+    awk 'NF { last = $0 } END { print last }')" || return 1
+  url="${url%/}"
+  created="${url##*/}"
+  case "$created" in
+    "" | *[!0-9]*)
+      echo "REVIEW FAIL: $id got a bad issue URL from gh issue create" >&2
+      return 1
+      ;;
+  esac
+  DEDUP_NUM="$created"
+  all="$(list_review_issues "$id")" || return 1
+  while read -r n st; do
+    n="${n%$'\r'}"
+    st="${st%$'\r'}"
+    case "$n" in
+      ""|*[!0-9]*) continue ;;
+    esac
+    if [ -z "$lowest" ] || [ "$n" -lt "$lowest" ]; then
+      lowest="$n"
+      wstate="$st"
+    fi
+  done <<< "$all"
+  if [ -n "$lowest" ] && [ "$lowest" -lt "$created" ]; then
+    msg="Duplicate of #$lowest (created concurrently)."
+    net gh issue close "$created" --repo "$REPO" \
+      --comment "$msg" >/dev/null || return 1
+    net gh issue edit "$created" --repo "$REPO" \
+      --remove-label review >/dev/null || return 1
+    update_review_issue "$lowest" "$wstate" "$id" "$title" \
+      "$body" "$labels" "$status" || return 1
+    DEDUP_NUM="$lowest"
+  elif [ "$status" = "verified" ]; then
+    net gh issue close "$DEDUP_NUM" --repo "$REPO" \
+      >/dev/null || return 1
+  fi
+  return 0
+}
+
 count=0
+DEDUP_NUM=""
 # The findings come in on fd 3, so no child command can swallow them.
 while IFS='|' read -r -u 3 id sev status title body commit testn; do
   [ -n "$id" ] || continue
@@ -148,36 +241,19 @@ while IFS='|' read -r -u 3 id sev status title body commit testn; do
   fi
   # Exact title prefix only: a search hit for a similar ID must never
   # be edited, closed, or reopened.
-  found="$(net gh issue list --repo "$REPO" --state all --limit 1000 \
-    --label review --json number,state,title \
-    --jq ".[] | select(.title | startswith(\"[$id] \")) |
-      \"\\(.number) \\(.state)\"")" || fail "$id cannot list issues"
+  found="$(list_review_issues "$id")" || fail "$id cannot list issues"
   case "$found" in
     *$'\n'*) fail "$id matches more than one issue" ;;
   esac
   if [ -n "$found" ]; then
     num="${found%% *}"
     state="${found##* }"
-    net gh issue edit "$num" --repo "$REPO" \
-      --title "[$id] $title" --body "$body" \
-      --add-label "$labels" >/dev/null || exit 1
-    if [ "$status" = "verified" ]; then
-      if [ "$state" = "OPEN" ]; then
-        net gh issue close "$num" --repo "$REPO" >/dev/null || exit 1
-      fi
-    else
-      if [ "$state" = "CLOSED" ]; then
-        net gh issue reopen "$num" --repo "$REPO" >/dev/null || exit 1
-      fi
-    fi
+    update_review_issue "$num" "$state" "$id" "$title" "$body" \
+      "$labels" "$status" || exit 1
   else
-    url="$(net gh issue create --repo "$REPO" \
-      --title "[$id] $title" --body "$body" \
-      --label "$labels")" || exit 1
-    num="${url##*/}"
-    if [ "$status" = "verified" ]; then
-      net gh issue close "$num" --repo "$REPO" >/dev/null || exit 1
-    fi
+    create_review_dedup "$id" "$title" "$body" "$labels" "$status" \
+      || exit 1
+    num="$DEDUP_NUM"
   fi
   printf '%s issue=%s\n' "$id" "$num"
   count=$((count + 1))

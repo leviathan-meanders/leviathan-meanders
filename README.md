@@ -1,14 +1,12 @@
 # Leviathan Meanders
 
-[![CI](https://github.com/thulaen/leviathan-meanders/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/thulaen/leviathan-meanders/actions/workflows/ci.yml)
+[![Push checks](https://github.com/thulaen/leviathan-meanders/actions/workflows/push-checks.yml/badge.svg?branch=main)](https://github.com/thulaen/leviathan-meanders/actions/workflows/push-checks.yml)
 [![Heavy tests](https://github.com/thulaen/leviathan-meanders/actions/workflows/heavy.yml/badge.svg?branch=main)](https://github.com/thulaen/leviathan-meanders/actions/workflows/heavy.yml)
-[![Security](https://github.com/thulaen/leviathan-meanders/actions/workflows/security.yml/badge.svg?branch=main)](https://github.com/thulaen/leviathan-meanders/actions/workflows/security.yml)
-[![OpenSSF Scorecard](https://api.securityscorecards.dev/projects/github.com/thulaen/leviathan-meanders/badge)](https://securityscorecards.dev/viewer/?uri=github.com/thulaen/leviathan-meanders)
 [![Open CI failures](https://img.shields.io/github/issues/thulaen/leviathan-meanders/ci-failure?label=ci%20failures)](https://github.com/thulaen/leviathan-meanders/issues?q=is%3Aissue+is%3Aopen+label%3Aci-failure)
 [![Latest release](https://img.shields.io/github/v/release/thulaen/leviathan-meanders?include_prereleases&sort=semver)](https://github.com/thulaen/leviathan-meanders/releases)
 [![Last commit](https://img.shields.io/github/last-commit/thulaen/leviathan-meanders/main)](https://github.com/thulaen/leviathan-meanders/commits/main)
-[![Go version](https://img.shields.io/github/go-mod/go-version/thulaen/leviathan-meanders)](go.mod)
-[![License](https://img.shields.io/github/license/thulaen/leviathan-meanders)](LICENSE)
+[![Go version](https://img.shields.io/github/go-mod/go-version/thulaen/leviathan-meanders)](https://github.com/thulaen/leviathan-meanders/blob/main/go.mod)
+[![License](https://img.shields.io/github/license/thulaen/leviathan-meanders)](https://github.com/thulaen/leviathan-meanders/blob/main/LICENSE)
 ![Coverage gate](https://img.shields.io/badge/coverage%20gate-95%25-blue)
 ![Mutation gate](https://img.shields.io/badge/mutation%20gate-95%25-blue)
 
@@ -123,31 +121,40 @@ All build caches go to one folder, `./.cache/`, capped at
 
 Every commit runs the local gate: the raw Git index, UTF-8 and LF,
 file types, file and line sizes, paths, secrets, the private
-deny-list, spec headings, the red-`main` freeze check, and a signed
+deny-list (with one encoded layer decoded), spec headings, drive
+paths, test sleeps, docs style (pinned rumdl and Vale), spec trace,
+the commit message format, the red-`main` freeze check, and a signed
 review receipt with a PASS from every required skill (path-scoped on
-commits and pushes, and all 44 skills on releases or fail-closed paths),
+commits and pushes, and all 52 skills on releases or fail-closed paths),
 plus `misra-safety-rules/review` for CUDA code, a changed link or
 submodule, a doubtful path, or an unknown change
 ([spec 00 §3.2](specs/00-gates.md)). On GitHub:
 
 | Workflow | When | What |
 |---|---|---|
-| `ci.yml` | Every push and pull request | Build, format, vet, tests on Ubuntu and Windows |
-| `heavy.yml` | Nightly and on demand (required for release) | Full Tier 3 suite: Go/Rust/TypeScript (`@stryker-mutator/core`) mutation, race tests, coverage, fuzzing, integration, benchmarks, and E2E once the UI exists; each failed job opens an issue and freezes work until fixed (unless held under E-97) |
-| `security.yml` | Push and schedule | CodeQL and `govulncheck` |
-| `scorecard.yml` | Schedule | OpenSSF Scorecard |
+| `push-checks.yml` | Every push to `main` and weekly | Runs `ci.yml` and `security.yml`; a failed job opens a `ci-failure` issue and freezes work until fixed (REQ-00-158) |
+| `ci.yml` | Called by `push-checks.yml`, and every pull request | Build, format, vet, tests on Ubuntu and Windows |
+| `heavy.yml` | Nightly and on demand (required for release) | Full Tier 3 suite: Go/Rust/TypeScript (`@stryker-mutator/core`) mutation, race tests, coverage, fuzzing, integration, benchmarks, E2E once the UI exists, and the `scans` job from `heavy-scans.yml` (gitleaks, osv-scanner, SBOM and licences, lychee links, hook mutation, base diff); each failed job opens an issue and freezes work until fixed (unless held under E-97) |
+| `heavy-scans.yml` | Called by `heavy.yml` as its `scans` job | Pinned scans: secrets, vulnerabilities, SBOM and licences, links, hook mutation, base diff (REQ-00-149 to REQ-00-153) |
+| `security.yml` | Called by `push-checks.yml`, and every pull request | CodeQL and `govulncheck` |
+| `scorecard.yml` | Schedule, push to `main`, and branch-protection changes | OpenSSF Scorecard (target about 8.3, an aim not a gate; ADR-0022) |
 
 Coverage must be at least 95%. Mutation score must be at least 95%. A
-failed heavy job opens a `ci-failure` issue automatically. The tests
+failed heavy job or push check opens a `ci-failure` issue
+automatically. The tests
 count only from the pinned official run: `go test -json` is read by
 `lm-gate gotest`, and any skipped test fails the run by name.
 
 The owner pins every file an official run executes or reads. A new or
-changed script, workflow, Git hook, `.sh` or `.bash` file, Rust tool
-config (such as `rust-toolchain.toml`, `clippy.toml`, or `deny.toml`),
-`build.rs`, or executable file is refused until it is reviewed and
-re-pinned with `scripts/pin-gate.sh`. Every re-pin is written to a
-journal in the vault, so the owner can audit each approval.
+changed script under `scripts/`, file under `.github/` (including
+workflows, actions, and `.github/dependabot.yml`), Git hook config
+(`lefthook.yml`), `.sh` or `.bash` file, docs checker config
+(`.rumdl.toml`, `.vale.ini`, and files under `.vale/`), Rust tool
+config (such as `rust-toolchain.toml`, `.cargo/config.toml`,
+`clippy.toml`, or `deny.toml`), `build.rs`, or executable file is
+refused until it is reviewed and re-pinned with `scripts/pin-gate.sh`.
+Every re-pin is written to a journal in the vault, so the owner can
+audit each approval.
 
 ## Clean-room implementation
 
@@ -167,7 +174,7 @@ claim text, or sentences from a paper, a patent, or another project.
   not do, and the owner decides before the method is built.
 - The `clean-room-ip-review` skill checks all of this when engine,
   proof, or dependency files change (and on every release), as one of
-  the 38 reviewer skills.
+  the 46 reviewer skills.
 
 Example: we may cook a dish we read about, using our own recipe. We
 may not photocopy the cookbook, and we may not use a patented oven
@@ -180,9 +187,11 @@ requests are paused until Baby Step 4b builds a safe way to review
 untrusted code. Then: open one from
 your fork, and a maintainer reviews it, re-runs the full gate locally,
 and commits the result to `main`. If the change adds or edits a
-pinned file (a script, workflow, hook, Rust tool config, `build.rs`,
-or executable file), the maintainer re-pins it with
-`scripts/pin-gate.sh` after the review. The merge button is off. Read
+pinned file (a file under `scripts/` or `.github/`, `lefthook.yml`,
+a `.sh` or `.bash` file, a docs checker config such as `.rumdl.toml`,
+`.vale.ini`, or `.vale/`, a Rust tool config, `build.rs`, or an
+executable file), the maintainer re-pins it with `scripts/pin-gate.sh`
+after the review. The merge button is off. Read
 [AGENTS.md](AGENTS.md) first; it is the rulebook for people and AI
 agents alike.
 
@@ -196,6 +205,7 @@ agents alike.
 - The hard blocks: [docs/hard-block-matrix.md](docs/hard-block-matrix.md)
 - The performance notes: [docs/performance.md](docs/performance.md)
 - The spec order: [docs/spec-rewrite-plan.md](docs/spec-rewrite-plan.md)
+- Security reports: [SECURITY.md](SECURITY.md)
 
 ## License
 

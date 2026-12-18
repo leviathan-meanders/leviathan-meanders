@@ -72,7 +72,7 @@ func TestVerifyRefPreviousReceipt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	writePrevPrevReceipt(t, dir, idx, allSkillRecords(t, dir, idx))
+	writePrevPrevReceipt(t, dir, idx, oldSkillRecords(t, dir, idx))
 	head := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD"))
 	writeAt(t, vaultPath(dir), "policy/receipt-format-baseline.txt",
 		head+"\n")
@@ -85,7 +85,7 @@ func TestVerifyRefPreviousReceipt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	writePrevPrevReceipt(t, dir, next, allSkillRecords(t, dir, next))
+	writePrevPrevReceipt(t, dir, next, oldSkillRecords(t, dir, next))
 	if err := VerifyRef(dir, "HEAD"); !errors.Is(err, errStale) {
 		t.Fatalf("an A1A3 receipt after the baseline is stale: %v", err)
 	}
@@ -111,7 +111,7 @@ func TestVerifyRefPreviousSubmodule(t *testing.T) {
 	if requiredFor(idx)[misraReview] == "" {
 		t.Fatal("this commit must need the MISRA review today")
 	}
-	writePrevPrevReceipt(t, dir, idx, allSkillRecords(t, dir, idx))
+	writePrevPrevReceipt(t, dir, idx, oldSkillRecords(t, dir, idx))
 	head := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD"))
 	writeAt(t, vaultPath(dir), "policy/receipt-format-baseline.txt",
 		head+"\n")
@@ -178,9 +178,9 @@ func TestMisraWhyNilIndex(t *testing.T) {
 	if previousMisraWhy(nil) != needAll {
 		t.Fatal("a nil index must fail closed for the older gate")
 	}
-	if got := requiredFor(nil); len(got) != 45 ||
+	if got := requiredFor(nil); len(got) != 53 ||
 		got[misraReview] != needAll {
-		t.Fatalf("a nil index needs 44 skills and the MISRA review, "+
+		t.Fatalf("a nil index needs 52 skills and the MISRA review, "+
 			"got %d", len(got))
 	}
 }
@@ -240,7 +240,7 @@ func TestVerifyRefPreviousNamesSkill(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	recs := drop(allSkillRecords(t, dir, idx), "tdd-review")
+	recs := drop(oldSkillRecords(t, dir, idx), "tdd-review")
 	writePrevPrevReceipt(t, dir, idx, recs)
 	head := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD"))
 	writeAt(t, vaultPath(dir), "policy/receipt-format-baseline.txt",
@@ -268,7 +268,7 @@ func TestVerifyRefPreviousCuda(t *testing.T) {
 	if requiredFor(idx)[misraReview] == "" {
 		t.Fatal("this commit must need the MISRA review today")
 	}
-	recs := allSkillRecords(t, dir, idx)
+	recs := oldSkillRecords(t, dir, idx)
 	writePrevPrevReceipt(t, dir, idx, recs)
 	head := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD"))
 	writeAt(t, vaultPath(dir), "policy/receipt-format-baseline.txt",
@@ -321,7 +321,7 @@ func checkPreviousLink(t *testing.T, dir string, idx *Index, what string) {
 	head := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD"))
 	writeAt(t, vaultPath(dir), "policy/receipt-format-baseline.txt",
 		head+"\n")
-	recs := allSkillRecords(t, dir, idx)
+	recs := oldSkillRecords(t, dir, idx)
 	writePrevPrevReceipt(t, dir, idx, recs)
 	err := VerifyRef(dir, "HEAD")
 	if err == nil || !strings.Contains(err.Error(), misraReview) {
@@ -363,7 +363,7 @@ func hashBlob(t *testing.T, dir, body string) string {
 // misraRecord is the MISRA review record for the staged tree.
 func misraRecord(t *testing.T, dir string, idx *Index) SkillRecord {
 	t.Helper()
-	for _, s := range allSkillRecords(t, dir, idx) {
+	for _, s := range oldSkillRecords(t, dir, idx) {
 		if s.Name == "misra-safety-rules" {
 			s.Name, s.Session = misraReview, "s-misra-review"
 			s.Wave = expectedWave(misraReview)

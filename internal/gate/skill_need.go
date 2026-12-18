@@ -21,30 +21,31 @@ const needAll = "the changed paths are not known"
 // cannot confirm a narrow scope.
 const failClosedEvery = "fail-closed full sweep"
 
-// coreCanaryReason is why every commit runs the 6 core canaries.
+// coreCanaryReason is why every commit runs the canaries.
 const coreCanaryReason = "core canary (always required)"
 
 // pinBuilderReason is why hash-pinned builders stay attested.
 const pinBuilderReason = "pinned builder skill"
 
 // fullSweepReason is why release or --full checks require every skill.
-const fullSweepReason = "full sweep (all 44 skills)"
+const fullSweepReason = "full sweep (all 52 skills)"
 
 // requiredFor returns the domain-scoped skills needed by idx under
-// A1A7: always the 6 builders + 6 core canaries, plus each reviewer
+// A1A9: always the 6 builders + 14 canaries, plus each reviewer
 // whose domain holds a changed path (skill_rules.go), failing closed
-// to all 44 skills + misraReview on CUDA code, unknown or doubtful
+// to all 52 skills + misraReview on CUDA code, unknown or doubtful
 // paths, links, or submodules.
 func requiredFor(idx *Index) map[string]string {
-	return requiredWith(idx, addPathSkills)
+	return requiredWith(idx, addPathSkills, allSkills(), canaryNames)
 }
 
-// requiredWith is requiredFor with the path rule of one gate version.
-func requiredWith(idx *Index,
-	add func(map[string]string, string)) map[string]string {
+// requiredWith is requiredFor with the path rule, skill list, and
+// canaries of one gate version.
+func requiredWith(idx *Index, add func(map[string]string, string),
+	skills []string, canaries map[string]bool) map[string]string {
 	if why := misraWhy(idx); why != "" {
 		need := map[string]string{}
-		for _, s := range allSkills() {
+		for _, s := range skills {
 			need[s] = failClosedEvery + ": " + why
 		}
 		need[misraReview] = why
@@ -54,7 +55,7 @@ func requiredWith(idx *Index,
 	for name := range builderNames {
 		need[name] = pinBuilderReason
 	}
-	for name := range canaryNames {
+	for name := range canaries {
 		need[name] = coreCanaryReason
 	}
 	for _, p := range idx.Changed {
@@ -63,7 +64,7 @@ func requiredWith(idx *Index,
 	return need
 }
 
-// requiredAll returns all 44 skills plus MISRA when triggered, used for
+// requiredAll returns all 52 skills plus MISRA when triggered, used for
 // releases and `lm-gate needed --full`.
 func requiredAll(idx *Index) map[string]string {
 	need := map[string]string{}

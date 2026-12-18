@@ -58,7 +58,7 @@ Cold setup code does not need one. Say why in the pull request.
 ## 6. Budgets
 
 - App RAM: 8 GB hard cap, about 3 GB nominal.
-- VRAM: 6 GB hard cap, 3.8 GB soft cap per slice.
+- VRAM: 6 GB hard cap, 4 GB soft cap per slice.
 - Cache: one root, `{CACHE_ROOT}`, at most 4,000,000,000 bytes.
 - Keep 1.5 GB VRAM and 2 CPU threads free when OBS or a DAW runs.
 

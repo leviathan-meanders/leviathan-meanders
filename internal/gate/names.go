@@ -33,6 +33,7 @@ var allowedExt = map[string]bool{
 	"sql":  true,
 	"json": true, "yml": true, "yaml": true, "toml": true,
 	"ini": true, "conf": true, "md": true, "txt": true,
+	"map": true,
 	"png": true, "jpg": true, "jpeg": true, "gif": true,
 	"ico": true, "svg": true, "woff": true, "woff2": true,
 	"ttf": true, "otf": true, "webp": true, "webmanifest": true,
@@ -87,6 +88,9 @@ var sourceExt = map[string]bool{
 	"ts": true, "tsx": true, "html": true, "css": true,
 	"scss": true, "sh": true, "bash": true, "php": true,
 	"sql": true,
+	// Lean proofs, Starlark, and C count as code too (spec 00 §3.2,
+	// REQ-00-165); C stays refused by allowedExt.
+	"lean": true, "star": true, "c": true,
 }
 
 // sourceBase names extensionless source files: BUCK is Starlark.
@@ -142,6 +146,15 @@ func IsDoc(p string) bool {
 func IsShell(p string) bool {
 	ext := extOf(p)
 	return ext == "sh" || ext == "bash"
+}
+
+// isWorkflowPath reports a tracked GitHub workflow YAML file under
+// .github/workflows/, case ignored.
+func isWorkflowPath(p string) bool {
+	low := strings.ToLower(p)
+	return strings.HasPrefix(low, ".github/workflows/") &&
+		(strings.HasSuffix(low, ".yml") ||
+			strings.HasSuffix(low, ".yaml"))
 }
 
 // IsSource reports a source file.
@@ -207,4 +220,18 @@ func IsRuleDoc(p string) bool {
 // declaration that coverage cannot see (E-142, TC-228).
 func cat(parts ...string) string {
 	return strings.Join(parts, "")
+}
+
+// isHex64 reports a 64-character lower-case hexadecimal string.
+func isHex64(s string) bool {
+	if len(s) != 64 {
+		return false
+	}
+	for i := range len(s) {
+		c := s[i]
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+			return false
+		}
+	}
+	return true
 }

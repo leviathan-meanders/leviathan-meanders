@@ -13,11 +13,7 @@ import (
 // files staged. It returns the repository and the vault policy folder.
 func pinRepo(t *testing.T, files map[string]string) (string, string) {
 	t.Helper()
-	src, err := os.ReadFile(filepath.Join("..", "..", "scripts",
-		"pin-gate.sh"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	src := readRepoFile(t, "scripts/pin-gate.sh")
 	parent := t.TempDir()
 	dir := filepath.Join(parent, "repo")
 	files["scripts/pin-gate.sh"] = string(src)

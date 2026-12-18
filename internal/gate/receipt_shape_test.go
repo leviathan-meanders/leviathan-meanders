@@ -36,6 +36,12 @@ func writeRawReceipt(t *testing.T, dir string, rec Receipt) {
 // needForGate is the skill set one gate version needs.
 func needForGate(gate string, idx *Index) map[string]string {
 	switch gate {
+	case gateA1A8:
+		return gateA1A8Need(idx)
+	case gateA1A7:
+		return gateA1A7Need(idx)
+	case gateA1A6:
+		return gateA1A6Need(idx)
 	case gateA1A5:
 		return gateA1A5Need(idx)
 	case previousGate:
@@ -84,7 +90,7 @@ func checkBadRecord(t *testing.T, c badRecord) {
 	}
 	recs := skillRecords(t, dir, idx)
 	if c.gate != "" {
-		recs = allSkillRecords(t, dir, idx)
+		recs = buildRecordsFor(t, dir, idx, gateA1A7Skills())
 	}
 	rec := Receipt{Tree: TreeHash(idx), Verdict: "PASS",
 		Author: "author", Gate: gate, Platform: "x",

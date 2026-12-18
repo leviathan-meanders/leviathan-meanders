@@ -62,33 +62,36 @@ half=$(( 10#$tnum * tmul / 2 ))
 [ "$half" -ge 1 ] || half=1
 
 work="$(mktemp -d "${TMPDIR:-/tmp}/go-shards.XXXXXX")" || exit 1
-trap 'rm -rf "$work"' EXIT
+times_stage=""
 pids=()
-# on_signal CODE stops every started shard when the script is killed
-# (INT or TERM, for example the pre-push hard stop or Ctrl-C): TERM,
-# up to 2 seconds to exit, then KILL. It removes $work and exits CODE.
-# It signals only the go processes it started. The test binaries they
-# run are not signalled: each ends when its pipe to the stopped go
-# closes, or at its own -timeout.
-# Example: closing the shop sends every lane home, not just the boss.
-on_signal() {
+cleaned=0
+# cleanup stops every started shard (TERM, up to 2 s, then KILL),
+# waits on every PID, and removes $work and $times_stage (L-083).
+cleanup() {
+  [ "$cleaned" -eq 1 ] && return 0
+  cleaned=1
   local p alive
-  trap '' INT TERM
-  for p in "${pids[@]}"; do kill -TERM "$p" 2>/dev/null; done
-  for _ in $(seq 1 20); do
-    alive=0
-    for p in "${pids[@]}"; do
-      kill -0 "$p" 2>/dev/null && alive=1
+  trap '' INT TERM HUP
+  for p in "${pids[@]}"; do kill -TERM "$p" 2>/dev/null || true; done
+  if [ "${#pids[@]}" -gt 0 ]; then
+    for _ in $(seq 1 20); do
+      alive=0
+      for p in "${pids[@]}"; do
+        kill -0 "$p" 2>/dev/null && alive=1
+      done
+      [ "$alive" -eq 0 ] && break
+      sleep 0.1
     done
-    [ "$alive" -eq 0 ] && break
-    sleep 0.1
-  done
-  for p in "${pids[@]}"; do kill -KILL "$p" 2>/dev/null; done
+  fi
+  for p in "${pids[@]}"; do kill -KILL "$p" 2>/dev/null || true; done
+  for p in "${pids[@]}"; do wait "$p" 2>/dev/null || true; done
   rm -rf "$work"
-  exit "$1"
+  if [ -n "$times_stage" ]; then rm -f "$times_stage"; fi
 }
-trap 'on_signal 130' INT
-trap 'on_signal 143' TERM
+trap cleanup EXIT
+trap 'cleanup; exit 130' INT
+trap 'cleanup; exit 143' TERM
+trap 'cleanup; exit 129' HUP
 
 # List the split package's top-level tests (compiles once, runs none).
 if ! go test -list '^(Test|Fuzz|Example)' "$SPLIT" > "$work/list" \
@@ -175,9 +178,8 @@ plan_shards() {
 # runs at once never clobber each other's temp file. A failed write
 # removes its temp file.
 save_times() {
-  local tmp
   mkdir -p .cache/go-shards || return 0
-  tmp="$(mktemp .cache/go-shards/times.new.XXXXXX)" || return 0
+  times_stage="$(mktemp .cache/go-shards/times.new.XXXXXX)" || return 0
   if awk '/"Package":"[^"]*\/internal\/gate"/ &&
     match($0, /"Test":"[A-Za-z0-9_]*"/) {
       name = substr($0, RSTART + 8, RLENGTH - 9)
@@ -186,10 +188,12 @@ save_times() {
         e[name] = substr($0, RSTART + 10, RLENGTH - 10)
     }
     END { for (k in e) print k, e[k], (k in p) ? "P" : "S" }' "$1" \
-    > "$tmp" && mv "$tmp" "$times"; then
+    > "$times_stage" && mv "$times_stage" "$times"; then
+    times_stage=""
     return 0
   fi
-  rm -f "$tmp"
+  rm -f "$times_stage"
+  times_stage=""
   return 1
 }
 
@@ -239,10 +243,12 @@ status=0
 for p in "${pids[@]}"; do
   wait "$p" || status=1
 done
+pids=()
 if [ "$extra" -eq 1 ] && [ "$later" -eq 1 ]; then
   run_shard x '.*' "${others[@]}"
   pids+=("$!")
   wait "$!" || status=1
+  pids=()
 fi
 cat "$work"/err* >&2
 cat "$work"/ev* > "$EVENTS" || exit 1

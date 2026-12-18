@@ -1,0 +1,5 @@
+# SPDX-License-Identifier: Apache-2.0
+# The owner-pinned osv-scanner config for scripts/heavy-scan.sh vulns.
+# heavy-scan.sh passes it with --config, so an osv-scanner.toml next to
+# a lockfile is never read. It holds no IgnoredVulns entry on purpose:
+# a known vulnerability is fixed, never hidden.

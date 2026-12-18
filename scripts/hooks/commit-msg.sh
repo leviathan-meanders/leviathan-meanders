@@ -21,7 +21,7 @@ export GIT_TERMINAL_PROMPT=0
 ROOT="$(git rev-parse --show-toplevel)" || exit 1
 VAULT="$(cd "$ROOT/.." && pwd)/leviathan-meanders-vault"
 PINS="$VAULT/policy/gate-pins.txt"
-TMP="${TMPDIR:-$ROOT/.cache/tmp}"
+HOOK_TMP_DIR="${TMPDIR:-$ROOT/.cache/tmp}"
 
 [ -f "$PINS" ] || {
   echo "GATE FAIL: the gate pins are missing." >&2
@@ -39,14 +39,33 @@ if [ -z "$MSG_FILE" ]; then
   exit 1
 fi
 SCRIPT=""
-trap 'rm -f "$SCRIPT"' EXIT
-mkdir -p "$TMP" || exit 1
-SCRIPT="$(mktemp "$TMP/lm-gate.XXXXXX")" || exit 1
+cleaned=0
+cleanup() {
+  if [ "$cleaned" = 1 ]; then return 0; fi
+  cleaned=1
+  trap '' INT TERM HUP
+  rm -f "$SCRIPT"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+trap 'exit 129' HUP
+mkdir -p "$HOOK_TMP_DIR" || exit 1
+SCRIPT="$(mktemp "$HOOK_TMP_DIR/lm-gate.XXXXXX")" || exit 1
 git -C "$ROOT" cat-file blob "$EXPECTED" > "$SCRIPT" || exit 1
 if ! timeout --version 2>/dev/null | grep -q "GNU"; then
   echo "GATE FAIL: GNU timeout is missing." >&2
   exit 1
 fi
+# The message format first: it needs no network (REQ-00-147).
+timeout --kill-after=5 60 "$BASH" "$SCRIPT" commit-msg "$MSG_FILE"
+status=$?
+if [ "$status" -eq 124 ] || [ "$status" -eq 137 ]; then
+  echo "GATE FAIL: the message check took longer than 60 seconds." >&2
+  echo "  fix: retry; the check reads only the message file." >&2
+  exit 1
+fi
+[ "$status" -eq 0 ] || exit "$status"
 timeout --kill-after=5 70 "$BASH" "$SCRIPT" freeze --message "$MSG_FILE"
 status=$?
 if [ "$status" -eq 124 ] || [ "$status" -eq 137 ]; then

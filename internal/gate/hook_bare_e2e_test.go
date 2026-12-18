@@ -50,9 +50,9 @@ func setupBareSHA256Clone(t *testing.T) (string, string, string) {
 
 func setupBareSHA256Stub(t *testing.T, stub string) (string, string, string) {
 	t.Helper()
-	tmp := t.TempDir()
-	bare := filepath.Join(tmp, "remote.git")
-	work := filepath.Join(tmp, "work")
+	sandboxDir := t.TempDir()
+	bare := filepath.Join(sandboxDir, "remote.git")
+	work := filepath.Join(sandboxDir, "work")
 	runBareGit(t, "", "init", "--bare", "-q",
 		"--object-format=sha256", bare)
 	runBareGit(t, "", "clone", "-q", bare, work)
@@ -73,21 +73,26 @@ func setupBareSHA256Stub(t *testing.T, stub string) (string, string, string) {
 			t.Fatal(err)
 		}
 	}
+	if err := os.WriteFile(filepath.Join(scripts, "watch-run.sh"),
+		readRepoFile(t, "scripts/watch-run.sh"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	runBareGit(t, work, "add", "-A")
 	runBareGit(t, work, "commit", "-q", "-m", "init")
 	runBareGit(t, work, "push", "-q", "origin", "HEAD:refs/heads/main")
-	writeGatePins(t, tmp, work)
-	return tmp, bare, work
+	writeGatePins(t, sandboxDir, work)
+	return sandboxDir, bare, work
 }
 
-func writeGatePins(t *testing.T, tmp, work string) {
+func writeGatePins(t *testing.T, sandboxDir, work string) {
 	t.Helper()
 	var pins strings.Builder
-	for _, rel := range []string{"scripts/gate.sh", "scripts/tier2.sh"} {
+	for _, rel := range []string{"scripts/gate.sh", "scripts/tier2.sh",
+		"scripts/watch-run.sh"} {
 		sha := strings.TrimSpace(runBareGit(t, work, "rev-parse", ":"+rel))
 		pins.WriteString(sha + " " + rel + "\n")
 	}
-	pol := filepath.Join(tmp, "leviathan-meanders-vault", "policy")
+	pol := filepath.Join(sandboxDir, "leviathan-meanders-vault", "policy")
 	if err := os.MkdirAll(pol, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -106,11 +111,7 @@ func runPrePushHook(t *testing.T, work, remote, url,
 func runPrePushHookArgs(t *testing.T, work string, args []string,
 	stdin string, extra ...string) (string, int) {
 	t.Helper()
-	hook, err := filepath.Abs(filepath.Join("..", "..", "scripts",
-		"hooks", "pre-push.sh"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	hook := repoScript(t, "hooks/pre-push.sh")
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, gitBash(t),

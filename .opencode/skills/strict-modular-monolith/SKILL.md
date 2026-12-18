@@ -51,7 +51,7 @@ back room.
   plugin delivery.
 - The Go to Rust C ABI or IPC frame, and the Rust to CUDA C ABI, are
   small, fixed-width, versioned, and checked. Spec 01 owns them.
-- CUDA work runs in short slices that respect the 3.8 GB soft cap.
+- CUDA work runs in short slices that respect the 4 GB soft cap.
 
 ## 4. The API and UI boundary
 

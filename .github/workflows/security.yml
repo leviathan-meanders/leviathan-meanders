@@ -1,13 +1,11 @@
 name: Security
+# Push and weekly runs on main start from push-checks.yml, which
+# reports a failure as an issue (REQ-00-158).
 on:
-  push:
-    branches:
-      - main
   pull_request:
     branches:
       - main
-  schedule:
-    - cron: '0 4 * * 1'
+  workflow_call:
 permissions:
   contents: read
 # Clear inherited Go settings before any go command, as tier2.sh does.

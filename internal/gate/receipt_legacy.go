@@ -13,6 +13,14 @@ import (
 // needed skill. Its receipts hold the 18 skills only.
 const legacyGate = "A1A2"
 
+// gateA1A8 is the gate version before A1A9: its receipts hold its
+// domain-scoped needs over 48 skills and 10 canaries.
+const gateA1A8 = "A1A8"
+
+// gateA1A7 is the gate version before the four canaries added for
+// A1A8. Its receipts hold its domain-scoped needs over 44 skills.
+const gateA1A7 = "A1A7"
+
 // gateA1A6 is the gate version before domain-scoped A1A7 receipts.
 // Its receipts hold the skills its frozen path rules needed.
 const gateA1A6 = "A1A6"
@@ -41,11 +49,13 @@ var prevPrevChange = cat("the older gate needed all 42 skills ",
 	"without tree or wave")
 
 // VerifyRef checks the receipt for a Git commit. Current commits use
-// A1A7 domain-scoped skills against its first parent.
+// A1A9 domain-scoped skills against its first parent.
 //
 // A commit at or before the receipt-format baseline was signed by an
 // older gate, so its receipt is checked by that gate's own rule (spec
-// 00 E-102): A1A6 needed its frozen path-scoped skills
+// 00 E-102): A1A8 needed its domain-scoped skills over 48 skills and
+// 10 canaries, A1A7 needed its domain-scoped skills over 44 skills and
+// 6 canaries, A1A6 needed its frozen path-scoped skills
 // (skill_scope_a1a6.go), A1A5 needed all 43 skills, A1A4 needed all
 // 42 skills and carried tree and wave, A1A3 needed all 42 skills and
 // carried both or neither, and A1A2 needed the 18. Example: a tag push
@@ -70,6 +80,18 @@ func VerifyRef(root, ref string) error {
 	if legacy, lerr := legacyCommit(root, sha); lerr != nil {
 		return lerr
 	} else if !legacy {
+		return err
+	}
+	if err := verifyGate(root, idx, gateA1A8,
+		gateA1A8Need(idx)); err == nil {
+		return nil
+	} else if !errors.Is(err, errStale) {
+		return err
+	}
+	if err := verifyGate(root, idx, gateA1A7,
+		gateA1A7Need(idx)); err == nil {
+		return nil
+	} else if !errors.Is(err, errStale) {
 		return err
 	}
 	if err := verifyGate(root, idx, gateA1A6,
@@ -99,17 +121,47 @@ func VerifyRef(root, ref string) error {
 	return verifyGate(root, idx, legacyGate, legacyNeed())
 }
 
-// gateA1A6Need is what gate A1A6 needed: its frozen path rules, with
-// the same builders, canaries, and fail-closed sweep as today.
+// gateA1A6Need is what gate A1A6 needed: its frozen path rules over
+// the 44 skills of gate A1A7 and the six core canaries, with today's
+// builders.
 func gateA1A6Need(idx *Index) map[string]string {
-	return requiredWith(idx, a1a6AddPathSkills)
+	return requiredWith(idx, a1a6AddPathSkills, gateA1A7Skills(),
+		coreCanaries)
 }
 
-// gateA1A5Skills is the 43 skills gate A1A5 needed: every current skill
-// except wordpress-connector-review. A test keeps it frozen at 43.
+// gateA1A7Need is what gate A1A7 needed: today's path rules over its
+// 44 skills and 6 canaries.
+func gateA1A7Need(idx *Index) map[string]string {
+	return requiredWith(idx, addPathSkills, gateA1A7Skills(),
+		coreCanaries)
+}
+
+// gateA1A8Need is what gate A1A8 needed: today's path rules over its
+// 48 skills and 10 canaries.
+func gateA1A8Need(idx *Index) map[string]string {
+	return requiredWith(idx, addPathSkills, gateA1A8Skills(),
+		gateA1A8Canaries())
+}
+
+// gateA1A8Canaries are the ten canaries gate A1A8 ran: the six core
+// canaries plus the four added on 2026-12-15. Gates A1A6 and A1A7 ran
+// only the six coreCanaries.
+func gateA1A8Canaries() map[string]bool {
+	out := map[string]bool{}
+	for n := range coreCanaries {
+		out[n] = true
+	}
+	for _, n := range canaryAddSkills {
+		out[n] = true
+	}
+	return out
+}
+
+// gateA1A5Skills is the 43 skills gate A1A5 needed: the 44 skills of
+// gate A1A7 except wordpress-connector-review. A test keeps it frozen at 43.
 func gateA1A5Skills() []string {
 	var out []string
-	for _, s := range allSkills() {
+	for _, s := range gateA1A7Skills() {
 		if s != "wordpress-connector-review" {
 			out = append(out, s)
 		}
@@ -130,12 +182,12 @@ func gateA1A5Need(idx *Index) map[string]string {
 	return need
 }
 
-// prevSkills is the 42 skills the A1A4 gate needed: every current
-// skill but scalability-review and wordpress-connector-review. A test
+// prevSkills is the 42 skills the A1A4 gate needed: the 44 skills of
+// gate A1A7 but scalability-review and wordpress-connector-review. A test
 // keeps it frozen at 42.
 func prevSkills() []string {
 	var out []string
-	for _, s := range allSkills() {
+	for _, s := range gateA1A7Skills() {
 		if s != "scalability-review" &&
 			s != "wordpress-connector-review" {
 			out = append(out, s)

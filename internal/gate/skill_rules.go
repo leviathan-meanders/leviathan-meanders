@@ -5,7 +5,7 @@ package gate
 // every required skill hard-blocks, REQ-00-112). A reviewer runs
 // only when a changed path is in its own domain, so a gate-tool change
 // no longer wakes the UI, API, or web-app reviewers. Releases and
-// fail-closed changes still run all 44 skills.
+// fail-closed changes still run all 52 skills.
 // Example: the plumber comes for a leak, not for a new lamp.
 
 // skillRule is one way a path can need a skill. A path matches when it

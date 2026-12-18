@@ -127,10 +127,7 @@ func TestHooksDropGoDebug(t *testing.T) {
 		"scripts/gate.sh", "scripts/tier2.sh", "scripts/ci-check.sh",
 		"scripts/review-pack.sh", "scripts/review-sync.sh"}
 	for _, f := range files {
-		data, err := os.ReadFile(filepath.Join("..", "..", f))
-		if err != nil {
-			t.Fatal(err)
-		}
+		data := readRepoFile(t, f)
 		if !strings.Contains(string(data), "GODEBUG") {
 			t.Errorf("%s must drop GODEBUG", f)
 		}

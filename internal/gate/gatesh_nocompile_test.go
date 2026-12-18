@@ -14,11 +14,7 @@ import (
 // and the extra files given, all staged. There is no vault next to it.
 func gateShRepo(t *testing.T, files map[string]string) string {
 	t.Helper()
-	src, err := os.ReadFile(filepath.Join("..", "..", "scripts",
-		"gate.sh"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	src := readRepoFile(t, "scripts/gate.sh")
 	dir := filepath.Join(t.TempDir(), "repo")
 	files["scripts/gate.sh"] = string(src)
 	for rel, body := range files {
@@ -82,9 +78,9 @@ func TestGateShRefusesTrackedCache(t *testing.T) {
 				strings.Contains(out, "cannot build") {
 				t.Fatalf("gate.sh went past the cache check: %s", out)
 			}
-			tmp := filepath.Join(dir, ".cache", "tmp")
-			if _, err := os.Stat(tmp); err == nil {
-				t.Fatalf("gate.sh wrote %s before refusing", tmp)
+			cacheTmpDir := filepath.Join(dir, ".cache", "tmp")
+			if _, err := os.Stat(cacheTmpDir); err == nil {
+				t.Fatalf("gate.sh wrote %s before refusing", cacheTmpDir)
 			}
 		})
 	}

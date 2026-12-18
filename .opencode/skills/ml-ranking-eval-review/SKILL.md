@@ -24,7 +24,7 @@ A model is only as honest as its evaluation.
   Serving and TreeSHAP run in our Rust evaluator, never the C API
   (ADR-0011).
 - Rust TreeSHAP matches XGBoost `pred_contribs` in exact mode within
-  the spec 06 tolerance, and each row sums to the raw margin.
+  the spec 20 tolerance, and each row sums to the raw margin.
 - Each job runs on its one configured engine. No silent switch
   between CPU and GPU.
 - A new model must beat the baseline on the locked holdout.

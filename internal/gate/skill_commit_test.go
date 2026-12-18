@@ -167,7 +167,7 @@ func drop(all []SkillRecord, name string) []SkillRecord {
 }
 
 // TC-133, TC-165: a docs change on top of a commit is signed and
-// verified with its scoped skills (13: 6 builders, 6 canaries,
+// verified with its scoped skills (21: 6 builders, 14 canaries,
 // documentation); missing a needed skill or adding an unneeded domain
 // skill is refused by name.
 func TestReceiptDocsOnlyChange(t *testing.T) {
@@ -181,8 +181,8 @@ func TestReceiptDocsOnlyChange(t *testing.T) {
 		t.Fatal(err)
 	}
 	need := requiredFor(idx)
-	if len(need) != 13 {
-		t.Fatalf("a docs change needs 13 skills, got %d", len(need))
+	if len(need) != 21 {
+		t.Fatalf("a docs change needs 21 skills, got %d", len(need))
 	}
 	recs := skillRecords(t, dir, idx)
 	rev := Reviews{Author: "author", Waves: []string{"r"}, Skills: recs}
@@ -198,7 +198,7 @@ func TestReceiptDocsOnlyChange(t *testing.T) {
 	}
 	commitAll(t, dir, "docs")
 	if err := VerifyRef(dir, "HEAD"); err != nil {
-		t.Fatalf("the push check must accept the scoped 13: %v", err)
+		t.Fatalf("the push check must accept the scoped 21: %v", err)
 	}
 	for _, name := range []string{"documentation-review",
 		"documentation"} {
@@ -381,7 +381,7 @@ func TestLoadCommitGrafts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if idx.Changed != nil || len(requiredFor(idx)) != 45 {
+	if idx.Changed != nil || len(requiredFor(idx)) != 53 {
 		t.Fatalf("grafts must make the change unknown: %v", idx.Changed)
 	}
 }

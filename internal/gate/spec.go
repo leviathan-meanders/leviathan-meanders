@@ -23,16 +23,14 @@ var specTitles = map[int]string{
 	9: "Open questions",
 }
 
-// CheckSpecs validates every staged spec.
+// CheckSpecs validates every spec in the index it is given.
 func CheckSpecs(idx *Index, r *Report) {
 	CheckOneSpec(idx, r)
 	for _, e := range idx.Entries {
 		if e.Deleted || e.TypeChanged || e.Binary {
 			continue
 		}
-		low := strings.ToLower(e.Path)
-		if !strings.HasPrefix(low, "specs/") ||
-			!strings.HasSuffix(low, ".md") {
+		if !specCandidate(e.Path) {
 			continue
 		}
 		if !specPath.MatchString(e.Path) {
@@ -42,6 +40,23 @@ func CheckSpecs(idx *Index, r *Report) {
 			continue
 		}
 		checkSpecFile(e, r)
+		for _, b := range SpecTrace(e.Content) {
+			r.Fail(e.Path, b.line, b.text, "fix the trace tables: "+
+				"each ID once, each requirement tested (REQ-00-157)")
+		}
+		for _, b := range SpecDepth(e.Content) {
+			r.Fail(e.Path, b.line, b.text, "deepen the spec: give "+
+				"each requirement its design, tests, edge cases, "+
+				"BDD, clean-room notes, and no truncation "+
+				"(REQ-00-164)")
+		}
+		for _, b := range SpecSources(e.Content, idx.Paths) {
+			r.Fail(e.Path, b.line, b.text, "back each requirement "+
+				"with a real source row (REQ-00-166)")
+		}
+		for _, b := range SpecCutOff(e.Content) {
+			r.Fail(e.Path, b.line, b.text, cutFix)
+		}
 	}
 }
 
@@ -115,14 +130,10 @@ func parseSpec(content []byte) specDoc {
 	}
 	current := 0
 	last := 0
-	fence := false
+	var fence fenceState
 	for _, line := range strings.Split(string(content), "\n") {
 		trim := strings.TrimSpace(line)
-		if strings.HasPrefix(trim, "```") {
-			fence = !fence
-			continue
-		}
-		if fence {
+		if fence.skip(trim) {
 			continue
 		}
 		m := specHead.FindStringSubmatch(line)

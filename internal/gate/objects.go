@@ -294,23 +294,23 @@ func headBlobs(root string, idx *Index, limit int64) ([]Entry, error) {
 		entries = append(entries, Entry{Path: p,
 			NewMode: idx.Modes[p], NewSHA: idx.SHAs[p]})
 	}
-	tmp := &Index{Entries: entries}
-	if err := loadSizes(root, tmp); err != nil {
+	headIdx := &Index{Entries: entries}
+	if err := loadSizes(root, headIdx); err != nil {
 		return nil, err
 	}
 	var total int64
-	for i := range tmp.Entries {
-		total += loadBytes(&tmp.Entries[i])
+	for i := range headIdx.Entries {
+		total += loadBytes(&headIdx.Entries[i])
 		if total > limit {
 			return nil, fmt.Errorf("the candidate tree is over the "+
 				"%d byte read cap (two reads share the 512 MB "+
 				"memory cap)", limit)
 		}
 	}
-	if err := loadContents(root, tmp, true); err != nil {
+	if err := loadContents(root, headIdx, true); err != nil {
 		return nil, err
 	}
-	return tmp.Entries, nil
+	return headIdx.Entries, nil
 }
 
 var errObjectsMoved = errors.New(

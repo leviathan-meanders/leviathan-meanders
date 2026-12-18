@@ -1,0 +1,169 @@
+name: Heavy scans
+# Pinned scans of the nightly and hand-started heavy run (spec 00
+# §3.9.3, REQ-00-149 to REQ-00-153). heavy.yml calls this file as one
+# job, so its result counts in the same run and the same report.
+on:
+  workflow_call:
+permissions:
+  contents: read
+env:
+  GOENV: 'off'
+  GOWORK: 'off'
+  GO111MODULE: 'on'
+jobs:
+  secrets:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Check out the SHA-256 repository
+        shell: bash
+        env:
+          REPO_URL: ${{ github.server_url }}/${{ github.repository }}
+        run: |
+          git init -q --object-format=sha256 .
+          git remote add origin "$REPO_URL"
+          git fetch -q --no-tags --depth=1 origin "$GITHUB_SHA"
+          git checkout -q --detach FETCH_HEAD
+          git fetch -q --no-tags --unshallow origin "$GITHUB_SHA" main
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
+        with:
+          go-version: '1.27.5'
+          cache: true
+      - name: Scan the history for secrets
+        run: '"$BASH" scripts/heavy-scan.sh secrets'
+  vulns:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Check out the SHA-256 repository
+        shell: bash
+        env:
+          REPO_URL: ${{ github.server_url }}/${{ github.repository }}
+        run: |
+          git init -q --object-format=sha256 .
+          git remote add origin "$REPO_URL"
+          git fetch -q --no-tags --depth=1 origin "$GITHUB_SHA"
+          git checkout -q --detach FETCH_HEAD
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
+        with:
+          go-version: '1.27.5'
+          cache: true
+      - name: Scan lockfiles for known vulnerabilities
+        run: '"$BASH" scripts/heavy-scan.sh vulns'
+  sbom:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Check out the SHA-256 repository
+        shell: bash
+        env:
+          REPO_URL: ${{ github.server_url }}/${{ github.repository }}
+        run: |
+          git init -q --object-format=sha256 .
+          git remote add origin "$REPO_URL"
+          git fetch -q --no-tags --depth=1 origin "$GITHUB_SHA"
+          git checkout -q --detach FETCH_HEAD
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
+        with:
+          go-version: '1.27.5'
+          cache: true
+      - name: Write the SBOM and check its licences
+        run: '"$BASH" scripts/heavy-scan.sh sbom'
+      - name: Keep the SBOM
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: heavy-sbom
+          path: .cache/sbom.cdx.json
+          if-no-files-found: ignore
+  links:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Check out the SHA-256 repository
+        shell: bash
+        env:
+          REPO_URL: ${{ github.server_url }}/${{ github.repository }}
+        run: |
+          git init -q --object-format=sha256 .
+          git remote add origin "$REPO_URL"
+          git fetch -q --no-tags --depth=1 origin "$GITHUB_SHA"
+          git checkout -q --detach FETCH_HEAD
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
+        with:
+          go-version: '1.27.5'
+          cache: true
+      - name: Check every Markdown link
+        run: '"$BASH" scripts/heavy-scan.sh links'
+  # Hook and gate-script mutation on 4 runners (gate import row 11).
+  hookmut:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        shard:
+          - 1
+          - 2
+          - 3
+          - 4
+    steps:
+      - name: Check out the SHA-256 repository
+        shell: bash
+        env:
+          REPO_URL: ${{ github.server_url }}/${{ github.repository }}
+        run: |
+          git init -q --object-format=sha256 .
+          git remote add origin "$REPO_URL"
+          git fetch -q --no-tags --depth=1 origin "$GITHUB_SHA"
+          git checkout -q --detach FETCH_HEAD
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
+        with:
+          go-version: '1.27.5'
+          cache: true
+      - name: Mutate the hook scripts
+        run: '"$BASH" scripts/heavy-hookmut.sh "$SHARD" 4'
+        env:
+          SHARD: ${{ matrix.shard }}
+  # The same tests on the last passed heavy commit and on this one
+  # (gate import row 49); a test that passed there must pass here.
+  diff:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - name: Check out the SHA-256 repository
+        shell: bash
+        env:
+          REPO_URL: ${{ github.server_url }}/${{ github.repository }}
+        run: |
+          git init -q --object-format=sha256 .
+          git remote add origin "$REPO_URL"
+          git fetch -q --no-tags --depth=1 origin "$GITHUB_SHA"
+          git checkout -q --detach FETCH_HEAD
+          git fetch -q --no-tags --unshallow origin "$GITHUB_SHA" main
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
+        with:
+          go-version: '1.27.5'
+          cache: true
+      - name: Find the last passed heavy commit
+        id: base
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if ! base=$(gh run list --repo "$GITHUB_REPOSITORY" \
+            --workflow heavy.yml --branch main --status success \
+            --limit 1 --json headSha --jq '.[0].headSha // ""'); then
+            echo "HEAVY FAIL: cannot read the heavy run history." >&2
+            exit 1
+          fi
+          echo "sha=$base" >> "$GITHUB_OUTPUT"
+          echo "read=ok" >> "$GITHUB_OUTPUT"
+      - name: Compare base and candidate tests
+        env:
+          BASE: ${{ steps.base.outputs.sha }}
+          BASE_READ: ${{ steps.base.outputs.read }}
+        run: '"$BASH" scripts/heavy-diff.sh'

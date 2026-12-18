@@ -2,8 +2,6 @@
 package gate
 
 import (
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -31,10 +29,7 @@ func lhRule(src string) string {
 
 // TC-190: the shipped lefthook.yml and the fixture copy pass.
 func TestLefthookShippedPasses(t *testing.T) {
-	body, err := os.ReadFile(filepath.Join("..", "..", lefthookPath))
-	if err != nil {
-		t.Fatal(err)
-	}
+	body := readRepoFile(t, lefthookPath)
 	for name, src := range map[string]string{
 		"shipped": string(body), "fixture": goodLefthook,
 	} {

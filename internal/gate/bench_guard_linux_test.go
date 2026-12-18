@@ -24,7 +24,7 @@ func TestBenchGuard(t *testing.T) {
 			t.Fatal(err)
 		}
 		cmd := exec.Command(gitBash(t),
-			filepath.Join("..", "..", "scripts", "bench-guard.sh"),
+			repoScript(t, "bench-guard.sh"),
 			base, newFile, "10")
 		return cmd.Run()
 	}

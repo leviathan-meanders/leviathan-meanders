@@ -1,40 +1,30 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
 # watch-run.sh HARD_SECONDS IDLE_SECONDS LOGFILE -- COMMAND [ARGS...]:
-# run COMMAND under a watchdog, so a long step never stalls silently
-# (spec 00 REQ-00-134, E-143, TC-229). Output goes to LOGFILE; a copier
-# process copies it to standard output, so a stuck reader never stops
-# the checks. Past HARD_SECONDS, or with no log write for IDLE_SECONDS,
-# it freezes and stops the whole process tree (STOP, TERM, then KILL),
-# prints one WATCH FAIL line with the last log line, and exits 124
-# (hard) or 125 (idle). Else it exits with COMMAND's code, after it
-# stops any process COMMAND left behind; a limit or a signal stops
-# those too. Bad arguments exit 64 before anything runs. INT, TERM, or
-# HUP stop the tree (exit 130, 143, 129).
-# Example: watch-run.sh 1800 300 .cache/t2.log -- "$BASH" scripts/x.sh
-# Callers: one LOGFILE per run (two runs sharing one keep each other
-# alive), never the caller's own output. Tools that buffer into a file
-# look quiet, so IDLE sits above the longest normal silence. COMMAND
-# may exit 124 or 125 itself; trust the WATCH FAIL line. Background
-# jobs ignore INT, so the watchdog catches it.
-# Put LOGFILE under {CACHE_ROOT} (.cache/ in development): the temp
-# folder sits next to it, and a SIGKILL of the watchdog leaves it.
-# Limit: Git Bash cannot see a native grandchild (a test binary); it
-# ends at its own inner limit (spec 00 §3.1). On Linux COMMAND runs
-# under setsid, so its whole process group is signalled, and leftovers
-# are found only through that group. Git Bash has no groups, so there
-# a leftover is a recorded process whose parent is PID 1 or another
-# recorded one; such an orphan stays recorded while it runs. The tree
-# is recorded every 2 s and once more when the child is first seen to
-# have ended; this is best effort, so a process started and orphaned
-# between two records can still be missed on Git Bash.
+# run COMMAND under a watchdog (spec 00 REQ-00-134, E-143, TC-229).
+# Output goes to LOGFILE; a copier copies it to stdout, so a stuck
+# reader never stops the checks. Past HARD_SECONDS, or with no log write
+# for IDLE_SECONDS, it stops the whole tree (STOP, TERM, KILL), prints
+# one WATCH FAIL line with the last log line, and exits 124 (hard) or
+# 125 (idle); else COMMAND's code after stopping leftovers. Bad
+# arguments exit 64; INT, TERM, HUP stop the tree (130, 143, 129). With
+# WATCH_MAX=M (M >= HARD), a run past HARD whose log wrote in the last
+# WATCH_RECENT seconds (default 60, above any heartbeat gap) gets more
+# time, up to M; a stall still stops, and a hit limit is never a pass.
+# One LOGFILE per run, never the caller's output, under {CACHE_ROOT}
+# (the temp folder sits next to it). IDLE sits above the longest
+# normal silence. Trust the WATCH FAIL line.
+# Git Bash cannot see a native grandchild; it ends at its own inner
+# limit (spec 00 §3.1). Linux runs COMMAND under setsid and signals its
+# group. Git Bash has no groups: a leftover is a recorded process whose
+# parent is PID 1 or another recorded one (tree recorded every 2 s and
+# at child end; one orphaned between records can be missed).
 set -euo pipefail
 
-# Check interval, TERM-to-KILL grace, copier finish time (seconds), and
-# checks between two tree records (4 x 0.5 s = every 2 s).
+# Poll/grace/flush times (s) and polls per tree record (4 x 0.5 s = 2 s).
 readonly POLL=0.5 GRACE=5 FLUSH=5 RECORD_EVERY=4
 
-child="" copier="" log="" got_signal="" tmp="" root="" group=""
+child="" copier="" log="" got_signal="" watch_dir="" root="" group="" RECENT=""
 shown=0 own_group=0 ps_o=0 stopping=0
 known=()
 
@@ -51,8 +41,7 @@ usage() {
   exit 64
 }
 
-# is_limit VALUE: true for a whole number from 1 to 999999 with no
-# leading zero, so Bash never compares a number that is too long.
+# is_limit VALUE: true for 1..999999 with no leading zero.
 is_limit() {
   case "$1" in
     "" | *[!0-9]* | 0* | ???????*) return 1 ;;
@@ -60,13 +49,18 @@ is_limit() {
   return 0
 }
 
-# check_args ARGS...: refuse bad arguments before anything runs. The
-# log is created last, so a refused call leaves no file behind.
+# check_args ARGS...: refuse bad args before creating the log or running.
 check_args() {
   local tool
   [ "$#" -ge 5 ] || usage "too few arguments"
   is_limit "$1" || usage "HARD_SECONDS must be a whole number from 1"
   is_limit "$2" || usage "IDLE_SECONDS must be a whole number from 1"
+  if [ -n "${WATCH_MAX:-}" ]; then
+    is_limit "$WATCH_MAX" && ((WATCH_MAX >= $1)) ||
+      usage "WATCH_MAX must be a whole number from HARD_SECONDS"
+  fi
+  RECENT="${WATCH_RECENT:-60}"
+  is_limit "$RECENT" || usage "WATCH_RECENT must be a whole number from 1"
   [ -n "$3" ] || usage "LOGFILE is empty"
   [ "$4" = "--" ] || usage "the fourth argument must be --"
   [ -n "$5" ] || usage "COMMAND is empty"
@@ -85,11 +79,10 @@ check_args() {
   fi
 }
 
-# log_changed: true when the log was written since the last call. A
-# time stamp check against a mark file starts no extra process.
+# log_changed: true if log is newer than mark file (no extra process).
 log_changed() {
-  [ "$log" -nt "$tmp/mark" ] || return 1
-  echo x > "$tmp/mark"
+  [ "$log" -nt "$watch_dir/mark" ] || return 1
+  echo x > "$watch_dir/mark"
 }
 
 # ps_table: print "PID PPID PGID" per process. Linux ps takes -o. Git
@@ -109,11 +102,10 @@ ps_table() {
     }' || true
 }
 
-# tree_of PIDS...: print the given PIDs and every descendant, each
-# once, so a strange table cannot loop.
+# tree_of PIDS...: print given PIDs and all descendants once (no loops).
 tree_of() {
-  ps_table | awk -v roots="$*" '
-    $1 != $2 { kids[$2] = kids[$2] " " $1 }
+  ps_table | awk -v roots="$*" -v self="$$" '
+    $1 != $2 { if ($2 != self) kids[$2] = kids[$2] " " $1 }
     END {
       n = split(roots, queue, " ")
       for (i = 1; i <= n; i++) seen[queue[i]] = 1
@@ -127,15 +119,14 @@ tree_of() {
     }' || printf '%s\n' "$@"
 }
 
-# job_running PID: true while Bash's own job table lists PID, so a new
-# process that reused the PID never matches. No extra process starts.
+# job_running PID: true while Bash's job table lists PID (spares reuse).
 job_running() {
   local p
   [ -n "$1" ] || return 1
-  jobs -rp > "$tmp/jobs" 2>/dev/null
+  jobs -rp > "$watch_dir/jobs" 2>/dev/null
   while IFS= read -r p; do
     [ "$p" != "$1" ] || return 0
-  done < "$tmp/jobs"
+  done < "$watch_dir/jobs"
   return 1
 }
 
@@ -148,8 +139,8 @@ child_running() { job_running "$child"; }
 signal_all() {
   local sig="$1" p
   shift
-  if [ "$own_group" = 1 ] && child_running; then
-    kill "-$sig" -- "-$child" 2>/dev/null || true
+  if [ "$own_group" = 1 ]; then
+    if child_running; then kill "-$sig" -- "-$child" 2>/dev/null || true; fi
   fi
   for p in "$@"; do
     case "$p" in "" | *[!0-9]*) continue ;; esac
@@ -167,8 +158,7 @@ alive() {
   done
 }
 
-# freeze_tree ROOTS...: STOP the tree and read it again, up to 5 rounds,
-# until it stops growing, so nothing forks past the stop. Prints PIDs.
+# freeze_tree ROOTS...: STOP and re-read up to 5 rounds until stable; print.
 freeze_tree() {
   local round n pids=()
   mapfile -t pids < <(tree_of "$@")
@@ -181,8 +171,7 @@ freeze_tree() {
   printf '%s\n' "${pids[@]}"
 }
 
-# stop_tree ROOTS...: freeze the tree, send TERM and CONT, wait up to
-# GRACE seconds, then KILL every one left and any child it started.
+# stop_tree ROOTS...: freeze, TERM+CONT, wait GRACE s, then KILL leftovers.
 stop_tree() {
   local i pids=() left=()
   mapfile -t pids < <(freeze_tree "$@")
@@ -197,8 +186,7 @@ stop_tree() {
   signal_all KILL "${pids[@]}"
 }
 
-# wait_for SECONDS PID: wait up to SECONDS while job PID runs, in
-# quarter-second steps; return 1 if it still runs at the end.
+# wait_for SECONDS PID: wait up to SECONDS in 0.25 s steps; 1 if still up.
 wait_for() {
   local i
   for ((i = 0; i < $1 * 4; i++)); do
@@ -216,12 +204,11 @@ wait_gone() {
   wait "$child" 2>/dev/null || true
 }
 
-# finish_copier: the copier ends soon after the child (tail --pid). It
-# gets FLUSH seconds, then KILL, so a stuck reader delays exit little.
+# finish_copier: give copier FLUSH s to end after child, then KILL & reap.
 finish_copier() {
   [ -n "$copier" ] || return 0
   wait_for "$FLUSH" "$copier" || kill -KILL "$copier" 2>/dev/null || true
-  wait "$copier" 2>/dev/null || true
+  if wait_for "$GRACE" "$copier"; then wait "$copier" 2>/dev/null || true; fi
   copier=""
 }
 
@@ -261,19 +248,22 @@ reap_leftovers() {
  the watchdog stopped them."
 }
 
-# cleanup: on any exit, stop the child tree and the copier if they
-# still run, and remove the temp folder, so nothing is left behind.
+# cleanup: stop and reap child/copier if running, then remove temp folder.
 cleanup() {
-  if child_running; then stop_tree "$child"; fi
+  if child_running; then
+    stop_tree "$child"
+    wait_gone || true
+  fi
+  child=""
   if job_running "$copier"; then
     kill -KILL "$copier" 2>/dev/null || true
+    if wait_for "$GRACE" "$copier"; then wait "$copier" 2>/dev/null || true; fi
   fi
-  if [ -n "$tmp" ]; then rm -rf "$tmp" 2>/dev/null || true; fi
+  copier=""
+  if [ -n "$watch_dir" ]; then rm -rf "$watch_dir" 2>/dev/null || true; fi
 }
 
-# on_signal NAME CODE: the watchdog was asked to stop; stop the tree
-# and any leftover. During give_up the signal is only noted, so the
-# limit report wins.
+# on_signal NAME CODE: stop tree/leftovers; during give_up only record it.
 on_signal() {
   if [ "$stopping" = 1 ]; then
     got_signal="$1"
@@ -281,11 +271,13 @@ on_signal() {
   fi
   stopping=1
   trap '' INT TERM HUP
-  if child_running; then stop_tree "$child"; fi
+  if child_running; then
+    stop_tree "$child"
+    wait_gone || true
+  fi
   child=""
   reap_leftovers
   cleanup
-  copier=""
   say "WATCH STOP: the watchdog got $1, so it stopped the command."
   exit "$2"
 }
@@ -322,20 +314,26 @@ give_up() {
 }
 
 # watch_child HARD IDLE: check the limits until the child ends, then
-# exit with its code. SECONDS counts whole seconds, so a limit is hit
-# only after its full time, never early; a child that ended during
-# the sleep keeps its own exit code. The tree is recorded once more
-# when the child is first seen to have ended, before it is collected,
-# so a command that ends fast still has its leftovers found.
+# exit with its code (whole SECONDS, so no limit hits early). Only a
+# log written in the last RECENT (WATCH_RECENT) seconds earns the
+# extension; its own EXTEND line never counts. The tree is recorded
+# again when the child ends, so fast leftovers are still found.
 watch_child() {
-  local polls=0 begin=$SECONDS last_change=$SECONDS code=0
+  local polls=0 begin=$SECONDS last_change=$SECONDS code=0 limit=$1
   while child_running; do
     sleep "$POLL"
     child_running || break
     polls=$((polls + 1))
     if [ "$((polls % RECORD_EVERY))" -eq 1 ]; then record_tree; fi
     if log_changed; then last_change=$SECONDS; fi
-    if ((SECONDS - begin > $1)); then give_up hard "$1"; fi
+    if ((SECONDS - begin > limit)); then
+      ((limit < ${WATCH_MAX:-0} && SECONDS - last_change <= RECENT)) ||
+        give_up hard "$limit"
+      limit=$WATCH_MAX
+      echo "WATCH EXTEND: past $1 seconds and still writing;" \
+        "limit raised to $limit seconds." >> "$log"
+      echo x > "$watch_dir/mark"
+    fi
     if ((SECONDS - last_change > $2)); then give_up idle "$2"; fi
   done
   record_tree
@@ -379,8 +377,8 @@ main() {
   shift 4
   shown=$(wc -c < "$log") || shown=0
   shown=$((shown + 0))
-  tmp=$(mktemp -d "$log.watch.XXXXXX")
-  echo x > "$tmp/mark"
+  watch_dir=$(mktemp -d "$log.watch.XXXXXX")
+  echo x > "$watch_dir/mark"
   if ps -e -o pid= >/dev/null 2>&1; then ps_o=1; fi
   case "$(uname -s)" in
     CYGWIN* | MINGW* | MSYS*) ;;

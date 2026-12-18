@@ -44,7 +44,7 @@ your hand goes straight to the right drawer.
 - Use pinned host memory for async copies.
 - Use short CUDA slices, under 2 ms each, so the UI stays smooth.
 - Record and wait on every stream before freeing memory.
-- Keep at most 3.8 GB of VRAM in use at once.
+- Keep at most 4 GB of VRAM in use at once.
 - Leave 1.5 GB VRAM free when OBS or a DAW is running.
 
 ## 4. Latency budgets

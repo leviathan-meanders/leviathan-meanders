@@ -31,7 +31,17 @@ b1=""
 b2=""
 c1=""
 c2=""
-trap 'rm -rf "$b1" "$b2" "$c1" "$c2"' EXIT
+cleaned=0
+cleanup() {
+  if [ "$cleaned" = 1 ]; then return 0; fi
+  cleaned=1
+  trap '' INT TERM HUP
+  rm -rf "$b1" "$b2" "$c1" "$c2"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+trap 'exit 129' HUP
 b1="$(mktemp "$cache_root/repro-1.XXXXXX")"
 b2="$(mktemp "$cache_root/repro-2.XXXXXX")"
 c1="$(mktemp -d "$cache_root/repro-c1.XXXXXX")"

@@ -18,6 +18,14 @@ Every box we bring into the kitchen must be allowed and inspected.
   source URL.
 - A CycloneDX SBOM is generated for each release.
 - No known critical or high CVE is introduced.
+- The dependency scan is clean: `govulncheck` for Go, `cargo audit`
+  and `cargo deny` for Rust, and the UI lockfile audit, each reading
+  the pinned advisory database.
+- No diamond dependency: one library is never pulled in at two
+  versions (two paths in the graph meeting at different versions of
+  the same module or crate). The lockfile names one version; a
+  duplicate is a finding unless a written reason names why both are
+  needed.
 - The build is reproducible from a clean clone.
 - No package manager from a banned runtime is used.
 - A license change needs the owner's written approval.

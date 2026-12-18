@@ -6,13 +6,21 @@ then superseded by ADR-0020 (2026-12-13) which runs all Tier 3 heavy
 tests on nightly and release while keeping the red-`main` freeze on
 the latest heavy run on `main`, and adds `@stryker-mutator/core` for
 TypeScript mutation testing; item 4's `Fixes #N` close, reopen on
-repeat, and the no-repository-cause re-run and owner close (E-97) stay,
-as does every other item; item 9 is amended (2026-12-13, L-039): commits
-and pushes use the Medium path-scoped profile across 44 skills (38
-reviewers: 6 canaries + needed subset of the other 32), while releases
-and fail-closed changes require all 44 skills (spec 00 §3.2,
-REQ-00-112); item 8 now names 38 reviewers; item 5 needs a full nightly
-or hand-started run on the exact commit, and a push run does not count
+repeat, and the no-repository-cause re-run stay (amended 2026-12-15:
+an agent closes no-repository-cause issues on the owner's behalf after
+a passing heavy run on `main`; see `CLAUDE.md` §14 and
+`specs/00-gates.md` E-97), as does every other item; item 9 is amended
+(2026-12-13, L-039; gate A1A9, 2026-12-16): commits
+and pushes use the Medium path-scoped profile across 52 skills (46
+reviewers: 14 canaries + needed subset of the other 32; the four
+canaries added 2026-12-15, `spec-depth-review` added 2026-12-16, and `consistency-review`,
+`worked-example-review`, and `unfinished-work-review` added later that
+day),
+while releases
+and fail-closed changes require all 52 skills (spec 00 §3.2,
+REQ-00-112); item 8 now names 46 reviewers; item 5 needs a full nightly
+or hand-started run on the exact commit, and a push run does not count.
+
 Date: 2026-12-10
 Decided by: Owner
 Numbering: ADR numbers 0012 to 0017 are reserved for planned
@@ -83,7 +91,10 @@ health inspection. It does not deep-clean between every plate.
    repository cause, as spec 00 §3.9.1 defines it, gets one re-run of
    that job and an owner alert; an issue holding only such failures
    since it last opened is closed only by the owner, and the release
-   gate keeps releases safe (spec 00 §3.9.1, E-97). An issue that
+   gate keeps releases safe (spec 00 §3.9.1, E-97; amended 2026-12-15
+   in `CLAUDE.md` §14 and `specs/00-gates.md` E-97 so an agent closes
+   no-repository-cause issues on the owner's behalf after a passing
+   heavy run on `main`). An issue that
    opens mid-step is fixed right after that step is pushed.
 5. **An official release is a hard block on everything.** Every skill,
    every tier, every Tier 3 job, and every CI and Security workflow
@@ -104,9 +115,9 @@ health inspection. It does not deep-clean between every plate.
    after each CUDA run and does not wait for a yes.
 7. **No second test machine.** No Dell, no rented VM, no self-hosted
    runner.
-8. **Reviewers only read.** They run no tests or builds. The 6
+8. **Reviewers only read.** They run no tests or builds. The 14
    canaries start first; the needed subset of the other 32 starts only
-   after all six pass (`lm-gate needed`).
+   after all fourteen pass (`lm-gate needed`).
    The author gives them the fast-check
    results for the frozen tree; heavy evidence is checked at release.
    Untrusted code (a fork pull request, or a new or updated
@@ -116,11 +127,14 @@ health inspection. It does not deep-clean between every plate.
    Pinned tool binaries (spec 00 REQ-00-088) follow their own SHA-256
    pin rules.
 9. **Every skill hard-blocks,** including each domain skill whose area
-   a change touches. Amended 2026-12-13 by the owner (L-039): commits and
-   pushes use path-scoped Medium triggers across the 44 skills (6 fixed
-   canaries plus needed area reviewers, routing routine checks to fast
-   models); releases and fail-closed trees still require all 44 skills
-   (spec 00 §3.2, REQ-00-112).
+   a change touches. Amended 2026-12-13 by the owner (L-039) and
+   2026-12-16 (gate A1A9, `spec-depth-review` added as the 11th canary,
+   and the three quality canaries `consistency-review`,
+   `worked-example-review`, and `unfinished-work-review` added later
+   that day): commits and pushes use path-scoped Medium triggers across
+   the 52 skills (14 fixed canaries plus needed area reviewers, routing
+   routine checks to fast models); releases and fail-closed trees still
+   require all 52 skills (spec 00 §3.2, REQ-00-112).
 10. **Lean 4 joins the languages, for proofs only,** in `proofs/`.
     Lean proves an algorithm's math; Kani checks that the Rust code
     cannot panic, overflow, or read out of bounds, for the FFI entry
@@ -128,16 +142,16 @@ health inspection. It does not deep-clean between every plate.
     (spec 01 lists the owner-approved exclusions). Every tool of the
     spec 00 §3.4 Build pins row (REQ-00-088), Lean, Kani, and the
     clang tools included, is pinned by version and SHA-256.
-
 11. **A release packages exactly what passed.** `lm-gate release` checks
     that the tag, HEAD, and the clean working tree match, and records
     the approved commit. Packaging builds that commit, never the
     working tree, and `lm-gate release --after` checks the result
     against the record and the tag. A failure leaves nothing in the
-    release folder. Spec 10 owns the packaging steps; packaging and
-    `lm-gate release --after` are built only after spec 10 is
-    approved. Before the first release, commits older than the receipt
-    baselines are exempt from what they could not carry and are named.
+    release folder. Spec 28 (old 10) owns the packaging steps;
+    packaging and `lm-gate release --after` are built only after
+    spec 28 (old 10) is approved. Before the first release, commits
+    older than the receipt baselines are exempt from what they could
+    not carry and are named.
 
 Spec 00 owns the exact rules (§3.1, §3.2, §3.3, §3.4, §3.5, §3.9.1,
 §3.9.2).
@@ -168,7 +182,9 @@ Spec 00 owns the exact rules (§3.1, §3.2, §3.3, §3.4, §3.5, §3.9.1,
   it; since Brick E2a (spec 00 E-88), only a run whose
   commit contains the fix does. An issue whose failures since it last
   opened all have no repository cause, as spec 00 §3.9.1 defines it,
-  is closed only by the owner (E-97).
+  is closed only by the owner (E-97; amended 2026-12-15 in `CLAUDE.md`
+  §14 and `specs/00-gates.md` E-97: an agent closes such issues on the
+  owner's behalf after a passing heavy run on `main`).
 - `docs/hard-block-matrix.md`: "Heavy-run failure blocks all" becomes
   "blocks the release".
 - The heavy scripts gain a refusal on the developer PC (Baby Step 4b).

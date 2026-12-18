@@ -7,20 +7,39 @@ import (
 )
 
 // This file is the one skill list (spec 00 §3.2, REQ-00-112). Every
-// commit runs the 6 pin builders, the 6 core canaries, and path-scoped
+// commit runs the 6 pin builders, the 14 canaries, and path-scoped
 // follow-on reviewers (Medium profile; owner decision, 2026-12-13),
-// keeping all 44 skills required for releases or fail-closed paths.
+// keeping all 52 skills required for releases or fail-closed paths.
 // A change to CUDA code, a changed link, or a change whose paths cannot
 // be trusted or read also needs the misra-safety-rules/review record.
 //
-// Example: a typo fix in docs/user-manual.md needs 14 skills (6
-// builders, 6 canaries, documentation, operator-ux-review).
+// Example: a typo fix in docs/user-manual.md needs 22 skills (6
+// builders, 14 canaries, documentation, operator-ux-review).
 
 // processSkills run alongside domain skills (spec 00 §3.2).
 var processSkills = []string{"separation-of-concerns", "documentation"}
 
+// specDepthSkill is the spec reviewer gate A1A9 added (owner,
+// 2026-12-16): it reads every spec file in full on every change.
+const specDepthSkill = "spec-depth-review"
+
+// qualityCanaries are the three mandatory canaries the owner added
+// later on 2026-12-16 to catch messy agent work (spec 00 REQ-00-167):
+// drift between files, wrong worked examples, and unfinished work.
+var qualityCanaries = []string{
+	"consistency-review", "unfinished-work-review",
+	"worked-example-review",
+}
+
+// canaryAddSkills are the four mandatory canaries the owner added on
+// 2026-12-15 (spec 00 §3.2): woken on every change, strong model.
+var canaryAddSkills = []string{
+	"best-practices-review", "reuse-before-build",
+	"stability-review", "tech-debt-review",
+}
+
 // domainSkills are the other 24 skill folders in .opencode/skills/.
-// TestSkillMapCoversEverySkill keeps the 44 equal to the folders.
+// TestSkillMapCoversEverySkill keeps the 52 equal to the folders.
 var domainSkills = []string{
 	"accessibility-i18n-review", "api-contract-review",
 	"caching-consistency-review", "candidate-evolution",
@@ -39,9 +58,27 @@ var domainSkills = []string{
 // misraReview is the one allowed second record for a skill (§3.3).
 const misraReview = "misra-safety-rules/review"
 
-// allSkills lists every skill the gate knows: the 18, the 2 process
-// skills, and the 24 domain skills, 44 in all.
+// allSkills lists every skill the gate knows: the 48 of gate A1A8 and
+// spec-depth-review and the three quality canaries, 52 in all. A
+// release or fail-closed change needs every one (spec 00 REQ-00-005,
+// REQ-00-024, REQ-00-026).
 func allSkills() []string {
+	out := append(gateA1A8Skills(), specDepthSkill)
+	return append(out, qualityCanaries...)
+}
+
+// gateA1A8Skills is the 48 skills gate A1A8 knew: the 44 skills of
+// gate A1A7 plus the four canaries added for A1A8. A test keeps it at
+// 48.
+func gateA1A8Skills() []string {
+	return append(gateA1A7Skills(), canaryAddSkills...)
+}
+
+// gateA1A7Skills is the 44 skills gates A1A6 and A1A7 knew: every
+// skill except the eight canaries added after gate A1A7 (the four
+// for A1A8, spec-depth-review, and the three quality canaries). A
+// test keeps it at 44.
+func gateA1A7Skills() []string {
 	out := append([]string{}, skillNames...)
 	return append(append(out, processSkills...), domainSkills...)
 }

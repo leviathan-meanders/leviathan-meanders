@@ -1,0 +1,5 @@
+# rumdl config (spec 00 REQ-00-154). Markdown docs have no line or
+# length limit (rulebook hard law 1), so MD013 is off; every other
+# default rule applies.
+[global]
+disable = ["MD013"]

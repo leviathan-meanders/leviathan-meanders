@@ -16,8 +16,8 @@ func TestRequiredSkillsExactLimits(t *testing.T) {
 	for i := range many {
 		many[i] = "docs/a.md"
 	}
-	if got := requiredSkills(many); len(got) != 13 {
-		t.Fatalf("%d plain docs paths need 13 skills: %d",
+	if got := requiredSkills(many); len(got) != 21 {
+		t.Fatalf("%d plain docs paths need 21 skills: %d",
 			maxNeedPaths, len(got))
 	}
 	long := strings.Repeat("a", maxNeedPath)
@@ -27,10 +27,10 @@ func TestRequiredSkillsExactLimits(t *testing.T) {
 	// A path in no review domain wakes the security and defect
 	// reviewers (REQ-00-133).
 	got := requiredSkills([]string{long})
-	if len(got) != 14 || got[misraReview] != "" ||
+	if len(got) != 22 || got[misraReview] != "" ||
 		got["security-review"] == "" ||
 		got["defect-hunting-review"] == "" {
-		t.Fatalf("a %d-byte unknown path needs 14 skills: %d",
+		t.Fatalf("a %d-byte unknown path needs 22 skills: %d",
 			maxNeedPath, len(got))
 	}
 }

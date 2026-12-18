@@ -10,23 +10,24 @@ import (
 	"testing"
 )
 
-// TC-165, TC-166: A1A7 domain-scoped skill selection.
+// TC-165, TC-166, TC-277: A1A7 domain-scoped skill selection and
+// REQ-00-167 quality canaries.
 func TestRequiredSkillsScoped(t *testing.T) {
 	t.Parallel()
 	empty := requiredSkills([]string{})
-	if len(empty) != 12 {
-		t.Fatalf("empty change needs 12 skills, got %d: %v",
+	if len(empty) != 20 {
+		t.Fatalf("empty change needs 20 skills, got %d: %v",
 			len(empty), keys(empty))
 	}
 	docs := requiredSkills([]string{"docs/user-manual.md"})
-	if len(docs) != 14 || docs["documentation"] == "" ||
+	if len(docs) != 22 || docs["documentation"] == "" ||
 		docs["operator-ux-review"] == "" ||
 		docs["security-review"] != "" ||
 		docs["database-review"] != "" {
 		t.Fatalf("docs user-manual scope mismatch: %v", keys(docs))
 	}
 	readme := requiredSkills([]string{"README.md"})
-	if len(readme) != 13 || readme["documentation"] == "" ||
+	if len(readme) != 21 || readme["documentation"] == "" ||
 		readme["operator-ux-review"] != "" ||
 		readme["wordpress-connector-review"] != "" ||
 		readme["xenforo-connector-review"] != "" {
@@ -34,7 +35,7 @@ func TestRequiredSkillsScoped(t *testing.T) {
 	}
 	code := requiredSkills([]string{"internal/gate/text.go"})
 	// Gate tooling is not app architecture (A1A7, REQ-00-133).
-	if len(code) != 17 || code["security-review"] == "" ||
+	if len(code) != 25 || code["security-review"] == "" ||
 		code["architecture-review"] != "" ||
 		code["frontend-state-review"] != "" ||
 		code["database-review"] != "" ||
@@ -54,10 +55,18 @@ func TestRequiredSkillsScoped(t *testing.T) {
 		wp["xenforo-connector-review"] != "" {
 		t.Fatalf("wp-plugin scope mismatch: %v", keys(wp))
 	}
+	for _, q := range []string{"consistency-review",
+		"unfinished-work-review", "worked-example-review"} {
+		if empty[q] == "" || docs[q] == "" || code[q] == "" ||
+			modelTier(q) != "strong" {
+			t.Fatalf("quality canary %s: need=%q/%q/%q tier=%q",
+				q, empty[q], docs[q], code[q], modelTier(q))
+		}
+	}
 }
 
-// TC-167, E-100: a CUDA path fails closed to all 44 skills plus
-// misra-safety-rules/review (45 records total).
+// TC-167, E-100: a CUDA path fails closed to all 52 skills plus
+// misra-safety-rules/review (53 records total).
 func TestRequiredSkillsCuda(t *testing.T) {
 	t.Parallel()
 	for _, changed := range [][]string{
@@ -66,9 +75,9 @@ func TestRequiredSkillsCuda(t *testing.T) {
 		{"sub/kernel.cuh"},
 	} {
 		need := requiredSkills(changed)
-		if len(need) != 45 ||
+		if len(need) != 53 ||
 			!strings.Contains(need[misraReview], "is CUDA code") {
-			t.Errorf("%v CUDA need = %d, want 45 with MISRA (%q)",
+			t.Errorf("%v CUDA need = %d, want 53 with MISRA (%q)",
 				changed, len(need), need[misraReview])
 		}
 	}
@@ -78,7 +87,7 @@ func TestRequiredSkillsCuda(t *testing.T) {
 }
 
 // E-101: a path that cannot be trusted may be CUDA code on Windows,
-// so it fails closed to all 44 skills + MISRA.
+// so it fails closed to all 52 skills + MISRA.
 func TestRequiredSkillsDoubtNeedsMisra(t *testing.T) {
 	t.Parallel()
 	cases := map[string]string{
@@ -95,7 +104,7 @@ func TestRequiredSkillsDoubtNeedsMisra(t *testing.T) {
 	}
 	for p, want := range cases {
 		need := requiredSkills([]string{".github/x.yml", p})
-		if len(need) != 45 || !strings.Contains(need[misraReview], want) {
+		if len(need) != 53 || !strings.Contains(need[misraReview], want) {
 			t.Errorf("%q: MISRA reason %q lacks %q (n=%d)", p,
 				need[misraReview], want, len(need))
 		}
@@ -103,25 +112,25 @@ func TestRequiredSkillsDoubtNeedsMisra(t *testing.T) {
 }
 
 // TC-169, E-101: unknown paths, links, and too many paths fail closed
-// to all 44 skills + MISRA.
+// to all 52 skills + MISRA.
 func TestRequiredSkillsFailClosed(t *testing.T) {
 	t.Parallel()
 	need := requiredSkills(nil)
-	if len(need) != 45 || need[misraReview] != needAll {
-		t.Fatalf("unknown paths need 44 skills and the MISRA review, "+
+	if len(need) != 53 || need[misraReview] != needAll {
+		t.Fatalf("unknown paths need 52 skills and the MISRA review, "+
 			"got %d", len(need))
 	}
 	many := make([]string, maxNeedPaths+1)
 	for i := range many {
 		many[i] = "docs/a.md"
 	}
-	if got := requiredSkills(many); len(got) != 45 ||
+	if got := requiredSkills(many); len(got) != 53 ||
 		!strings.Contains(got[misraReview], "not checked one by one") {
-		t.Fatalf("too many paths must need all 45: %d", len(got))
+		t.Fatalf("too many paths must need all 53: %d", len(got))
 	}
 }
 
-// TC-168: the skill list holds exactly the 44 skill folders, so a new
+// TC-168: the skill list holds exactly the 52 skill folders, so a new
 // skill folder cannot be left out of the gate.
 func TestSkillMapCoversEverySkill(t *testing.T) {
 	t.Parallel()
@@ -142,8 +151,8 @@ func TestSkillMapCoversEverySkill(t *testing.T) {
 	if !slices.Equal(disk, have) {
 		t.Fatalf("skill folders %v\nlist %v", disk, have)
 	}
-	if len(have) != 44 || len(slices.Compact(slices.Clone(have))) != 44 {
-		t.Fatalf("the list must hold 44 different skills, got %d",
+	if len(have) != 52 || len(slices.Compact(slices.Clone(have))) != 52 {
+		t.Fatalf("the list must hold 52 different skills, got %d",
 			len(have))
 	}
 }
@@ -264,16 +273,16 @@ func TestRequiredForLinkNeedsMisra(t *testing.T) {
 		idx := &Index{Changed: []string{"docs/l"},
 			Modes: map[string]string{"docs/l": m}}
 		need := requiredFor(idx)
-		if len(need) != 45 || !strings.Contains(need[misraReview], "link") {
-			t.Errorf("mode %s need=%d, want 45 with link MISRA", m,
+		if len(need) != 53 || !strings.Contains(need[misraReview], "link") {
+			t.Errorf("mode %s need=%d, want 53 with link MISRA", m,
 				len(need))
 		}
 		old := &Index{Changed: []string{"docs/l"},
 			oldLinks: map[string]bool{"docs/l": true}}
 		oldNeed := requiredFor(old)
-		if len(oldNeed) != 45 ||
+		if len(oldNeed) != 53 ||
 			!strings.Contains(oldNeed[misraReview], "link") {
-			t.Errorf("old mode %s need=%d, want 45 with link MISRA", m,
+			t.Errorf("old mode %s need=%d, want 53 with link MISRA", m,
 				len(oldNeed))
 		}
 	}

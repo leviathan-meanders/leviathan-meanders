@@ -22,7 +22,15 @@ It is the plain-English audit trail for Baby Step 2.
 | Skills from the merge | 40 |
 | Process skills added later (`documentation`, `separation-of-concerns`) | 2 |
 | Owner-added after the merge (`scalability-review`, `wordpress-connector-review`) | 2 |
-| Final skills in `.opencode/skills/` | 44 |
+| Owner-added mandatory canaries after the merge (`best-practices-review`, `tech-debt-review`, `stability-review`, `reuse-before-build`, `spec-depth-review`, `consistency-review`, `worked-example-review`, `unfinished-work-review`) | 8 |
+| Final skills in `.opencode/skills/` | 52 |
+
+After the merge, the owner added four mandatory canaries on 2026-12-15
+(`best-practices-review`, `tech-debt-review`, `stability-review`,
+`reuse-before-build`), then `spec-depth-review` and three quality
+canaries (`consistency-review`, `worked-example-review`,
+`unfinished-work-review`) on 2026-12-16. They were
+not merged from a source set.
 
 ## Leviathan skills
 
@@ -113,7 +121,7 @@ These pairs did the same job, so they became one skill:
 | `/srv/data` paths | `storage-backup-review` | `../leviathan-meanders-vault/` and `./.cache/` |
 | XenForo PHP add-on | `xenforo-connector-review` | Read-only REST sync in `mod_telemetry` plus PHP 8.3+ human-approved links in `xenforo-addon/` |
 
-## The two non-skill files
+## The three non-skill files
 
 - `.claude/hooks/block-unsafe-git.sh` blocks force push and hook
   bypasses. Its rules already live in `strict-language-rules`, and the

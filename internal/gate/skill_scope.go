@@ -19,7 +19,11 @@ type NeededSkill struct {
 var strongReviewers = map[string]bool{
 	"spec-compliance-review": true, "code-review": true,
 	"adversarial-review": true, "security-review": true,
-	misraReview: true,
+	"best-practices-review": true, "reuse-before-build": true,
+	"stability-review": true, "tech-debt-review": true,
+	specDepthSkill: true, misraReview: true,
+	"consistency-review": true, "unfinished-work-review": true,
+	"worked-example-review": true,
 }
 
 func modelTier(name string) string {
@@ -181,21 +185,15 @@ func addPathSkills(need map[string]string, p string) {
 	}
 }
 
-// extraCodeKinds names code files that IsSource misses: Lean proofs
-// (spec 00 §3.2 names Lean and Starlark as code).
-var extraCodeKinds = []string{".lean"}
-
 // isCodeFile is the one definition of "a code file" for the review
 // domains (spec 00 §3.2, REQ-00-133): the gate's source list
-// (IsSource, which holds BUCK), plus the codeKinds it lacks (.c, .js,
-// .mjs, .cjs) and extraCodeKinds (.lean). Every "any code" rule uses
-// it, so a language added to IsSource reaches every such reviewer at
-// once.
+// (IsSource, which holds BUCK), plus the codeKinds it lacks (.js,
+// .mjs, .cjs). Every "any code" rule uses it, so a language added to
+// IsSource reaches every such reviewer at once.
 // Example: "BUCK", "a.go", and "proofs/a.lean" are; "a.md" is not.
 func isCodeFile(p string) bool {
 	lp := strings.ToLower(p)
-	return IsSource(p) || hasAnySuffix(lp, codeKinds) ||
-		hasAnySuffix(lp, extraCodeKinds)
+	return IsSource(p) || hasAnySuffix(lp, codeKinds)
 }
 
 // isPlainDoc reports whether p is a plain document (docKinds: .md,
@@ -235,11 +233,58 @@ func pathReviewers(p string) []string {
 	return out
 }
 
+// isSpecTreePath reports whether p is a tracked file under specs/.
+// Example: "specs/00-gates.md" and "Specs/a" are; "docs/a.md" is not.
+func isSpecTreePath(p string) bool {
+	return strings.HasPrefix(strings.ToLower(p), "specs/")
+}
+
+// specReadPaths lists every path spec-depth-review must read: every
+// changed path plus every tracked specs/ file. It returns nil only
+// when the change is unknown, so that reviewer reads the whole change.
+// A known change with no path to read returns an empty non-nil slice.
+func specReadPaths(idx *Index) []string {
+	if idx == nil || idx.Changed == nil {
+		return nil
+	}
+	seen := map[string]bool{}
+	out := make([]string, 0, len(idx.Changed))
+	add := func(p string) {
+		if p == "" || seen[p] {
+			return
+		}
+		seen[p] = true
+		out = append(out, p)
+	}
+	for _, p := range idx.Changed {
+		add(p)
+	}
+	for p := range idx.Paths {
+		if isSpecTreePath(p) {
+			add(p)
+		}
+	}
+	for _, e := range idx.Entries {
+		if isSpecTreePath(e.Path) {
+			add(e.Path)
+		}
+	}
+	if len(out) == 0 {
+		return []string{}
+	}
+	sort.Strings(out)
+	return out
+}
+
 // NeededPaths maps each needed reviewer to the changed paths it must
 // read (REQ-00-133). The canaries, and every reviewer of a full or
-// fail-closed sweep, read the whole change: nil means every path.
-// Pinned builders read nothing. Example: the documentation reviewer
-// of a Go and Markdown change reads only the Markdown.
+// fail-closed sweep, read the whole change: nil means every path. The
+// one exception is spec-depth-review, which reads every tracked
+// specs/ file plus every changed path. Pinned builders read nothing.
+// Example: for internal/gate/text_test.go and docs/user-manual.md,
+// documentation reads only docs/user-manual.md; for
+// internal/gate/text.go and docs/user-manual.md, security-review
+// reads only internal/gate/text.go while documentation reads both.
 func NeededPaths(idx *Index, full bool) map[string][]string {
 	need := requiredFor(idx)
 	whole := full || misraWhy(idx) != ""
@@ -248,6 +293,10 @@ func NeededPaths(idx *Index, full bool) map[string][]string {
 	}
 	out := map[string][]string{}
 	for name := range need {
+		if name == specDepthSkill {
+			out[name] = specReadPaths(idx)
+			continue
+		}
 		if !builderNames[name] && (whole || canaryNames[name] ||
 			name == misraReview) {
 			out[name] = nil
@@ -278,7 +327,7 @@ func waveRank(w string) int {
 }
 
 // NeededSkills returns the ordered list of skills needed for idx, or the
-// full 44-skill sweep when full is true.
+// full 52-skill sweep when full is true.
 func NeededSkills(idx *Index, full bool) []NeededSkill {
 	need := requiredFor(idx)
 	if full {

@@ -25,9 +25,9 @@ hook. `n/a` means the rule does not apply to this repository.
 | Zero suppressions | yes | yes | yes | gate |
 | No secrets or private domains | yes | yes | yes | gate |
 | Apache-2.0 license and headers | yes | yes | yes | gate |
-| Dependency license whitelist | yes | yes | planned | later |
-| SBOM | yes | yes | planned | later |
-| Known-vulnerability scan | yes | yes | `govulncheck` | ci |
+| Dependency license whitelist | yes | yes | Go allowed-licence check in `scripts/heavy-scan.sh sbom` (`heavy-scans.yml`); Rust/TypeScript licences and full release-gate blocking planned | nightly (Rust/TS, release gate: later) |
+| SBOM | yes | yes | Go CycloneDX SBOM via `scripts/heavy-scan.sh sbom` (`heavy-scans.yml`); Rust/TypeScript SBOM and full release-gate blocking planned | nightly (Rust/TS, release gate: later) |
+| Known-vulnerability scan | yes | yes | `govulncheck` (`security.yml`) and `osv-scanner` over lockfiles via `scripts/heavy-scan.sh vulns` (`heavy-scans.yml`) | ci, nightly |
 | Code security scan | yes | yes | CodeQL | ci |
 | Benchmarks on hot paths | yes | yes | matcher only | nightly (10% guard in full nightly/release runs) |
 | One branch, no force-push | yes | yes | yes | policy |
@@ -36,7 +36,7 @@ hook. `n/a` means the rule does not apply to this repository.
 | Rust safety evidence (clippy, deny, audit, fuzz, mutants, Miri, Kani) | no | no | planned: fast checks at commit, heavy checks nightly and at release (ADR-0018, ADR-0020) | later |
 | MISRA C++:2023 (rule-mapped clang-tidy profile plus the misra-safety-rules review) | no | yes | planned: every commit that changes CUDA code, a changed link or submodule, a doubtful path, or an unknown change (ADR-0018) | later |
 | Lean 4 proofs build with no gaps | no | no | planned: commit and release (ADR-0018) | later |
-| Official release needs every test, skill, and proof green | no | no | planned: `lm-gate release` before GoReleaser (4b), after a full nightly or hand-started run on the exact commit; packaging after spec 10 (ADR-0018) | later |
+| Official release needs every test, skill, and proof green | no | no | planned: `lm-gate release` before GoReleaser (4b), after a full nightly or hand-started run on the exact commit; packaging after spec 28 (ADR-0018) | later |
 | CUDA compute-sanitizer and MC/DC | no | yes | planned, local GPU | later |
 | WSL banned; children run with `"$BASH"` | not covered | not covered | gate.sh, tier2.sh, ci-check.sh refuse WSL (ADR-0010) | gate (token scan: later) |
 | One cache root, 4 GB, 7-day prune | no cap found | 2 GB | 4,000,000,000 bytes | gate |
@@ -66,10 +66,14 @@ hook. `n/a` means the rule does not apply to this repository.
   release while keeping the freeze on the latest heavy run on `main`.
   GitHub issues are still our review ledger.
 - Deterministic builds of `cmd/lm-gate` are enforced nightly and at
-  release by `scripts/heavy-repro.sh` in `heavy.yml`, while full
-  reproducible release packaging, SBOM, and the dependency whitelist
-  become hard blocks when the release pipeline lands. They are listed
-  here so they are not forgotten.
+  release by `scripts/heavy-repro.sh` in `heavy.yml`. Go CycloneDX SBOM
+  generation and allowed-licence checking (`scripts/heavy-scan.sh sbom`)
+  and `osv-scanner` lockfile vulnerability scans
+  (`scripts/heavy-scan.sh vulns`) run nightly in `heavy-scans.yml`.
+  Rust and TypeScript SBOM and licence checks, full reproducible
+  release packaging, and full release-gate blocking (`lm-gate release`)
+  remain planned and become hard blocks when those components and the
+  release pipeline land. They are listed here so they are not forgotten.
 - The cache cap was 2 GB in Leviathan. The owner raised it to 4 GB with
   one root for every tool (ADR-0003). It is a decision, not a lowered
   gate: the old 2 GB covered one tool, the new 4 GB covers all of them.

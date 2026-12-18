@@ -15,7 +15,15 @@ func TestNeededPathsScoped(t *testing.T) {
 	idx := &Index{Changed: []string{"internal/gate/a.go",
 		"docs/b.md", "foo.xyz"}}
 	got := NeededPaths(idx, false)
+	wantSpec := []string{"docs/b.md", "foo.xyz", "internal/gate/a.go"}
+	if !slices.Equal(got["spec-depth-review"], wantSpec) {
+		t.Errorf("spec-depth-review paths: %v, want %v",
+			got["spec-depth-review"], wantSpec)
+	}
 	for name := range canaryNames {
+		if name == "spec-depth-review" {
+			continue
+		}
 		if p, ok := got[name]; !ok || p != nil {
 			t.Errorf("canary %s must read the whole change: %v", name, p)
 		}
@@ -54,10 +62,13 @@ func TestNeededPathsWholeAndFormat(t *testing.T) {
 		idx  *Index
 		full bool
 		want int
+		spec []string
 	}{
-		{&Index{Changed: []string{"engine_cuda/k.cu"}}, false, 39},
-		{&Index{}, false, 39},
-		{&Index{Changed: []string{"docs/a.md"}}, true, 38},
+		{&Index{Changed: []string{"engine_cuda/k.cu"}}, false, 47,
+			[]string{"engine_cuda/k.cu"}},
+		{&Index{}, false, 47, nil},
+		{&Index{Changed: []string{"docs/a.md"}}, true, 46,
+			[]string{"docs/a.md"}},
 	} {
 		got := NeededPaths(c.idx, c.full)
 		if len(got) != c.want {
@@ -65,9 +76,16 @@ func TestNeededPathsWholeAndFormat(t *testing.T) {
 				c.want)
 		}
 		for name, p := range got {
+			if name == "spec-depth-review" {
+				continue
+			}
 			if p != nil {
 				t.Errorf("%s must read the whole change: %v", name, p)
 			}
+		}
+		if !slices.Equal(got["spec-depth-review"], c.spec) {
+			t.Errorf("%+v: spec-depth-review paths %v, want %v",
+				c.idx, got["spec-depth-review"], c.spec)
 		}
 	}
 	out := FormatNeededPaths(map[string][]string{
@@ -81,6 +99,76 @@ func TestNeededPathsWholeAndFormat(t *testing.T) {
 	if strings.Contains(FormatNeededPaths(NeededPaths(&Index{
 		Changed: []string{"docs/a.md"}}, false)), "security-review") {
 		t.Error("a docs change must not wake the security reviewer")
+	}
+}
+
+// TC-268, REQ-00-164: spec-depth-review reads every tracked spec and
+// every changed path, in a scoped or full run, and falls back to the
+// whole change when the change list is unknown. Other canaries keep
+// reading the whole change (nil).
+func TestNeededPathsSpecDepth(t *testing.T) {
+	t.Parallel()
+	idx := &Index{
+		Changed: []string{"internal/gate/a.go", "docs/b.md"},
+		Paths: map[string]bool{
+			"specs/00-gates.md":  true,
+			"specs/01-arch.md":   true,
+			"docs/b.md":          true,
+			"internal/gate/a.go": true,
+			"docs/other.md":      true,
+			"features/foo.go":    true,
+		},
+	}
+	want := []string{"docs/b.md", "internal/gate/a.go",
+		"specs/00-gates.md", "specs/01-arch.md"}
+	for _, full := range []bool{false, true} {
+		got := NeededPaths(idx, full)
+		if !slices.Equal(got["spec-depth-review"], want) {
+			t.Errorf("full=%v: spec-depth-review paths %v, want %v",
+				full, got["spec-depth-review"], want)
+		}
+		if full {
+			for name, p := range got {
+				if name != "spec-depth-review" && p != nil {
+					t.Errorf("full=%v: %s must read all: %v", full, name, p)
+				}
+			}
+		}
+	}
+	if g := NeededPaths(&Index{}, false)["spec-depth-review"]; g != nil {
+		t.Errorf("unknown change: spec-depth-review = %v, want nil", g)
+	}
+	one := NeededPaths(&Index{Changed: []string{"internal/gate/a.go"}}, false)
+	if !slices.Equal(one["spec-depth-review"], []string{"internal/gate/a.go"}) {
+		t.Errorf("changed path only: %v", one["spec-depth-review"])
+	}
+	ent := NeededPaths(&Index{
+		Changed: []string{"docs/a.md"},
+		Entries: []Entry{{Path: "specs/01-new.md"}, {Path: "docs/a.md"}},
+	}, false)
+	wantEnt := []string{"docs/a.md", "specs/01-new.md"}
+	if !slices.Equal(ent["spec-depth-review"], wantEnt) {
+		t.Errorf("entries: %v, want %v", ent["spec-depth-review"], wantEnt)
+	}
+	empty := NeededPaths(&Index{Changed: []string{}}, false)
+	if g := empty["spec-depth-review"]; g == nil || len(g) != 0 {
+		t.Errorf("empty change: %#v, want non-nil empty", g)
+	}
+}
+
+// TC-267, REQ-00-164: spec-depth-review is required on every change,
+// even a docs-only change that wakes no code reviewer.
+func TestSpecDepthAlwaysRequired(t *testing.T) {
+	t.Parallel()
+	for _, changed := range [][]string{nil, {"docs/a.md"},
+		{"modules/mod_x/a.go"}, {"specs/00-gates.md"}} {
+		if requiredSkills(changed)["spec-depth-review"] == "" {
+			t.Errorf("spec-depth-review must be required for %v", changed)
+		}
+	}
+	if modelTier("spec-depth-review") != "strong" {
+		t.Errorf("spec-depth-review tier: %q",
+			modelTier("spec-depth-review"))
 	}
 }
 
@@ -262,7 +350,7 @@ func TestNeededPathsMatchRequired(t *testing.T) {
 
 // codeSamples returns one file name per code kind: every key of the
 // gate's source lists (sourceExt, sourceBase), so a language added
-// later is covered at once, plus the extra kinds .lean, .c, and .js.
+// later is covered at once, plus the extra kind .js.
 func codeSamples() []string {
 	var out []string
 	for ext := range sourceExt {
@@ -271,7 +359,7 @@ func codeSamples() []string {
 	for base := range sourceBase {
 		out = append(out, base)
 	}
-	return append(out, "f.lean", "f.c", "f.js")
+	return append(out, "f.js")
 }
 
 // TC-226: "a code file" has one definition (isCodeFile). Every code

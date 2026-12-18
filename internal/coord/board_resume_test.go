@@ -95,7 +95,8 @@ func TestBlockKeepsWork(t *testing.T) {
 
 func TestBlockResumeWithPaths(t *testing.T) {
 	r := claimed(t)
-	r.ok(t, Request{Op: "done", Agent: "w1", Task: "T1"})
+	r.ok(t, Request{Op: "done", Agent: "w1", Task: "T1",
+		Tree: okTree})
 	r.ok(t, Request{Op: "block", Agent: "w1", Task: "T1", Text: "x"})
 	if tk := r.b.st.Tasks[0]; tk.State != StateBlocked ||
 		len(tk.Paths) != 1 {

@@ -15,12 +15,14 @@ import (
 
 // fakeTier2Go stands in for go. It answers go env, the lm-gate
 // tier2-stamp calls (STAMP_OUT is what check prints; empty fails it;
-// STAMP_NOISE adds go run's "exit status 1" line to stderr; write
-// lines go to STAMP_LOG, and STAMP_WRITEFAIL fails the write), go
-// list, and the shard runs of scripts/go-shards.sh (STAMP_TESTFAIL
-// fails them; STAMP_COVER sets the coverage). The one -list call logs
-// the env and makes the MIDRUN edits, so they happen once while
-// Tier 2 runs.
+// STAMP_CHKFAIL echoes 98.0 and fails check; STAMP_NOISE adds go run's
+// "exit status 1" line to stderr; write lines go to STAMP_LOG, and
+// STAMP_WRITEFAIL fails the write), gotest (STAMP_GOTESTFAIL fails it),
+// go list, and scripts/go-shards.sh runs (STAMP_TESTFAIL fails them;
+// STAMP_COVER sets coverage; STAMP_EMPTYCOVER prints nothing). The one
+// -list call logs env, cwd, and tree and makes MIDRUN edits once while
+// Tier 2 runs; MIDRUN_RESTORE edits main.go in the checkout, logs what
+// the export holds (SEEN), and restores it. SLOW_TEST sleeps per shard.
 const fakeTier2Go = `#!/bin/bash
 set -eu
 case "${1:-} ${2:-}" in
@@ -31,6 +33,7 @@ esac
 if [ "${1:-}" = "run" ]; then
   case " $* " in
     *" tier2-stamp check "*)
+      if [ -n "${STAMP_CHKFAIL:-}" ]; then echo "98.0"; exit 1; fi
       if [ -n "${STAMP_NOISE:-}" ]; then
         echo "tier2-stamp: no stamp" >&2
         echo "exit status 1" >&2; exit 1
@@ -40,6 +43,7 @@ if [ "${1:-}" = "run" ]; then
     *" tier2-stamp write "*)
       [ -z "${STAMP_WRITEFAIL:-}" ] || exit 1
       echo "$*" >> "$STAMP_LOG"; exit 0 ;;
+    *" gotest "*) [ -z "${STAMP_GOTESTFAIL:-}" ] || exit 1; exit 0 ;;
   esac
   exit 0
 fi
@@ -56,7 +60,16 @@ if [ "${1:-}" = "test" ]; then
     printf 'TMPDIR=%s\nGOTMPDIR=%s\nGIT_CEILING_DIRECTORIES=%s\n' \
       "${TMPDIR:-}" "${GOTMPDIR:-}" \
       "${GIT_CEILING_DIRECTORIES:-}" > "$ENV_LOG"
+    printf 'TMP=%s\nTEMP=%s\nRUN_DIR=%s\nRUN_TREE=%s\n' "${TMP:-}" \
+      "${TEMP:-}" "$(pwd)" "$(git write-tree)" >> "$ENV_LOG"
   fi
+  if [ -n "$list" ] && [ -n "${MIDRUN_RESTORE:-}" ]; then
+    cp "$REPO_DIR/main.go" "$REPO_DIR/main.go.keep"
+    printf 'package main\n\nfunc edited() {}\n' > "$REPO_DIR/main.go"
+    printf 'SEEN=%s\n' "$(tr '\n' ' ' < main.go)" >> "$ENV_LOG"
+    mv "$REPO_DIR/main.go.keep" "$REPO_DIR/main.go"
+  fi
+  [ -n "$list" ] || [ -z "${SLOW_TEST:-}" ] || sleep "$SLOW_TEST"
   case "${TMPDIR:-}" in
     */.cache/tmp) ;;
     *) echo "bad TMPDIR: ${TMPDIR:-}" >&2; exit 99 ;;
@@ -81,6 +94,7 @@ if [ "${1:-}" = "test" ]; then
   exit 0
 fi
 if [ "${1:-}" = "tool" ] && [ "${2:-}" = "cover" ]; then
+  [ -z "${STAMP_EMPTYCOVER:-}" ] || exit 0
   c="${STAMP_COVER:-98.0}"
   printf 'example.com/x/main.go:1:\tmain\t%s%%\n' "$c"
   printf 'total:\t\t\t\t\t(statements)\t%s%%\n' "$c"
@@ -103,14 +117,10 @@ func newTier2Repo(t *testing.T) (string, string) {
 		0o700); err != nil {
 		t.Fatal(err)
 	}
-	writeAt(t, dir, ".gitignore", ".cache/\n")
+	writeAt(t, dir, ".gitignore", "/.cache\n")
 	writeAt(t, dir, "go.mod", "module example.com/x\n\ngo 1.27.0\n")
 	writeAt(t, dir, "main.go", "package main\n\nfunc main() {}\n")
-	shards, err := os.ReadFile(filepath.Join("..", "..", "scripts",
-		"go-shards.sh"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	shards := readRepoFile(t, "scripts/go-shards.sh")
 	writeAt(t, dir, "scripts/go-shards.sh", string(shards))
 	runGit(t, dir, "init", "-q")
 	runGit(t, dir, "config", "user.email", "t@example.invalid")
@@ -127,24 +137,23 @@ func runTier2Script(t *testing.T, dir, envLog string,
 	extra ...string) (string, int) {
 	t.Helper()
 	bin := filepath.Join(filepath.Dir(dir), "bin")
-	script, err := filepath.Abs(filepath.Join("..", "..", "scripts",
-		"tier2.sh"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	script := repoScript(t, "tier2.sh")
 	env := slices.DeleteFunc(os.Environ(), func(kv string) bool {
 		k, _, _ := strings.Cut(kv, "=")
 		return strings.HasPrefix(k, "GIT_") ||
 			strings.HasPrefix(k, "MIDRUN_") ||
 			k == "TMPDIR" || k == "TMP" || k == "TEMP" ||
 			k == "GOTMPDIR" || k == "ENV_LOG" || k == "REPO_DIR" ||
+			k == "SLOW_TEST" || strings.HasPrefix(k, "TIER2_") ||
 			strings.HasPrefix(k, "STAMP_")
 	})
 	env = append(env, "PATH="+bin+string(os.PathListSeparator)+
 		os.Getenv("PATH"), "ENV_LOG="+envLog, "REPO_DIR="+dir,
 		"STAMP_LOG="+filepath.Join(filepath.Dir(dir), "stamp.log"))
 	env = append(env, extra...)
-	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	// Parallel Windows Git Bash shards contend on process creation; 3m
+	// prevents spurious timeouts while still bounding a hung script.
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, gitBash(t), script)
 	cmd.Dir = dir
@@ -190,20 +199,7 @@ func TestTier2TreeCleanAndTmp(t *testing.T) {
 			t.Errorf("missing %q in output:\n%s", want, out)
 		}
 	}
-	raw, err := os.ReadFile(envLog)
-	if err != nil {
-		t.Fatal(err)
-	}
-	seen := map[string]string{}
-	for _, line := range strings.Split(strings.TrimSpace(string(raw)),
-		"\n") {
-		key, val, ok := strings.Cut(line, "=")
-		if !ok {
-			t.Errorf("malformed env line %q", line)
-			continue
-		}
-		seen[key] = filepath.ToSlash(val)
-	}
+	seen := readTier2Env(t, envLog)
 	for _, key := range []string{"TMPDIR", "GOTMPDIR"} {
 		if !strings.HasSuffix(seen[key], "/.cache/tmp") {
 			t.Errorf("%s=%q does not end with /.cache/tmp", key, seen[key])
@@ -293,7 +289,8 @@ func TestTier2StampSkipsAndWrites(t *testing.T) {
 		t.Fatal("a stamped tree must not run go test")
 	}
 	out, code = runTier2Script(t, dir, envLog, "STAMP_OUT=x")
-	if code != 0 || strings.Contains(out, "signed stamp") {
+	if code != 0 || strings.Contains(out, "signed stamp") ||
+		strings.Contains(out, "below the floor") {
 		t.Fatalf("a junk stamp answer must run Tier 2: exit %d\n%s",
 			code, out)
 	}

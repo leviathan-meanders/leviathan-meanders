@@ -67,14 +67,16 @@ func TestTake(t *testing.T) {
 	r.no(t, Request{Op: "take", Agent: "w2", Task: "T9"}, "no task")
 	r.no(t, Request{Op: "take", Agent: "w2", Task: "T1"},
 		"task T1 is claimed, not done")
-	r.ok(t, Request{Op: "done", Agent: "w1", Task: "T1"})
+	r.ok(t, Request{Op: "done", Agent: "w1", Task: "T1",
+		Tree: okTree})
 	r.no(t, Request{Op: "take", Agent: "w1", Task: "T1"},
 		"already yours")
 	r.now = r.now.Add(time.Minute)
 	rep := r.ok(t, Request{Op: "take", Agent: "w2", Task: "T1"})
 	n := rep.Task.Notes
-	if rep.Task.Owner != "w2" || len(n) != 1 ||
-		n[0].Text != "taken from w1; w1: discard these edits in "+
+	// n[0] is the done note naming the passed tree (REQ-00-169).
+	if rep.Task.Owner != "w2" || len(n) != 2 ||
+		n[1].Text != "taken from w1; w1: discard these edits in "+
 			"your clone (git restore --staged --worktree on the "+
 			"paths) before your next pull" ||
 		!rep.Task.Lease.Equal(r.now.Add(ClaimLease)) {
@@ -85,19 +87,24 @@ func TestTake(t *testing.T) {
 func TestDone(t *testing.T) {
 	r := claimed(t)
 	r.no(t, Request{Op: "done", Agent: "w1", Task: "T1",
+		Tree: okTree,
 		Text: strings.Repeat("x", MaxNote+1)}, "at most 8192 bytes")
 	rep := r.ok(t, Request{Op: "done", Agent: "w1", Task: "T1",
+		Tree: okTree,
 		Text: "ready"})
-	if rep.Task.State != StateDone || len(rep.Task.Notes) != 1 {
+	if rep.Task.State != StateDone || len(rep.Task.Notes) != 2 {
 		t.Fatalf("task = %+v", rep.Task)
 	}
-	r.no(t, Request{Op: "done", Agent: "w1", Task: "T1"},
+	r.no(t, Request{Op: "done", Agent: "w1", Task: "T1",
+		Tree: okTree},
 		"task T1 is done, not claimed")
 	b2 := r.add(t, "b")
 	r.ok(t, Request{Op: "claim", Agent: "w2", Task: b2,
 		Paths: []string{"x.go"}})
-	rep = r.ok(t, Request{Op: "done", Agent: "w2", Task: b2})
-	if len(rep.Task.Notes) != 0 {
+	rep = r.ok(t, Request{Op: "done", Agent: "w2", Task: b2,
+		Tree: okTree})
+	// Only the proof note: an empty done text adds no note of its own.
+	if len(rep.Task.Notes) != 1 {
 		t.Fatalf("empty done text made a note: %+v", rep.Task.Notes)
 	}
 }
@@ -288,7 +295,8 @@ func TestTakeProtected(t *testing.T) {
 	id := r.add(t, "gate")
 	r.ok(t, Request{Op: "claim", Agent: "boss", Task: id,
 		Paths: []string{"docs/x.md", "CLAUDE.md"}})
-	r.ok(t, Request{Op: "done", Agent: "boss", Task: id})
+	r.ok(t, Request{Op: "done", Agent: "boss", Task: id,
+		Tree: okTree})
 	r.no(t, Request{Op: "take", Agent: "w1", Task: id},
 		"task T1 holds protected paths; only the coordinator may "+
 			"take it")
@@ -304,7 +312,8 @@ func TestLockTestStretchesLeases(t *testing.T) {
 	b2 := r.add(t, "b")
 	r.ok(t, Request{Op: "claim", Agent: "w1", Task: b2,
 		Paths: []string{"docs/b.md"}})
-	r.ok(t, Request{Op: "done", Agent: "w1", Task: b2})
+	r.ok(t, Request{Op: "done", Agent: "w1", Task: b2,
+		Tree: okTree})
 	c3 := r.add(t, "c")
 	r.ok(t, Request{Op: "claim", Agent: "w2", Task: c3,
 		Paths: []string{"docs/c.md"}})
@@ -351,12 +360,13 @@ func TestLockTestKeepsLongerLease(t *testing.T) {
 
 func TestDoneNeverExpires(t *testing.T) {
 	r := claimed(t)
-	r.ok(t, Request{Op: "done", Agent: "w1", Task: "T1"})
+	r.ok(t, Request{Op: "done", Agent: "w1", Task: "T1",
+		Tree: okTree})
 	r.now = r.now.Add(24 * time.Hour)
 	r.ok(t, Request{Op: "board", Agent: "w2"})
 	tk := r.b.st.Tasks[0]
 	if tk.State != StateDone || tk.Owner != "w1" ||
-		len(tk.Paths) != 1 || len(tk.Notes) != 0 {
+		len(tk.Paths) != 1 || len(tk.Notes) != 1 {
 		t.Fatalf("done task expired: %+v", tk)
 	}
 }

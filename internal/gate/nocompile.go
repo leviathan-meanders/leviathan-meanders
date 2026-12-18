@@ -17,8 +17,10 @@ var noCompileSkips = []string{
 	"CheckLefthookDisk reads the trusted checkout",
 	"checkStrayWorktreeOutputs reads the trusted checkout",
 	"CheckCache never prunes or creates the cache in this mode",
-	"the receipt check needs the signed 44-skill receipt",
+	"the receipt check needs the signed 52-skill receipt",
 	"the freeze check already ran before the fetch (S0)",
+	cat("CheckDocsStyle runs the rumdl and Vale binaries on the ",
+		"candidate's own configs"),
 }
 
 // noCompileDeferred names the checks that need a build tool. They are
@@ -70,7 +72,11 @@ func checkNoCompile(root string, idx *Index, r *Report,
 	for _, e := range idx.Entries {
 		checkEntry(e, m, r)
 	}
+	CheckEmptyTracked(idx, r)
 	CheckSpecs(idx, r)
+	CheckCodeMap(idx, r)
+	CheckMarkdownDuplicates(idx, r)
+	CheckDocsSuppressions(idx, r)
 	CheckBuildTools(idx, r)
 	CheckBadgeSlug(root, idx, r)
 }

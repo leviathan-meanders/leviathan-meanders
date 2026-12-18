@@ -1,0 +1,10 @@
+# SPDX-License-Identifier: Apache-2.0
+# The owner-pinned gitleaks config for scripts/heavy-scan.sh secrets.
+# heavy-scan.sh passes it with --config, so a .gitleaks.toml in the
+# tree is never read, and the scan uses only the default rules with no
+# allowlist. Example: a commit that adds an allowlist entry here needs
+# the owner's yes; one that adds .gitleaks.toml is refused outright.
+title = "leviathan-meanders secrets scan"
+
+[extend]
+useDefault = true

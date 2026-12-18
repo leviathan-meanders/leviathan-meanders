@@ -11,7 +11,7 @@ budget.
 ## Checklist
 
 - App RAM stays under 8 GB, with about 3 GB nominal.
-- VRAM stays under 6 GB, with 3.8 GB per slice.
+- VRAM stays under 6 GB, with 4 GB per slice.
 - 1.5 GB VRAM and 2 CPU threads stay free for OBS and a DAW.
 - Hot paths have a benchmark and a recorded p50 and p95.
 - Any hot path more than 10% slower blocks the change.

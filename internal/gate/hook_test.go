@@ -17,11 +17,7 @@ import (
 func hookRepo(t *testing.T) string {
 	t.Helper()
 	dir := plainRepo(t)
-	hook, err := os.ReadFile(filepath.Join("..", "..", "scripts",
-		"hooks", "pre-commit.sh"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	hook := readRepoFile(t, "scripts/hooks/pre-commit.sh")
 	hooks := filepath.Join(dir, ".git", "hooks")
 	if err := os.MkdirAll(hooks, 0o755); err != nil {
 		t.Fatal(err)
@@ -116,7 +112,7 @@ func pushRepo(t *testing.T) string {
 		0o755); err != nil {
 		t.Fatal(err)
 	}
-	for _, s := range []string{"gate.sh", "tier2.sh"} {
+	for _, s := range []string{"gate.sh", "tier2.sh", "watch-run.sh"} {
 		p := filepath.Join(dir, "scripts", s)
 		if err := os.WriteFile(p, []byte("exit 9\n"), 0o644); err != nil {
 			t.Fatal(err)
@@ -125,7 +121,8 @@ func pushRepo(t *testing.T) string {
 	runGit(t, dir, "add", "-A")
 	runGit(t, dir, "commit", "-q", "-m", "x")
 	pins := ""
-	for _, s := range []string{"scripts/gate.sh", "scripts/tier2.sh"} {
+	for _, s := range []string{"scripts/gate.sh", "scripts/tier2.sh",
+		"scripts/watch-run.sh"} {
 		out, err := exec.Command("git", "-C", dir, "rev-parse",
 			":"+s).Output()
 		if err != nil {
@@ -147,13 +144,8 @@ func pushRepo(t *testing.T) string {
 
 func prePush(t *testing.T, dir, stdin string) string {
 	t.Helper()
-	cmd := exec.Command(gitBash(t), filepath.Join("..", "..",
-		"scripts", "hooks", "pre-push.sh"), "origin", "x")
-	abs, err := filepath.Abs(cmd.Args[1])
-	if err != nil {
-		t.Fatal(err)
-	}
-	cmd.Args[1] = abs
+	cmd := exec.Command(gitBash(t),
+		repoScript(t, "hooks/pre-push.sh"), "origin", "x")
 	cmd.Dir = dir
 	cmd.Stdin = strings.NewReader(stdin)
 	cmd.Env = isolatedHookEnv(t)
@@ -188,5 +180,107 @@ func TestPrePushChecksTheCheckout(t *testing.T) {
 	}
 	if strings.Contains(out, "Tier 2") {
 		t.Fatalf("Tier 2 must not run: %s", out)
+	}
+}
+
+func runPreCommitHookScript(t *testing.T, dir string,
+	extra ...string) (string, int) {
+	t.Helper()
+	tmpDir := filepath.ToSlash(filepath.Join(dir, ".cache", "tmp"))
+	cmd := exec.Command(gitBash(t), repoScript(t, "hooks/pre-commit.sh"))
+	cmd.Dir = dir
+	env := append(isolatedHookEnv(t), "TMPDIR="+tmpDir)
+	cmd.Env = append(env, extra...)
+	out, err := cmd.CombinedOutput()
+	if cmd.ProcessState == nil {
+		t.Fatalf("run pre-commit: %v", err)
+	}
+	return string(out), cmd.ProcessState.ExitCode()
+}
+
+func assertPreCommitRefusal(t *testing.T, dir, want string,
+	extra ...string) {
+	t.Helper()
+	out, code := runPreCommitHookScript(t, dir, extra...)
+	if code != 1 || !strings.Contains(out, want) {
+		t.Fatalf("want exit 1 with %q; got %d: %s", want, code, out)
+	}
+}
+
+// TestPreCommitPinAndTimeoutRefusals covers gate-source pin drift,
+// missing or mismatched launcher pins, missing GNU timeout, and
+// timeout exit codes 124 and 137 in scripts/hooks/pre-commit.sh.
+func TestPreCommitPinAndTimeoutRefusals(t *testing.T) {
+	t.Parallel()
+	const okGate = "#!/usr/bin/env bash\nexit 0\n"
+	t.Run("gate-source-diff", func(t *testing.T) {
+		t.Parallel()
+		dir := prepPinnedGateRepo(t, okGate)
+		writeAt(t, dir, "internal/gate/a.go", "package gate\n// drift\n")
+		runGit(t, dir, "add", "internal/gate/a.go")
+		assertPreCommitRefusal(t, dir,
+			"gate source differs from the vault pins")
+	})
+	t.Run("missing-launcher-pin", func(t *testing.T) {
+		t.Parallel()
+		dir := prepPinnedGateRepo(t, okGate)
+		writePins(t, dir, "go.mod", "cmd/lm-gate/main.go",
+			"internal/gate/a.go")
+		assertPreCommitRefusal(t, dir,
+			"the gate launcher differs from the pins")
+	})
+	t.Run("wrong-launcher-pin", func(t *testing.T) {
+		t.Parallel()
+		dir := prepPinnedGateRepo(t, okGate)
+		writeAt(t, dir, "scripts/gate.sh",
+			"#!/usr/bin/env bash\nexit 2\n")
+		runGit(t, dir, "add", "scripts/gate.sh")
+		assertPreCommitRefusal(t, dir,
+			"the gate launcher differs from the pins")
+	})
+	t.Run("missing-gnu-timeout", func(t *testing.T) {
+		t.Parallel()
+		dir := prepPinnedGateRepo(t, okGate)
+		fake := "#!/bin/bash\necho other\n"
+		assertPreCommitRefusal(t, dir, "GNU timeout is missing",
+			"PATH="+fakeTimeoutPATH(t, fake))
+	})
+	for _, code := range []string{"124", "137"} {
+		t.Run("timeout-"+code, func(t *testing.T) {
+			t.Parallel()
+			dir := prepPinnedGateRepo(t, okGate)
+			assertPreCommitRefusal(t, dir, "longer than 120 seconds",
+				"PATH="+fakeTimeoutPATH(t, fakeGNUTimeout),
+				"LM_FAKE_TIMEOUT_CODE="+code)
+		})
+	}
+}
+
+// TC-112, TC-254, REQ-00-103, REQ-00-153: scripts/hooks/pre-commit.sh
+// returns 0 when the pinned gate passes and propagates a non-timeout
+// failure exit code without reporting a timeout.
+func TestPreCommitPassAndExitCode(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name string
+		gate string
+		want int
+	}{
+		{"pass", "#!/usr/bin/env bash\nexit 0\n", 0},
+		{"exit-5", "#!/usr/bin/env bash\nexit 5\n", 5},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			dir := prepPinnedGateRepo(t, tc.gate)
+			out, code := runPreCommitHookScript(t, dir)
+			if code != tc.want {
+				t.Fatalf("want exit %d, got %d: %s",
+					tc.want, code, out)
+			}
+			if strings.Contains(out, "longer than 120 seconds") {
+				t.Fatalf("unexpected timeout message: %s", out)
+			}
+		})
 	}
 }

@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"testing"
@@ -20,21 +21,28 @@ const cloneHooksStub = "#!/bin/bash\n" +
 	"echo installed > .cache/hooks-installed\n"
 
 // cloneGoStub is the stand-in for the go command: it logs its
-// arguments and Go settings, fails when GO_STUB_FAIL is set, and
-// writes the -o file.
+// arguments and Go settings, writes the -o file, optionally waits for
+// a signal when READY is set, and fails when GO_STUB_FAIL is set.
 const cloneGoStub = `#!/bin/bash
 echo "go $* GOPROXY=$GOPROXY GOFLAGS=$GOFLAGS GOCACHE=$GOCACHE" \
   >> "$GO_STUB_LOG"
-if [ -n "${GO_STUB_FAIL:-}" ]; then
-  echo "stub build error" >&2
-  exit 1
-fi
 while [ $# -gt 0 ]; do
   if [ "$1" = -o ]; then
     mkdir -p "$(dirname "$2")" && echo bin > "$2"
   fi
   shift
 done
+# Needed because fakeSleepBin does not write the -o target required to
+# test per-PID staging cleanup.
+if [ -n "${READY:-}" ]; then
+  printf '%s\n' "$$" > "${READY}.part"
+  mv "${READY}.part" "$READY"
+  exec sleep 30
+fi
+if [ -n "${GO_STUB_FAIL:-}" ]; then
+  echo "stub build error" >&2
+  exit 1
+fi
 `
 
 // goStubEnv puts the go stand-in first on PATH and returns the
@@ -76,12 +84,10 @@ func cloneOrigin(t *testing.T) (base, main string) {
 	t.Cleanup(func() { unlockBoard(t, main) })
 	seed := filepath.Join(base, "seed")
 	writeAt(t, seed, "scripts/hooks/install.sh", cloneHooksStub)
-	ignore, err := os.ReadFile(filepath.Join("..", "..", ".gitignore"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	ignore := readRepoFile(t, ".gitignore")
 	writeAt(t, seed, ".gitignore", string(ignore))
 	writeAt(t, seed, "internal/coord/board.go", "package coord\n")
+	writeAt(t, seed, "internal/gate/a.go", "package gate\n")
 	writeAt(t, seed, "cmd/lm-coord/main.go", "package main\n")
 	runGit(t, seed, "init", "-q", "-b", "main")
 	runGit(t, seed, "add", ".")
@@ -207,17 +213,20 @@ func checkReadOnly(t *testing.T, main string) {
 func checkBoardBuilt(t *testing.T, main, out, log string) {
 	t.Helper()
 	checkReadOnly(t, main)
-	bin, tmp := boardName("lm-coord"), boardName("lm-coord-new")
+	bin := boardName("lm-coord")
+	stageRe := regexp.MustCompile(
+		`/\.cache/bin/lm-coord-new\.[0-9]+` +
+			regexp.QuoteMeta(boardName("")) +
+			` \./cmd/lm-coord GOPROXY=off GOFLAGS= `,
+	)
 	calls := goStubCalls(t, log)
 	if len(calls) != 1 || !strings.Contains(calls[0],
-		"go build -o ") || !strings.Contains(calls[0],
-		"/.cache/bin/"+tmp+" ./cmd/lm-coord GOPROXY=off GOFLAGS= ") ||
+		"go build -o ") || !stageRe.MatchString(calls[0]) ||
 		!strings.Contains(calls[0], "/.cache/go-build") {
 		t.Errorf("go calls %q", calls)
 	}
-	if watchFileExists(filepath.Join(main, ".cache", "bin"), tmp) {
-		t.Errorf("the temporary %s was left behind", tmp)
-	}
+	assertNoGlobMatches(t, "board built",
+		filepath.Join(main, ".cache", "bin"), "lm-coord-new*")
 	line := "/.cache/bin/" + bin + " mcp --agent codex --root "
 	if !strings.Contains(out, line) ||
 		!strings.Contains(out, "leviathan-meanders-codex\n") ||
@@ -226,7 +235,8 @@ func checkBoardBuilt(t *testing.T, main, out, log string) {
 	}
 }
 
-// A failed board build fails the run with a plain fix.
+// A failed board build fails the run with a plain fix and leaves no
+// staging binary behind.
 func TestCoordCloneBuildFails(t *testing.T) {
 	_, main := cloneOrigin(t)
 	env, _ := goStubEnv(t)
@@ -237,6 +247,8 @@ func TestCoordCloneBuildFails(t *testing.T) {
 		!strings.Contains(out, "stub build error") {
 		t.Errorf("exit %d: %s", code, out)
 	}
+	assertNoGlobMatches(t, "build fail",
+		filepath.Join(main, ".cache", "bin"), "lm-coord-new*")
 }
 
 // coord-clone.sh refuses a missing, extra, or badly formed agent name
@@ -261,5 +273,39 @@ func TestCoordCloneRefusesBadAgent(t *testing.T) {
 	if code != 0 {
 		t.Errorf("a 32-character name must pass: exit %d: %s", code,
 			out)
+	}
+}
+
+// TC-238, REQ-00-139: INT, TERM, and HUP during coord-clone.sh --build
+// exit 130, 143, and 129, remove this run's per-PID staging binary in
+// .cache/bin, and leave another run's staging binary intact.
+func TestCoordCloneSignalCleanup(t *testing.T) {
+	t.Parallel()
+	script := repoScript(t, "coord-clone.sh")
+	other := boardName("lm-coord-new.999999")
+	for _, c := range signalExitCases {
+		_, main := cloneOrigin(t)
+		writeAt(t, main, ".cache/bin/"+other, "other")
+		parent := t.TempDir()
+		ready := filepath.Join(parent, "ready-"+c.sig)
+		env, _ := goStubEnv(t)
+		env = append(env, "READY="+filepath.ToSlash(ready))
+		out, code := runSignalDriver(
+			t, main, script, c.sig, ready, "", []string{"--build"}, env,
+		)
+		if code != c.want {
+			t.Fatalf("coord-clone %s exit=%d, want %d; out=%s",
+				c.sig, code, c.want, out)
+		}
+		binDir := filepath.Join(main, ".cache", "bin")
+		if !watchFileExists(binDir, other) {
+			t.Fatalf("coord-clone %s removed sibling staging file %s",
+				c.sig, other)
+		}
+		if err := os.Remove(filepath.Join(binDir, other)); err != nil {
+			t.Fatalf("remove sibling %s: %v", other, err)
+		}
+		assertNoGlobMatches(t, "coord-clone "+c.sig, binDir,
+			"lm-coord-new*")
 	}
 }

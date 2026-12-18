@@ -12,6 +12,7 @@ and section 11.3, and REQ-00-013 as first written in
 The owner wrote, in chat on 2026-12-10:
 
 > ONE BUILD-CACHE ROOT, 4 GB, 7-DAY PRUNE.
+>
 > - All build caches live under one logical cache root:
 >   `{CACHE_ROOT}`.
 > - Development: `./.cache/`.
@@ -102,7 +103,8 @@ drawers in ten rooms are not, even if each drawer is small.
 14. The gate warns at 80% of the cap (3,200,000,000 bytes), so a full
     disk never comes as a surprise.
 15. On GitHub, each job caches one folder that mirrors `{CACHE_ROOT}`;
-    `setup-go`'s own cache is off. Test reports and coverage are
+    `setup-go`'s own cache is off (applies as workflows add multi-tool
+    caches; see Consequences). Test reports and coverage are
     written to `{CACHE_ROOT}/artifacts/` and uploaded from there only,
     with a 7-day retention. GoReleaser's `dist` folder lives in the
     cache.
@@ -153,9 +155,9 @@ The vault is not a cache. It holds permanent data and is never pruned.
   to `{CACHE_ROOT}/tmp`, and the home-write unit audit test
   (`TestCacheAuditNoHomeWrites`) are live in the gate (Tier 1 and Tier 2).
 - Automated Tier 3 CI build-leak auditing (`Cache audit`) and the
-  installed user-folder cache check (`specs/10-install-and-lifecycle.md`)
-  remain Tier 3 / future checks; CI cache and artifact settings also
-  apply as workflows add those build tools.
+  installed user-folder cache check (`specs/28-install-and-lifecycle.md`,
+  old spec 10) remain Tier 3 / future checks; CI cache and artifact
+  settings also apply as workflows add those build tools.
 - Whole-unit pruning removes whole old units (skipping while a build or
   test holds the cache lock) while never deleting a read-only file
   (Go makes its extracted toolchain and module folders read-only) and

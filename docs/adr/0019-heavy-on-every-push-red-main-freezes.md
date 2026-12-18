@@ -3,7 +3,10 @@
 Status: Superseded in part by ADR-0020 (2026-12-13): Tier 3 heavy tests
 no longer run on every push (they run nightly and at release), while the
 red-`main` freeze and `held-for-owner` rules remain enforced against the
-latest heavy run on `main` and open blocking `ci-failure` issues.
+latest heavy run on `main` and open blocking `ci-failure` issues;
+amended 2026-12-15 (owner decision): an agent closes
+no-repository-cause issues on the owner's behalf after a passing heavy
+run on `main` (see `CLAUDE.md` §14 and `specs/00-gates.md` E-97).
 Originally accepted 2026-12-11 and amended 2026-12-11 and 2026-12-12.
 Date: 2026-12-11
 Decided by: Owner

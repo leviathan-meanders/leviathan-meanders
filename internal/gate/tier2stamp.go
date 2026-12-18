@@ -39,9 +39,8 @@ func stampCovOK(cov string) bool {
 }
 
 var (
-	stampTreeRE = regexp.MustCompile(`^[0-9a-f]{64}$`)
-	stampCovRE  = regexp.MustCompile(`^[0-9]{1,3}\.[0-9]$`)
-	stampCtxRE  = regexp.MustCompile(`^[0-9A-Za-z._+-]{1,200}$`)
+	stampCovRE = regexp.MustCompile(`^[0-9]{1,3}\.[0-9]$`)
+	stampCtxRE = regexp.MustCompile(`^[0-9A-Za-z._+-]{1,200}$`)
 )
 
 func tier2StampPath(root, tree string) string {
@@ -53,7 +52,7 @@ func tier2StampMsg(tree, cov, ctx string) string {
 }
 
 func checkStampArgs(tree, cov, ctx string) error {
-	if !stampTreeRE.MatchString(tree) {
+	if !isHex64(tree) {
 		return errors.New("the tree must be 64 lower-case hex digits")
 	}
 	if cov != "" && !stampCovRE.MatchString(cov) {
@@ -68,15 +67,19 @@ func checkStampArgs(tree, cov, ctx string) error {
 	return nil
 }
 
-// WriteTier2Stamp signs and stores a pass for tree with coverage cov.
-func WriteTier2Stamp(root, tree, cov, ctx string) error {
+// WriteTier2StampVault signs and stores a pass for tree with coverage
+// cov, reading the signing key from an explicit vault directory.
+// Example: an agent clone signs its stamp using the main vault key.
+func WriteTier2StampVault(
+	root, vault, tree, cov, ctx string,
+) error {
 	if cov == "" {
 		return errors.New("the coverage is missing")
 	}
 	if err := checkStampArgs(tree, cov, ctx); err != nil {
 		return err
 	}
-	key, err := readKey(root)
+	key, err := readKeyVault(vault)
 	if err != nil {
 		return err
 	}
@@ -88,13 +91,18 @@ func WriteTier2Stamp(root, tree, cov, ctx string) error {
 	return writeAtomic(p, []byte(msg+"|"+macHex(key, msg)+"\n"))
 }
 
-// CheckTier2Stamp returns the stamped coverage when a valid stamp for
-// tree and ctx exists. Any other state is an error, and Tier 2 runs.
-func CheckTier2Stamp(root, tree, ctx string) (string, error) {
+// WriteTier2Stamp signs and stores a pass for tree with coverage cov.
+func WriteTier2Stamp(root, tree, cov, ctx string) error {
+	return WriteTier2StampVault(root, vaultPath(root), tree, cov, ctx)
+}
+
+func checkTier2StampVault(
+	root, vault, tree, ctx string,
+) (string, error) {
 	if err := checkStampArgs(tree, "", ctx); err != nil {
 		return "", err
 	}
-	key, err := readKey(root)
+	key, err := readKeyVault(vault)
 	if err != nil {
 		return "", err
 	}
@@ -116,4 +124,38 @@ func CheckTier2Stamp(root, tree, ctx string) (string, error) {
 		return "", errTier2LowCoverage
 	}
 	return parts[2], nil
+}
+
+// CheckTier2Stamp returns the stamped coverage when a valid stamp for
+// tree and ctx exists. Any other state is an error, and Tier 2 runs.
+func CheckTier2Stamp(root, tree, ctx string) (string, error) {
+	return checkTier2StampVault(root, vaultPath(root), tree, ctx)
+}
+
+// VerifyTier2TreeVault checks the signed stamp for tree under root,
+// reading the signing key from an explicit vault directory, whatever
+// machine context wrote it.
+// Example: an agent clone verifies a stamp using the main vault key.
+func VerifyTier2TreeVault(root, vault, tree string) (string, error) {
+	if !isHex64(tree) {
+		return "", errors.New("the tree must be 64 lower-case hex digits")
+	}
+	data, err := os.ReadFile(tier2StampPath(root, tree))
+	if err != nil {
+		return "", errors.New("no Tier 2 stamp for this tree")
+	}
+	parts := strings.Split(strings.TrimSpace(string(data)), "|")
+	if len(parts) != 5 {
+		return "", errors.New("the Tier 2 stamp does not match")
+	}
+	return checkTier2StampVault(root, vault, tree, parts[3])
+}
+
+// VerifyTier2Tree checks the signed stamp for tree under root
+// whatever machine context wrote it: the context is read from the
+// stamp and is covered by its signature. The lm-coord board uses it
+// so a task is marked done only after a full passing Tier 2 run on
+// that exact tree (REQ-00-169, TC-276).
+func VerifyTier2Tree(root, tree string) (string, error) {
+	return VerifyTier2TreeVault(root, vaultPath(root), tree)
 }

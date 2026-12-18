@@ -63,9 +63,10 @@ const DefaultCoordinators = "claude,opencode,codex,gemini,deepseek"
 var Tools = []string{"claude", "opencode", "gemini", "codex",
 	"deepseek", "other"}
 
-// Protected are the paths only the coordinator may claim, because
-// they need the owner's written yes (CLAUDE.md section 14). A name
-// ending in "/" is a folder.
+// Protected are the paths only the coordinator may claim: the
+// rulebook-protected paths (CLAUDE.md section 14) plus
+// internal/coord/ and cmd/lm-coord/ (so no worker edits the lock
+// server without the owner's yes). A name ending in "/" is a folder.
 var Protected = []string{"CLAUDE.md", "AGENTS.md", "GEMINI.md",
 	"lefthook.yml", "scripts/hooks/", "scripts/gate.sh",
 	"internal/gate/", "cmd/lm-gate/", "internal/coord/",
@@ -134,6 +135,7 @@ type Request struct {
 	Lock  string   `json:"lock,omitempty"`
 	Paths []string `json:"paths,omitempty"`
 	Hard  int      `json:"hard,omitempty"`
+	Tree  string   `json:"tree,omitempty"`
 }
 
 // View is a read-only copy of the board for one agent. Coordinator
@@ -178,6 +180,7 @@ type Board struct {
 	cores  int
 	now    func() time.Time
 	save   func(State) error
+	proof  func(tree string) error
 }
 
 // Contract of the functions other files provide (one owner each):
@@ -216,3 +219,5 @@ type Board struct {
 // verify.go:
 //   func VerifyStaged(root, agent string, v View, git GitRunner) error
 //   func DefaultGit(root string, args ...string) ([]byte, error)
+// proof.go:
+//   func (b *Board) SetTestProof(proof func(tree string) error)

@@ -82,10 +82,7 @@ func TestWorkflowsCheckOutSHA256(t *testing.T) {
 // download that the offline gate build cannot make.
 func checkGoVersionPins(t *testing.T, f, s string) {
 	t.Helper()
-	mod, err := os.ReadFile(filepath.Join("..", "..", "go.mod"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	mod := readRepoFile(t, "go.mod")
 	m := regexp.MustCompile(`(?m)^toolchain go(\S+)$`).FindSubmatch(mod)
 	if m == nil {
 		t.Fatal("go.mod has no toolchain line")

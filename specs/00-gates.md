@@ -3,7 +3,7 @@
 ## 1. Status, owner, and related specs
 
 Status: Approved by the owner (2026-12-11; updated 2026-12-13,
-2026-12-14, 2026-12-15). The 2026-12-11 changes add the changed-files heavy scope
+2026-12-14, 2026-12-15, 2026-12-16). The 2026-12-11 changes add the changed-files heavy scope
 and the canary review protocol; the 2026-12-13 update adds path-scoped
 reviews (gate A1A6, Medium profile) and `wordpress-connector-review`;
 the 2026-12-14 update records the Lefthook migration (§3.6.1,
@@ -12,8 +12,11 @@ slice 1, `lm-gate check --no-compile`, is built; it also splits nightly
 mutation across 4 parallel runners (§3.9.3, E-140), and adds the fast
 gate (§3.1.1: test shards and the signed Tier 2 stamp) with
 domain-scoped reviews (gate A1A7, §3.2). The 2026-12-15 update raises
-the parallel limit to 16 agents that share the cores, makes multi-agent
-work run through a workflow (REQ-00-002), adds the background-step
+the parallel limit to 16 agents that share the cores; on 2026-12-16 the
+limit is first 32 subagents at once, then the harness's active subagent
+cap: 8 active subagents at once today, and 32 when the harness supports
+32, never more than 32; it makes multi-agent work run through a
+workflow (REQ-00-002), adds the background-step
 watchdog `scripts/watch-run.sh` (§3.1, REQ-00-134), bans an agent
 from cancelling a heavy run (§3.9.1), and adds the Lean proof-honesty
 rule: each theorem states its scope and its trusted assumptions
@@ -23,7 +26,30 @@ never read as an answer (§3.11, REQ-00-136). The same day the owner
 replaced the single commit coordinator with `lm-coord` (§3.14,
 REQ-00-137 to REQ-00-140): several agent tools share one board, each
 works in its own clone, and each commits its own claimed work under a
-commit lock and a test lock.
+commit lock and a test lock. The 2026-12-16 update records `ENOTDIR`
+as a missing token path (§3.14), and makes Tier 2 resolve a linked
+`.cache` once and run the checks on an immutable export in a private
+run directory (§3.4, TC-140). The owner also grew the gate from 44 to
+48 skills: four mandatory canary reviewers, `best-practices-review`,
+`tech-debt-review`, `stability-review`, and `reuse-before-build`, run
+on every change with the strong model (§3.2, REQ-00-141). On
+2026-12-16 the owner grew the gate from 48 to 49 skills with a
+mandatory canary, `spec-depth-review`: it wakes on every commit, push,
+and release whatever the change, reads every tracked `specs/` file in
+full each time, blocks a thin or truncated committed spec, and requires
+the code, tests, and contracts that build a requirement to change with
+it, or `docs/build-plan.md` to name the build step (§3.2, REQ-00-164).
+Later that day the owner added three more mandatory canaries, 52
+skills in all, to catch messy agent work: `consistency-review`,
+`worked-example-review`, and `unfinished-work-review` (§3.2,
+REQ-00-167). Two machine checks came with them: no empty or cut-off
+spec or code file (REQ-00-168), and no board task marked done without
+a passing full test run (REQ-00-169).
+The same day the owner first raised the parallel limit from the earlier
+16 to 32 subagents at once, never more than 32, then lowered it to the
+harness's active subagent cap: 8 active subagents at once today, and 32
+when the harness supports 32, never more than 32 (ADR-0020, amended
+2026-12-16; §2; owner, 2026-12-16).
 Owner: project maintainer.
 License: Apache-2.0.
 Related: `AGENTS.md`, `ROADMAP.md`, `docs/spec-rewrite-plan.md`.
@@ -33,7 +59,7 @@ Requirement prefix: `REQ-00-*`.
 
 Context. Every later spec depends on one question: what is allowed to
 enter `main`? This spec is the single owner of that answer. It defines
-the gate tiers, the skill gate (all 44 skills), the signed receipt, the
+the gate tiers, the skill gate (all 52 skills), the signed receipt, the
 mechanical checks, the one cache root, the Rust and C++ CUDA safety
 evidence, the pinned build tools, the Claude plugin pins, the spec
 gate, and the advisory pull-request policy.
@@ -50,7 +76,10 @@ gate, Lean 4 and Kani; it amends ADR-0009), ADR-0019 (2026-12-11:
 red-`main` freeze), and ADR-0020 (2026-12-13: Tier 3 heavy tests run
 nightly and on demand/release, TypeScript Stryker mutation, mandatory
 parallel disjoint coding work, amended on 2026-12-15 to up to 16
-agents that share the cores, and Baby Step 5b GitHub Issues).
+agents and on 2026-12-16 to the harness's active subagent cap (8 active
+subagents at once today, and 32 when the harness supports 32, never
+more than 32; first set to 32 that day), that share the cores, and Baby
+Step 5b GitHub Issues).
 
 No code, spec, contract, or document enters `main` without passing this
 gate.
@@ -76,10 +105,14 @@ gate.
 - Cloud CI as the source of truth. CI runs non-secret checks only.
 - A merge button for `main`.
 - Feature branches, release branches, or worktrees upstream (independent
-  coding or file-editing work MUST run in parallel using up to 16
-  disjoint agents on `main`; outside agents work in their own clones
-  (not worktrees) and commit their own work under the `lm-coord`
-  commit and test locks (§3.14): only one full test script
+  coding or file-editing work MUST use the harness's active subagent cap
+  in parallel on `main`, 8 active subagents at once today and 32 when the
+  harness supports 32, never more than 32; writers work on strictly
+  disjoint files or folders, one writer per file; when the work cannot
+  split into the cap's writers, the other subagents research, review, or
+  check read-only; outside agents
+  work in their own clones (not worktrees) and commit their own work
+  under the `lm-coord` commit and test locks (§3.14): only one full test script
   (`scripts/tier2.sh`, `scripts/go-shards.sh`, which size themselves
   to every core) runs at a time, kept by the test lock that each
   agent takes, and any other agent caps its test threads at the core
@@ -90,7 +123,7 @@ gate.
   owner may start each outside agent by hand in its own clone and the
   board fixes its work (§3.14); only single-file
   or tightly coupled changes run sequentially; ADR-0020, amended
-  2026-12-15).
+  2026-12-15 and 2026-12-16).
 - PowerShell, WSL, Python, Java, Gradle, Bazel, Dagger, containers, or
   CoreNLP.
 - Remote build execution, remote build caches, or a self-hosted
@@ -107,7 +140,7 @@ gate.
 | 1 (freeze) | Commit-msg and push, before the commit or push is made | The GitHub state for `main`: the latest heavy run on `main`, open `ci-failure` issues except one held with `held-for-owner` after a green run, unpushed local commits at commit-msg, and more than one unpushed commit at push; fails closed when the state cannot be read in 60 s | 10 s | 70 s |
 | 1 (language checks) | Commit, when a Rust, CUDA, or Lean file changes | The changed crates, CUDA files, and proofs, on a warm cache under `{CACHE_ROOT}`, with a local advisory copy (planned) | 120 s | 600 s (a cold-cache warm-up uses the Tier 2 limit, E-81) |
 | Push check | Push, before Tier 2 | Receipts of every pushed commit (`verify-push`) | 60 s | 300 s |
-| 2 | Push | Whole repository | 15 min | 30 min (Tier 2 alone; the push check has its own row) |
+| 2 | Push | Whole repository | 15 min | 30 min per attempt (Tier 2 alone; the push check has its own row); after a watchdog stop, one retry with 2 shards, so 60 min at most |
 | 3 | Nightly and on demand/release, on GitHub | Clean checkout, both platforms; full repository across Go, Rust, TypeScript, and Lean jobs (§3.9.3, ADR-0020) | Hours | 4 h |
 | Release | An official release tag | The exact commit being released: every tier, every check, every skill, and a full nightly or hand-started heavy run on that commit (§3.9.2) | 60 s (reads results; runs no test) | 300 s; on time-out or an unreadable GitHub the release is blocked and the gate exits, it never waits |
 
@@ -120,7 +153,7 @@ ADR-0018 adds (the Tier 1 language checks, the warm-up build, the Lean
 restore, the Tier 2 Rust tests, the local CUDA run, and release
 packaging) runs under that supervisor on Windows. The local CUDA run
 (GPU tests, compute-sanitizer runs, and kernel benchmarks) also has a
-hard stop that spec 01 owns; a run past it is killed, counts as a
+hard stop that spec 05 owns; a run past it is killed, counts as a
 failure, and is never recorded as passing evidence (E-93). The
 supervisor lands before `engine_rust/`, `engine_cuda/`, or `proofs/`
 first appears; if one of those folders exists on Windows
@@ -136,6 +169,22 @@ grow at least once every `IDLE` seconds. When a limit is hit, it
 freezes the whole process tree (STOP), sends TERM, and sends KILL
 after 5 s; then it prints one plain-English `WATCH FAIL` line with the
 limit and the last log line, and exits 124 (hard) or 125 (idle).
+Jobs always finish (owner, 2026-12-15; REQ-00-142, TC-244, E-158):
+with `WATCH_MAX=M` (a whole number not below `HARD`), a run that
+passes `HARD` while `LOG` still grows gets more time, up to `M`
+seconds in all. "Still grows" means `LOG` was written within the last
+`WATCH_RECENT` seconds when `HARD` is reached: a whole number from 1,
+60 by default, above the 30 s Tier 2 heartbeat, and a bad value exits
+64. The watchdog writes one `WATCH EXTEND` line to `LOG` and then
+refreshes its mark, so that line never counts as progress. A run
+silent for longer than `WATCH_RECENT` at `HARD` stops there with 124
+and no `WATCH EXTEND` line, and the idle limit still stops an extended
+run the moment it stalls. `M` stays under the
+outer stop, so the watchdog still fires first. A caller whose step
+hits a limit resumes from its last checkpoint in smaller batches
+(fewer shards or less parallel work) and never reads the limit as a
+pass; only a step that cannot succeed (bad input, a full disk) stops
+with a plain Repair message. A `WATCH_MAX` below `HARD` exits 64.
 On the hard limit, the idle limit, and on INT, TERM, or HUP, after it
 stops the live tree it also sweeps the leftovers it recorded (Git
 Bash) or the command's saved process group (Linux) with STOP, TERM,
@@ -176,9 +225,27 @@ background shell command through it (rulebook section 14.1). On
 Windows it has two known limits: a native grandchild that Git Bash
 cannot see ends at its own inner limit until the Job Object supervisor
 lands, and a process orphaned between two 2 s records can be missed.
-Wiring it into `scripts/hooks/pre-push.sh` and the workflows is a later
-change that needs the owner's written yes, because those files are
-owner-pinned. Example: a kitchen timer that takes the pot off after 30
+`scripts/hooks/pre-push.sh` runs Tier 2 under it (owner standing yes,
+2026-12-15, ADR-0024 C4). The hook copies `scripts/watch-run.sh` and
+`scripts/tier2.sh` out of the index only when both match their gate
+pins, else it fails. It runs Tier 2 with `HARD` 1500 s, `IDLE` 1500 s,
+and `WATCH_MAX` 1740 s, inside its own 1800 s outer stop, and logs to
+`.cache/logs/tier2-push-<pid>.log`. `TIER2_OUTER_SECONDS` sets that
+outer stop: 1800 by default, a whole number from 1 to 1800 with no
+leading zero; any invalid value or value above 1800 exits 1 before
+Tier 2 starts, so tests can exercise the outer-stop branch without ever
+weakening the 1800 s cap. `IDLE` stays equal to `HARD`
+because the Tier 2 heartbeat covers only the test shards; `go vet`
+before them and the coverage merge after them print nothing until
+they end. A watchdog stop (124 or 125) is never a pass: Tier 2 runs
+once more from the start with 2 shards, and a second stop, or any
+other failure, fails the push. The watchdog prints its own `WATCH
+FAIL` line, so the hook prints `GATE FAIL` only when the push fails:
+after the retry fails, or if the 1800 s outer stop fires, which the
+watchdog should always beat and which is never retried; each failure
+prints one `GATE FAIL` line. So Tier 2 at
+push takes at most two 30-minute attempts (TC-244, TC-280, E-158). The workflows do not use the
+watchdog yet; each job has its own `timeout-minutes`. Example: a kitchen timer that takes the pot off after 30
 minutes, and also when it has stopped bubbling for 5 minutes.
 
 The gate module (the root `go.mod`) has no dependencies, so the pinned
@@ -194,7 +261,10 @@ heavy run on `main` passes and no blocking `ci-failure` issue is open
 (ADR-0020; §3.9.1). An official release runs nothing new: it reads the results for the exact commit
 and blocks until every one is green (§3.9.2). GitHub Actions may run
 Tier 1 non-secret checks on a pull request, but it never holds the
-vault key and never produces a trusted receipt.
+vault key and never produces a trusted receipt. In `CheckCI` and
+`CheckFull`, `CheckMarkdownDuplicates` scans the full tracked tree for
+repeated 40-line Markdown blocks even when `idx.Entries` is empty
+(`TC-245`, `TestMarkdownDuplicatesCIAndFull`).
 
 Where checks run (owner decision, 2026-12-10, ADR-0018):
 
@@ -202,10 +272,12 @@ Where checks run (owner decision, 2026-12-10, ADR-0018):
   tests and coverage).
 - Heavy runs never run on the developer PC: mutation, fuzzing, race
   tests, benchmarks, integration, E2E, Kani, and Miri. They run in
-  Tier 3 on GitHub. `heavy-go.sh`, `heavy-report.sh`, `heavy-bench.sh`,
-  `heavy-fuzz.sh`, and `heavy-repro.sh` refuse to start outside GitHub
-  Actions; every new heavy script must do the same (built; the general
-  check for future scripts is 4b).
+  Tier 3 on GitHub. All nine `scripts/heavy-*.sh` scripts
+  (`heavy-go.sh`, `heavy-report.sh`, `heavy-bench.sh`, `heavy-fuzz.sh`,
+  `heavy-repro.sh`, `heavy-mutate.sh`, `heavy-scan.sh`,
+  `heavy-diff.sh`, and `heavy-hookmut.sh`) refuse to start outside
+  GitHub Actions; every new heavy script must do the same (built; the
+  general check for future scripts is 4b).
 - The one exception is CUDA: GPU tests, compute-sanitizer runs, and
   kernel benchmarks run locally on the RTX 3050, because GitHub has no
   GPU runner. An agent alerts the owner before each such run (what,
@@ -281,6 +353,11 @@ lanes, and do not make a shopper queue twice for the same basket.
   shard fails the run. `scripts/tier2.sh` (with coverage, 20 min) and
   the CI `test` job (18 min) both use it. The slowest table tests run
   their cases as parallel subtests, each on its own fixture.
+  `scripts/go-shards.sh` routes `EXIT`, `INT` (`130`), `TERM` (`143`),
+  and `HUP` (`129`) through one `cleanup()` handler that sends `TERM`,
+  waits up to 2 s, sends `KILL`, waits on every shard PID, and removes
+  `$work`. It stages `.cache/go-shards/times.txt` updates through
+  `.cache/go-shards/times.new.*` before renaming atomically.
 - **Stamp (REQ-00-132).** After a full Tier 2 pass, `tier2.sh` runs
   `lm-gate tier2-stamp write TREE COV CTX`. The stamp,
   `.cache/tier2/<tree>.stamp`, is HMAC-SHA256 over a version, the
@@ -304,12 +381,16 @@ lanes, and do not make a shopper queue twice for the same basket.
 
 ### 3.2 The skill gate
 
-Every trusted change uses the A1A7 domain-scoped profile (owner,
-2026-12-14: each reviewer reviews only what is in its own domain;
-A1A6 Medium path-scoped profile 2026-12-13; `scalability-review`
-added 2026-12-12; `wordpress-connector-review` added 2026-12-13). Releases and fail-closed
-trees need all 44 skills: the 18 below, the two process skills, and the
-24 domain skills.
+Every trusted change uses the A1A9 profile: the A1A8 rules plus the
+`spec-depth-review` canary and the three quality canaries (gate A1A9,
+2026-12-16; owner, 2026-12-14:
+each reviewer reviews only what is in its own domain; A1A6 Medium
+path-scoped profile 2026-12-13; `scalability-review` added
+2026-12-12; `wordpress-connector-review` added 2026-12-13; the four
+mandatory canary skills added 2026-12-15; `spec-depth-review` and the three quality canaries added
+2026-12-16). Releases and fail-closed trees need all 52 skills: the
+18 below, the two process skills, the 24 domain skills, and the eight
+mandatory canary skills.
 
 Builder skills:
 
@@ -344,13 +425,51 @@ Two process skills are tracked in `.opencode/skills/`:
   changes (its doc comments), when a workflow changes, or when
   `scripts/gate.sh`, `scripts/tier2.sh`, or `lefthook.yml` changes.
 
-A **code file** has one definition, used by every reviewer rule that
-means "any code": a file the gate's source list names (`IsSource` in
+Eight mandatory canary skills are tracked in `.opencode/skills/` (owner,
+2026-12-15 and 2026-12-16). Each is an author guide and a hard-blocking
+read-only reviewer, runs in the canary wave on every change, and uses
+the strong model:
+
+- `best-practices-review`
+- `tech-debt-review`
+- `stability-review`
+- `reuse-before-build`
+- `spec-depth-review`
+- `consistency-review`, `worked-example-review`, and
+  `unfinished-work-review`, the three quality canaries (REQ-00-167,
+  below)
+
+`spec-depth-review` wakes on every commit, push, and release whatever
+the change, even when no `specs/` file changes. It reads every tracked
+file in `specs/` in full each time, not only changed lines, so an older
+spec cannot hide a thin section. A thin, truncated, or one-line
+committed spec blocks every commit, push, and release until it is
+rewritten; a draft enters `specs/` only through a commit that passes in
+full. Its mechanical checks are in REQ-00-164 and TC-265 to TC-268:
+
+- `internal/gate/spec.go` (`specTitles`) enforces the nine exact §10.1
+  titles (`1. Status, owner, and related specs`, `2. Context, goals, and non-goals`, `3. Design`, `4. Test cases`, `5. Edge cases`, `6. BDD scenarios`, `7. Clean-room implementation notes`, `8. Requirement IDs and trace`, and `9. Open questions`), requires §9 to say `None.`, rejects empty, duplicate, or out-of-order sections, requires non-empty REQ, TC, and E rows, runs `SpecCutOff`, and rejects truncation placeholders (`TBD`, `TODO`, `to be decided`, `and so on`, `see later`, `similar to above`, `etc.`) (§3.2).
+- `SpecDepth` (`internal/gate/spec_depth.go`) checks these floors: §3
+  outside CommonMark fences and skipping `codeRowRE` lines must have at
+  least `max(40, 20 × number of §8 REQ rows)` words (`"section 3 Design is thin: N words, need at least M"`); §7 Clean-room implementation notes needs at least `10` words (`"section 7 Clean-room implementation notes is thin: N words, need at least 10"`); §4 and §5 need non-empty rows; §6 needs Given/When/Then; and §8 needs at least one REQ row. Every failure uses the exact Repair `"deepen the spec: give each requirement its design, tests, edge cases, BDD, clean-room notes, and no truncation (REQ-00-164)"`.
+- `CheckSpecChanges` (`internal/gate/spec_change.go`) scans staged `A`
+  or `M` specs via `addedOrDeepened` and `deepenChanges`. It detects any
+  added or changed §8 REQ row, or any §3 citing-line count or word count
+  growth for a REQ ID. It matches that REQ ID as a whole token
+  (`mentionsToken`) across changed code, `tests/`, `contracts/`, or
+  staged `docs/build-plan.md`. If none matches, it fails at commit and
+  sign with `"<REQ> was added or deepened without matching code, tests, contracts, or a build-plan step"` and Repair `"change code, tests, or contracts that name <REQ>, or name its step in docs/build-plan.md"`. Example: adding a rule to a building plan without adding the builder's step to `docs/build-plan.md` or changing code, tests, or contracts blocks the commit until both match.
+
+A **code file** for the reviewer rules that mean "any code" is a file
+the gate's one source list names (`IsSource` in
 `internal/gate/names.go`, the same list the size rules use: Go, Rust,
-CUDA, C++, TypeScript, HTML, CSS, SCSS, PHP, Bash, SQL, and Starlark,
-`BUCK` included), plus C, JavaScript, and Lean files. A language
-added to that list is covered by every rule at once, and a test walks
-the whole list (TC-226).
+CUDA, C, C++ including `.cxx`, TypeScript, HTML, CSS, SCSS, PHP, Bash,
+SQL, Lean, and Starlark, `BUCK` in any letter case included). A
+language added to that list is covered by every rule at once, and a
+test walks the whole list (TC-226). The code-map and cut-off checks
+(REQ-00-165, REQ-00-168) read the same list through `IsCodePath`,
+which leaves out the markup and style endings (HTML, CSS, SCSS), as
+the rulebook's code list does, and adds GitHub workflows.
 
 They are review skills, not machine checks: the review itself is
 Tier 0 (§3.4), but the gate refuses a receipt without their signed
@@ -360,7 +479,7 @@ Every reviewer returns `BLOCK` or `NOTE` findings and a final
 `VERDICT: PASS` or `VERDICT: FAIL`. A blocking finding makes the
 verdict `FAIL`. The other skills in
 `.opencode/skills/` are the 24 domain reviews, invoked by changed path
-under the A1A7 domain profile (or all 44 skills on fail-closed changes
+under the A1A9 domain profile (or all 52 skills on fail-closed changes
 and releases). No required skill may be skipped.
 
 Every required skill hard-blocks. The gate keeps the one master list in
@@ -370,14 +489,19 @@ the matcher in `internal/gate/skill_scope.go`, and refuses a receipt missing any
 needed skill or carrying an unneeded extra skill. The refusal names the
 skill and why it is needed (TC-165). The rules are:
 
-- The 44 are the 6 builders, the 12 baseline reviewers, the two process
-  skills, and the 24 domain skills (`wordpress-connector-review` is the
-  24th). Every skill folder is in the list, and a test fails when the
-  list and the folders differ (TC-168).
-- Under A1A7 (`lm-gate needed`), every trusted change runs the 6 pin
-  builders plus the 6 core canary reviewers
+- The 52 are the 6 builders, the 12 baseline reviewers, the two process
+  skills, the 24 domain skills (`wordpress-connector-review` is the
+  24th), and the eight mandatory canary skills. Every skill folder is in
+  the list, and a test fails when the list and the folders differ
+  (TC-168).
+- Under A1A9 (`lm-gate needed`), every trusted change runs the 6 pin
+  builders plus the 14 canary reviewers
   (`spec-compliance-review`, `code-review`, `adversarial-review`,
-  `jit-tests-review`, `lessons-review`, `documentation-review`). Every
+  `jit-tests-review`, `lessons-review`, `documentation-review`,
+  `best-practices-review`, `tech-debt-review`, `stability-review`,
+  `reuse-before-build`, `spec-depth-review`, `consistency-review`,
+  `worked-example-review`,
+  `unfinished-work-review`). Every
   other reviewer runs only when a changed path is in its own domain
   (REQ-00-133). The domain table, `internal/gate/skill_rules.go` and
   `internal/gate/skill_domains.go`, gives each skill folder scopes,
@@ -400,37 +524,64 @@ skill and why it is needed (TC-165). The rules are:
   (`installer/linux/postinst`), an image, `internal/vault/key.go`, or
   a root `main.go` all reach the security and defect reviewers. `lm-gate needed --paths` prints
   each reviewer's own changed paths, one `skill<TAB>path` line each,
-  with `*` for a reviewer that reads the whole change (the canaries,
-  and every reviewer of a full or fail-closed sweep); pinned builders
-  read nothing. `scripts/review-pack.sh` writes it to
+  with `*` for a reviewer that reads the whole change (the other
+  canaries, and every other reviewer of a full or fail-closed sweep).
+  `spec-depth-review` is the exception: its needed paths are every
+  tracked `specs/` file plus every changed path, never `*` when the
+  change list is known, and it reads the whole change (`*`) only when
+  the change list is unknown. Pinned builders read nothing.
+  `scripts/review-pack.sh` writes each reviewer's list to
   `needed-paths.txt`, and each reviewer reads only its own paths plus
-  the shared evidence. `lm-gate needed --full` lists all 44 skills
-  (plus `misra-safety-rules/review` when triggered).
-- An A1A6 receipt on a commit at or before the receipt-format
+  the shared evidence. The review pack always includes all tracked
+  `specs/` files: the whole-tree `files/` export holds every tracked
+  `specs/` file in full, changed or not, and `specs-files.txt` is the
+  manifest of every tracked spec, each checked present in `files/`.
+  `scripts/review-pack.sh` checks both tier files up front, refuses any
+  existing path or symlink at `$out` (`[ -e "$out" ] || [ -L "$out" ]`),
+  stages the pack atomically under `.cache/.review-pack-<tree8>.XXXXXX`
+  before publishing atomically with `mv -T "$stage" "$out"` so
+  concurrent creation fails closed without nesting, and traps `EXIT`,
+  `INT` (`130`), `TERM` (`143`), and `HUP` (`129`) to remove any
+  in-flight staging folder so a failed or interrupted run leaves no
+  half-built pack (`TC-181`, `TestReviewPackRefusesExisting`,
+  `TestReviewPackRefusesExistingFile`,
+  `TestReviewPackRefusesDanglingLink`,
+  `TestReviewPackConcurrentCreateRace`,
+  `TestReviewPackPartialFailureAndSignalCleanup`).
+  `lm-gate needed --full` lists all 52 skills (plus
+  `misra-safety-rules/review` when triggered).
+- An A1A8 receipt on a commit at or before the receipt-format baseline
+  is checked by the frozen A1A8 rules (48 skills and 10 canaries), and
+  an A1A7 receipt by its frozen domain rules (44 skills and 6
+  canaries). An A1A6 receipt on a commit at or before the receipt-format
   baseline is checked by the frozen A1A6 rules,
   `internal/gate/skill_scope_a1a6.go`, which never change: the 9
   Medium code skills on every non-documentation path and the A1A6 area
-  rules (E-102, E-138, TC-223).
+  rules (E-102, E-138, TC-171, TC-223).
 - Model routing assigns the `strong` tier (`inherit`) to
   `spec-compliance-review`, `code-review`, `adversarial-review`,
-  `security-review`, and `misra-safety-rules/review`, `fast` (`flash`)
-  to the other 34 reviewers, and `pin` to the 6 builders.
+  `security-review`, `best-practices-review`, `tech-debt-review`,
+  `stability-review`, `reuse-before-build`, `spec-depth-review`,
+  `consistency-review`, `worked-example-review`,
+  `unfinished-work-review`, and `misra-safety-rules/review`, `fast`
+  (`flash`) to the other 34
+  reviewers, and `pin` to the 6 builders.
 - A change to CUDA code also needs `misra-safety-rules/review` and
-  all 44 skills, in any letter case: the `engine_cuda` folder itself, a
+  all 52 skills, in any letter case: the `engine_cuda` folder itself, a
   path inside it, or a `.cu` or `.cuh` file anywhere (TC-167, E-100).
   So does a changed symbolic link or submodule, or a path that was one
   before the change, because it may point at CUDA code.
 - A path that cannot be trusted to mean one file on Windows and Linux
-  also fails closed to all 44 skills and `misra-safety-rules/review`,
+  also fails closed to all 52 skills and `misra-safety-rules/review`,
   because on Windows it may be CUDA code. Such a path is empty or longer
   than 1,024 bytes, or holds a non-ASCII or control byte, one of
   `\ : * ? " < > | ~`, an empty, `.`, or `..` segment, or a segment
   that ends with a dot or starts or ends with a blank. A leading dot,
   as in `.github`, is trusted. A change of more than 20,000
-  paths, or one whose paths are not known, fails closed to all 44
+  paths, or one whose paths are not known, fails closed to all 52
   skills and `misra-safety-rules/review` (E-101).
 - Every changed path is checked, so one path never hides another. For
-  example, a script next to `engine_cuda/k.cu` needs all 44 skills and
+  example, a script next to `engine_cuda/k.cu` needs all 52 skills and
   the MISRA review (TC-166).
 
 The changed paths are the staged paths at commit and signing. At push
@@ -450,25 +601,49 @@ real parent (E-104). The commit check sees only the new edit, so an
 amend that adds a docs edit to a CUDA commit passes the commit check
 without the MISRA record; the push check refuses it.
 
-Example: a typo fix in `docs/a.md` or `README.md` needs 13 skills (the 6
-builders, 6 canaries, and `documentation`), while `docs/user-manual.md`
-needs 14 skills (adding `operator-ux-review`). A change to
-`internal/gate/text.go` needs 17 skills (21 under the frozen A1A6
-rules). A change to `engine_cuda/k.cu`
-fails closed and needs all 44 skills plus the MISRA review.
+Example: a typo fix in `docs/a.md` or `README.md` needs 21 skills (the 6
+builders, 14 canaries, and `documentation`), while `docs/user-manual.md`
+needs 22 skills (adding `operator-ux-review`). A change to
+`internal/gate/text.go` needs 25 skills (the frozen A1A6 rules also
+need 21, a different set). A change to `engine_cuda/k.cu`
+fails closed and needs all 52 skills plus the MISRA review.
 
 The `adversarial-review` runs in a session that did not write the
 change. Its session ID must differ from the author session ID.
 
-The 6 canary reviewers start first, all at once, each in its own
+**The quality canaries (REQ-00-167).** Three mandatory canaries catch
+messy agent work that a narrow review misses. `consistency-review`
+blocks the same fact stated two ways in live files (a count, limit,
+name, or number) and a value restated outside its owning spec.
+`worked-example-review` recomputes every worked example, BDD value,
+formula, and test expectation by hand and blocks a wrong or
+non-recomputable one. `unfinished-work-review` blocks half-done work: a
+cut-off section, an open finding, a claim of done or passing with no
+evidence, or a progress note that does not match the files. Like
+`spec-depth-review`, each wakes on every commit, push, and release,
+reads the whole change, uses the strong model, and hard-blocks; a
+receipt without its `PASS` is refused, naming the skill. Example: a
+change that says "52 skills" in one file and "49 skills" in another
+fails `consistency-review`.
+
+The 14 canary reviewers start first, all at once, each in its own
 read-only subagent: `spec-compliance-review`, `code-review`,
-`jit-tests-review`, `lessons-review`, `documentation-review`, and
-`adversarial-review`. If any canary fails, the author fixes every
-blocking finding in one batch and restarts the canary; the follow-on
-wave does not run. If all six pass, the required follow-on reviewers
-(up to the other 32) start at once on the same tree, and the six PASS
-records are reused. Any edit restarts the canary. The canary list is
-fixed (owner decision, 2026-12-11).
+`jit-tests-review`, `lessons-review`, `documentation-review`,
+`adversarial-review`, `best-practices-review`, `tech-debt-review`,
+`stability-review`, `reuse-before-build`, `spec-depth-review`,
+`consistency-review`, `worked-example-review`, and `unfinished-work-review`. If
+any canary fails, the author fixes every blocking finding in one batch
+and restarts the canary; the follow-on wave does not run. If all fourteen
+pass, the required follow-on reviewers (up to the other 32) start at
+once on the same tree, and the fourteen PASS records are reused. Any edit
+restarts the canary. The canary list is fixed (owner decisions,
+2026-12-11 for the first six, 2026-12-15 for the four mandatory canary
+skills, 2026-12-16 for `spec-depth-review`, and later on 2026-12-16
+for the three quality canaries (`consistency-review`,
+`worked-example-review`, and `unfinished-work-review`)).
+`spec-depth-review`
+reads every tracked file in `specs/` in full from the review pack on
+every run, not only changed lines.
 
 Every reviewer returns `BLOCK` or `NOTE` findings with file and line,
 the rule, the evidence, and the fix, then a final `VERDICT: PASS` or
@@ -477,7 +652,20 @@ and Tier 2 evidence. A bare `VERDICT: PASS` is refused. More than 20
 blocking findings means split the change. One findings table
 deduplicates by root cause; its Status cell says exactly `fixed` when
 the fix is in, and its details go in a notes column; a fixed finding is
-not re-reported without new evidence. After 3 failed canary rounds on
+not re-reported without new evidence. `scripts/review-sync.sh` keeps
+its temporary folder under `.cache/tmp/review-sync.*` and traps `INT`
+(`130`), `TERM` (`143`), and `HUP` (`129`) into `EXIT` cleanup. Its
+`create_review_dedup` helper normalizes the `gh issue create` output
+(stripping CR, taking the last non-empty line, and stripping any
+trailing `/`), fails closed on an empty or non-numeric issue number,
+re-lists issues matching the `[$id]` prefix followed by a space, closes
+any losing higher-numbered duplicate with
+`Duplicate of #$lowest (created concurrently).`, removes its `review`
+label (`--remove-label review`), updates and closes or reopens the
+lowest-numbered winner via `update_review_issue`, closes a
+`status=verified` issue when the new issue wins, and fails closed on
+any `list`, `close`, or `edit` error (`TC-281`, `E-189`, `REQ-00-119`).
+After 3 failed canary rounds on
 the same area, stop and re-specify or split the change. Reviewers read
 `docs/review-protocol.md` and the review pack (`scripts/review-pack.sh`),
 never the live repository, and never see another reviewer's verdict or
@@ -496,13 +684,15 @@ the author's reasoning, so `adversarial-review` gets them too, with
 the staged diff, the spec paths, and the ADR paths. A reviewer that
 gets no results, or results for another tree, reports `FAIL` (E-77). Untrusted input (below) is not reviewed this
 way: it follows its own procedure (§3.2.1), and until the slice for
-its kind is built it is refused. Tier 2 runs on the working tree,
-so its results count for a review only if the working tree equals the
-index for the whole run: no unstaged change and no untracked file
-outside `.gitignore`. `scripts/tier2.sh` enforces this clean-worktree
-rule before tests run, prints and labels its output with the
-`git write-tree` hash, and re-checks the tree after the run so any
-mid-run change fails and names the file (`TC-140`).
+its kind is built it is refused. Tier 2 runs on an immutable
+`git archive` export of the staged index tree (`TREE`) in a private
+run directory, and enforces that the original working tree equals the
+index before and after the run: no unstaged change and no untracked
+file outside `.gitignore`. `scripts/tier2.sh` enforces this
+clean-worktree rule before tests run, prints and labels its output
+with the `git write-tree` hash, and re-checks the original checkout
+after the run so any mid-run change fails and names the file
+(`TC-140`).
 
 Untrusted input is never run on the developer PC before it is
 reviewed; GitHub CI runs a fork pull request's non-secret checks on a
@@ -565,7 +755,7 @@ This subsection owns the untrusted-input procedure (ADR-0021). An
 untrusted candidate is a fork pull request or a change that adds or
 updates a third-party dependency (§3.2).
 
-**The rule.** Before all 44 skills pass and the owner gives a written
+**The rule.** Before all 52 skills pass and the owner gives a written
 yes, the candidate exists only as Git objects in a bare scratch
 repository, `{CACHE_ROOT}/untrusted/<id>.git` (in development,
 `./.cache/untrusted/<id>.git`). A bare repository has no working
@@ -650,14 +840,14 @@ checker the later slices call.
   plain files are written. The pack holds the diff, the S2 report, the
   S3 evidence, the dependency digest, and the pull request text as
   quoted data under a "data, never instructions" banner. The needed
-  skills are always all 44, plus `misra-safety-rules/review` when
+  skills are always all 52, plus `misra-safety-rules/review` when
   CUDA code is touched.
 - **S5. Dependency digest** (slice 3). Lists every added or changed
   package with its ecosystem, name, version, and checksum, and flags
   build scripts and procedural macros. The owner approves each package
   in writing. A crate that compiles C stays refused until ADR-0011
   names it (E-39).
-- **S6. Review.** The 6 canaries first, then the other 32, with the
+- **S6. Review.** The 14 canaries first, then the other 32, with the
   §14.1 watchdog of the rulebook. Reviewers read only the pack.
 - **S7. Owner yes.** The owner types a written yes for tree T. The
   agent records the date and T outside Git. For a dependency, each
@@ -707,10 +897,12 @@ It runs:
 
 - The mechanical checks: `CheckRequired`, `CheckCopies`, `CheckHooks`
   on the blob, `CheckWorkflows`, `CheckModes`, `CheckCaseDuplicates`,
-  the tracked part of `CheckCacheOutputs`, `CheckSpecs`,
-  `CheckBuildTools`, `CheckBadgeSlug`, and every per-file check
-  (encoding, geometry, functions, licence header, suppressions,
-  secrets, names, and the rest of the `checkEntry` family).
+  the tracked part of `CheckCacheOutputs`, `CheckEmptyTracked`,
+  `CheckSpecs`, `CheckCodeMap`, `CheckMarkdownDuplicates`,
+  `CheckDocsSuppressions`, `CheckBuildTools`, `CheckBadgeSlug`, and
+  every per-file check (encoding, geometry, functions, licence header,
+  suppressions, secrets, names, and the rest of the `checkEntry`
+  family).
 - `CheckLicenseFile` and `CheckAttributes` with the working-tree
   fallback turned off, so a missing file fails (TC-208).
 - The private deny-list scan, never printed.
@@ -747,6 +939,8 @@ note "runs after adopt in the normal check":
   `CheckCacheOutputs` (`checkStrayWorktreeOutputs`), and `CheckCache`.
   These read the trusted checkout, so they add nothing here, and the
   cache is never pruned or created by this mode.
+- `CheckDocsStyle`, which runs the `rumdl` and `Vale` binaries on the
+  candidate's own configs.
 - The receipt check and the freeze check (the freeze already ran in
   S0).
 
@@ -761,8 +955,7 @@ candidate. Its only subprocesses are Git plumbing (REQ-00-126).
 
 Exit: 0 means "pre-review clean", and 1 means refused. Exit 0 is never
 a receipt pass: it writes no receipt, and `sign`, `verify-head`, and
-`verify-push` still need the signed 44-skill receipt (REQ-00-130,
-TC-209).
+`verify-push` still need the signed 52-skill receipt (TC-209, §3.3).
 
 Reserved IDs for slices 2 and 3: TC-201 and TC-210 to TC-217, TC-219,
 TC-220, REQ-00-128 (Tier 2 for untrusted input is CI or `dep-probe`
@@ -786,34 +979,45 @@ The gate writes one receipt per tree. It contains:
 - `mac`: HMAC-SHA256 over the canonical JSON
 
 Each record's reviewed tree must equal the receipt's `tree`; its wave
-is `canary`, `all`, or `pin`. A receipt signed by gate A1A7 carries
+is `canary`, `all`, or `pin`. A receipt signed by gate A1A9 carries
 both fields and holds only the skills `requiredFor` needs for the
 tree's changed paths. An older receipt carries them by its own rule:
-A1A6, A1A5, and A1A4 carry both, A1A3 carries both or neither on each record,
-and A1A2 or earlier never has them. A receipt with exactly one of the two
-fields is refused, whatever its gate version. A receipt carrying a
-record for a skill its gate version does not need is refused, naming the
-skill (TC-183). The receipt carries signed records for the scoped skills
-selected from the 2 process skills and 24 domain skills, plus
-`misra-safety-rules/review` (and all 44 skills) when CUDA code, a link,
-or a submodule changed, a path is doubtful, or the change is not known
-(§3.2), in the same shape as the 18 (§3.2). A receipt from before these
-records has the older gate version. It counts only for a commit at or
-before the receipt-format baseline,
-`{VAULT}/policy/receipt-format-baseline.txt`, and there it is checked
-by its own older rule: A1A6 needs the records its frozen path rules
-need (`internal/gate/skill_scope_a1a6.go`), A1A5 needs all 43 records
-with tree and wave, A1A4
-needs all 42 records with tree and wave, A1A3 needs all 42 records with
-the older need set, so a submodule change alone needs no
-`misra-safety-rules/review`, and A1A2 or earlier needs the 18. Any other
-tree with such a receipt reads as stale and is signed again (TC-171,
-E-102). `misra-safety-rules/review` is the one allowed second record for
-a skill. Every record except the 6 builder records is a reviewer record:
-its session must differ from the author and from every other reviewer
-session. So a full review needs 38 distinct sessions, or 39 with the
-MISRA review. This is the one place those verdicts live; there is no
-separate unsigned review report for the release gate to read.
+A1A8 (the same domain rules over its 48 skills and 10 canaries, kept
+frozen for commits at or before the receipt-format baseline), A1A7
+(the same domain rules over its 44 skills and 6 canaries, kept frozen
+for commits at or before the receipt-format baseline), A1A6, A1A5, and
+A1A4 carry both, A1A3 carries both or neither on each record, and A1A2
+or earlier never has them. A receipt with exactly one of the two fields
+is refused, whatever its gate version. A receipt carrying a record for
+a skill its gate version does not need is refused, naming the skill
+(TC-183). On every trusted change, the receipt carries signed records
+for the 6 pin builders and all 14 canary reviewers (3 baseline
+reviewers, 3 domain skills `jit-tests-review`, `lessons-review`, and
+`documentation-review`, and the 8 mandatory canary skills), plus the
+scoped reviewers selected by changed path from the remaining 9 baseline
+reviewers, 2 process skills, and 21 domain skills; when CUDA code, a
+link, or a submodule changed, a path is doubtful, or the change is not
+known, it requires `misra-safety-rules/review` and all 52 skills (§3.2).
+A receipt from before these records has the older
+gate version. It counts only for a commit at or before the
+receipt-format baseline, `{VAULT}/policy/receipt-format-baseline.txt`,
+and there it is checked by its own older rule: A1A8 needs the records
+its frozen rules need (48 skills and 10 canaries), A1A7 needs the
+records its frozen domain rules need (44 skills and 6 canaries), A1A6
+needs the records its frozen path rules need
+(`internal/gate/skill_scope_a1a6.go`), A1A5 needs all 43 records with
+tree and wave, A1A4 needs all 42 records with tree and wave, A1A3
+needs all 42 records with the older need set, so a submodule change
+alone needs no `misra-safety-rules/review`, and A1A2 or earlier needs
+the 18. Any other tree with such a receipt reads as stale and is
+signed again (TC-171, E-102). `misra-safety-rules/review` is the one
+allowed second record for a skill. Every record except the 6 builder
+records is a reviewer record: its session must differ from the author
+and from every other reviewer session. So a full review needs 46
+distinct sessions, or 47 with the MISRA review, and the receipt carries
+52 records, or 53 with the MISRA review. This is the one place
+those verdicts live; there is no separate unsigned review report for
+the release gate to read.
 
 Each skill record's hash must match the skill file in the commit's own
 tree, and that file must be owner-approved: its hash is in
@@ -865,6 +1069,17 @@ adversarial session equal to the author session.
 | Language folders | Rust (`.rs`) only under `engine_rust/`; C++ and CUDA files only under `engine_cuda/`; the C header for the Go to Rust ABI waits on spec 01 | 1 |
 | Lean folder | Lean (`.lean`, `lakefile.toml`, `lean-toolchain`, `lake-manifest.json`) only under `proofs/`; these names join the file-type allowlist in the same change that adds `proofs/`; a `lakefile.lean` at any depth is refused, because only the pinned `lakefile.toml` may configure Lake (Lake reads `lakefile.lean` first when both exist; E-92) | 1 (planned) |
 | Encoding | UTF-8, no BOM, LF only, no NUL in text | 1 |
+| Markdown duplicate block | A staged Markdown file (or any Markdown file in the full tracked tree in `CheckCI` and `CheckFull`, even when `idx.Entries` is empty) may not hold the same 40-line block (10 or more different non-blank lines) twice (REQ-00-143, L-016) | 1 |
+| Drive paths | No absolute drive path in code, scripts, or configs (REQ-00-144) | 1 |
+| Test sleeps | No fixed `time.Sleep` in a Go test (REQ-00-145) | 1 |
+| Encoded privacy | No private name under one encoding layer (8 to 4096 bytes per token; punycode capped at 4096 runes and `utf8.MaxRune`; REQ-00-146) | 1 |
+| Commit message | Conventional Commits subject (11 types, lowercase scope, 72 runes or less, no `#`-prefixed first line) and a `Signed-off-by` line (REQ-00-147) | 1 |
+| Docs style | Staged Markdown passes the pinned rumdl lint (`.rumdl.toml`) and Vale plain-English style (`.vale.ini`, `.vale/styles/LM/`); a missing or changed checker fails closed; deleting a config is refused (REQ-00-154, REQ-00-155) | 1 |
+| Docs guards | A Markdown comment that switches Vale, rumdl, or markdownlint off is refused, and so is deleting a docs config or Vale style, or a tree that holds the docs gate without them, on every run including CI and no-compile; a full sweep scans every tracked Markdown file (REQ-00-160) | 1 |
+| Docs config pin | `.rumdl.toml`, `.vale.ini`, and every file under `.vale/` are owner pinned, case ignored (REQ-00-161) | 1 |
+| Scanner suppression | A `.gitleaks.toml`, `.gitleaksignore`, `osv-scanner.toml`, `lychee.toml`, or `.lycheeignore` at any depth, and the gitleaks inline allow marker in any text file, Markdown included, are refused; the scanners read only the owner-pinned `scripts/scan-*.toml` configs (REQ-00-159) | 1 |
+| Local workflow use | `uses:` without a SHA only for this repository's `./.github/workflows/[a-z0-9-]+.yml` or `.yaml` or `./.github/actions/[a-z0-9-]+` (single folder, lowercase letters, digits, and hyphens only; REQ-00-148) | 1 |
+| Spec trace | Each trace row ID once; each requirement names a test case; every cited test and edge case has a row; every test case is named by a requirement or names one (REQ-00-157) | 1 |
 | Geometry | All code, scripts, configs (including `BUCK`, `.buckconfig`, and `.buckroot`): 400 lines, 80 chars; Go and Bash functions 60; pinned `uses:` lines may be longer; the generated `Cargo.lock` is exempt | 1 |
 | Geometry 2 | Rust, C++ CUDA, and TypeScript functions: 60 lines | 3 |
 | Docs size | Markdown has no line or length limit | 1 |
@@ -888,7 +1103,7 @@ adversarial session equal to the author session.
 | Format | Go files are `gofmt`-clean, checked in-process | 1 |
 | Go vet | `go vet ./...` reports zero warnings | 2 |
 | Gate pins | Gate source and pinned-file hashes match the vault pins | 1 |
-| Script pins | Every tracked file in the owner-pinned set (scripts, hooks, workflows, actions, `*.sh`, `*.bash`, Rust tool configs, `build.rs`, and every executable file) is in the owner pin list; an unpinned one is refused (§3.4.1) | 1 |
+| Script pins | Every tracked file in the owner-pinned set (scripts, hooks, `.github/` files, `*.sh`, `*.bash`, Rust tool configs, `build.rs`, docs checker configs `.rumdl.toml`, `.vale.ini`, and `.vale/`, and every executable file) is in the owner pin list; an unpinned one is refused (§3.4.1) | 1 |
 | Workflows | Actions are SHA-pinned; least privilege; no secrets, containers, runner groups, or self-hosted; each job that reads the repository checks out with plain `git` for the SHA-256 object format (E-66) | 1 (pins, privilege, no secrets); 2 (SHA-256 checkout, TC-123) |
 | Full tree | Full-tree content is capped at 512 MB | 1 |
 | Suppressions | A silenced lint or skipped test counts only when it reaches an official run, which is an owner-pinned file run in a clean environment. The forbid-level Rust official run is the authority for Rust; as an early warning the gate also refuses silenced Rust lints and skipped Rust tests in Rust source (including `build.rs`) and every TOML file, fail closed; scripts and workflows may only clear Rust and Go flag variables. §3.4.1 owns the exact rules | 1 |
@@ -898,8 +1113,10 @@ adversarial session equal to the author session.
 | Tests | 100% pass; Tier 2 parallelizes `internal/gate` tests (`t.Parallel()` + per-root `sync.Map` `vaultOverrides` in `text.go` and `sync.Once` fixture template caching in `tpl_cache_test.go`) and runs the SHA-256 bare-remote hook E2E suite (`hook_bare_e2e_test.go`); Tier 3 also runs the flaky-test hunt (`scripts/heavy-go.sh flaky`) and reproducible build check (`scripts/heavy-repro.sh`) | 2 (unit/E2E), 3 (flaky, repro) |
 | Skip guard | No skipped or disabled test. The pinned official Go run is the authority: `go test -json` in `scripts/tier2.sh` and the CI and Heavy workflows (race and integration runs), read by `lm-gate gotest`, fails on every skip event that names a test (whatever the receiver name or form), and names it; every package must run at least one test, so a package that passes with zero tests run and a package with no test files both fail; the run must name at least one package. The text rules are an early warning only: the `t.Skip` family pattern, a `TestMain` whose body never calls `Run` on its `*testing.M`, a `//go:build` or `// +build` line in a `_test.go` file (except exactly `//go:build integration`), and a `_test.go` file named for a platform other than `windows`, `linux`, or `amd64` (§3.4.1) | 1 (early warning), 2 (official run) |
 | Coverage | At least 95% statement coverage for `internal/gate` and `internal/coord`, counted together | 2 |
-| Mutation | At least 95%: `gremlins` (Go), `cargo-mutants` (Rust), `@stryker-mutator/core` (TypeScript, planned once `ui/` exists) | 3 |
-| Dependencies | No GPL, AGPL, SSPL, or CC-BY-NC dependency; `cargo deny` for Rust | 3 (planned); the Rust part also at 1 through the Rust fast evidence row |
+| Mutation | At least 95%: `gremlins` (Go), `cargo-mutants` (Rust), `@stryker-mutator/core` (TypeScript, planned once `ui/` exists), Infection (PHP, planned once the CMS plugins exist), and `scripts/heavy-hookmut.sh` (hook and gate Bash scripts) | 3 |
+| Property tests | Planned (gate import row 24): Rust `proptest` and TypeScript `fast-check` once `engine_rust/` and `ui/` exist, each a new dependency that needs the owner; Go uses the standard library (`testing.F` fuzz targets), with no new module | 2, 3 |
+| Synthetic corpus | Planned (gate import row 38): once `contracts/fixtures/synthetic-forum/` exists, a Go test checks its required files, keys, and clean-room values; spec 02 owns the corpus | 2 |
+| Dependencies | No GPL, AGPL, SSPL, or CC-BY-NC dependency; Go CycloneDX SBOM and allowed-licence check (`scripts/heavy-scan.sh sbom`, `heavy-scans.yml`, `REQ-00-151`) is built and enforced at Tier 3; `cargo deny` for Rust, TypeScript licence checks, and full release-gate blocking remain planned | 3 (Go SBOM and allowed-licence check built; Rust `cargo deny`, TypeScript licence checks, and full release-gate blocking planned); the Rust part also at 1 through the Rust fast evidence row |
 | Hot paths | No Go or C++ CPU implementation of a hot-path algorithm | 3 (planned) |
 | Native code | No shipped Rust crate that compiles C, C++, or assembly unless ADR-0011 names an exception; `cargo deny` bans the ADR-0011 list | 3 (planned); the `cargo deny` part also at 1 through the Rust fast evidence row |
 | Build outputs | No build or test output outside `{CACHE_ROOT}` except the ADR-0003 list (`buck-out/`, `ui/node_modules/`, the Buck2 daemon home), which counts in the cap | 1 |
@@ -911,8 +1128,8 @@ adversarial session equal to the author session.
 | CUDA evidence | compute-sanitizer, MC/DC, kernel tests | Local, before release (planned) |
 | Lean proofs | `lake build` in `proofs/` passes with no `sorry`, `admit`, or `axiom` missing from `proofs/AXIOMS.md` whenever a file in `proofs/` changes; a missing Lean toolchain fails closed once `proofs/` exists (§3.5.4) | 1 (planned); the full `lake build` also at 3 |
 | Lean links | When a Rust function that a theorem names is renamed or deleted, or loses its doc-comment link, the commit is blocked until the theorem and both links are updated; a body-only change passes this check and the review records that the theorem still describes the function (§3.5.4) | 1 (planned) |
-| All skills | The receipt has a `PASS` from every skill its change needs under A1A7, and all 44 skills plus `misra-safety-rules/review` for CUDA code, a changed link or submodule, a doubtful path, or an unknown change (§3.2) | 1 and 2 |
-| Heavy on the PC | The heavy scripts refuse to start on a developer PC outside GitHub Actions; CUDA work (GPU tests, compute-sanitizer runs, and kernel benchmarks, with the owner alert) is the one exception (§3.1) | 1 (built for the five heavy scripts; the check for future scripts is 4b) |
+| All skills | The receipt has a `PASS` from every skill its change needs under A1A9, and all 52 skills plus `misra-safety-rules/review` for CUDA code, a changed link or submodule, a doubtful path, or an unknown change (§3.2) | 1 and 2 |
+| Heavy on the PC | The nine heavy scripts (`heavy-go.sh`, `heavy-report.sh`, `heavy-bench.sh`, `heavy-fuzz.sh`, `heavy-repro.sh`, `heavy-mutate.sh`, `heavy-scan.sh`, `heavy-diff.sh`, and `heavy-hookmut.sh`) refuse to start on a developer PC outside GitHub Actions; CUDA work (GPU tests, compute-sanitizer runs, and kernel benchmarks, with the owner alert) is the one exception (§3.1) | 1 (built for all nine heavy scripts; the check for future scripts is 4b) |
 
 The size limits are exact: 5 MB means 5,000,000 bytes and 50 MB means
 50,000,000 bytes. A file over the limit is rejected before it is read.
@@ -924,6 +1141,137 @@ closed.
 The allowlist of file types is owned here and implemented in
 `internal/gate/names.go`. The private deny-list is ASCII, capped at 200
 names of 200 bytes each, and scanned with a linear matcher.
+
+**Markdown duplicate block (REQ-00-143).** `CheckMarkdownDuplicates` in
+`internal/gate/md_dup.go` skips entries that are deleted, binary,
+type-changed, or not Markdown (`!IsDoc`). `repeatedBlock` checks each
+non-overlapping `mdDupBlock = 40`-line window (`i - j >= 40`), uses
+`variedBlock` so a window counts only when it holds at least
+`mdDupDistinct = 10` different non-blank trimmed lines, and fails with
+`"lines X to Y repeat lines A to B (a 40-line duplicate block)"` and
+Repair `"remove the repeated block; an edit script may have pasted it twice (L-016)"`.
+In `CheckCI` and `CheckFull`, it scans the full tracked tree even when
+staged `idx.Entries` is empty.
+
+**Drive paths (REQ-00-144).** `CheckDrivePath` in
+`internal/gate/sleep_drive.go` checks staged files and skips
+exact-lowercase `_test.go` files and Markdown (`IsDoc`). Its
+`drivePath` regex matches a drive letter and colon plus `\\`, `\`, or
+`/` followed by a dot and an identifier byte, a two-character segment,
+or one identifier byte followed by another separator (so escapes such
+as `x:\n`, bare `C:`, and `C:/...` pass), and fails with
+`"absolute drive path"` and Repair
+`"use a placeholder such as {CACHE_ROOT} or a setting"`.
+
+**Test sleeps (REQ-00-145).** `CheckTestSleep` in
+`internal/gate/sleep_drive.go` parses every changed exact-lowercase
+`_test.go` file into an AST using `timeNames`, `fixedSleeps`, and
+`inLoop`. `timeNames` tracks `"time"` aliases and dot-imports while
+skipping `_`; `inLoop` only accepts an enclosing `*ast.ForStmt` or
+`*ast.RangeStmt` inside the same `*ast.FuncLit` or `*ast.FuncDecl`, so
+goroutine closures inside a loop still fail. An unparseable test file
+warns `"test file does not parse; sleep check skipped"` with Repair
+`"fix the syntax; go vet refuses the file too"`, and an unenclosed
+sleep fails with `"fixed sleep in a test"` and Repair
+`"wait for a condition in a loop with a deadline"`.
+
+**Docs guards (REQ-00-160).** `CheckDocsGuards` and
+`checkDocsConfigsPresent` in `internal/gate/docs_tools.go` turn on
+whenever the run index holds
+`docsGateSource = "internal/gate/docs_tools.go"`. `docsSuppression`
+matches any HTML comment opening with `vale`, `rumdl-`, or
+`markdownlint-` (case ignored) in non-deleted non-binary Markdown and
+fails with `"a comment switches a docs checker off"` and Repair
+`"remove the comment and fix the text instead"`. `isDocsConfig` rejects
+deleted `.rumdl.toml`, `.vale.ini`, or `.vale/` paths (case ignored)
+with `"the docs checker config is deleted"` and Repair
+`"keep the config; change its rules instead"`, while `docsPathPresent`
+checks exact-case presence on `runIdx`, skipping `docsStyleDir`
+(`".vale/"`) only when `docsStyleDeleted` already flagged a deleted
+style, and otherwise fails with `"the docs checker config is missing"`
+and Repair `"restore the config; change its rules instead"`.
+
+**Scanner suppression (REQ-00-159).** `internal/gate/scan_config.go`
+splits suppression checks so `CheckScanMarker` scans every file where
+`!scanText(e.Path)` or `IsRuleDoc(e.Path)` is true (covering Markdown
+and rulebooks, while `CheckSuppressions` scans code and configs). It
+uses `scanAllowMarker` to find any case-insensitive `gitleaks` inline
+allow marker (`gitleaks` followed by `:allow`) and fails with
+`"the gitleaks inline allow marker hides a secret"` and Repair
+`"remove the marker and remove the secret instead"`. `CheckScanHider`
+skips deleted files and checks `baseOf(e.Path)` against
+`.gitleaks.toml`, `.gitleaksignore`, `osv-scanner.toml`, `lychee.toml`,
+and `.lycheeignore` (`scanHiders`, case ignored), failing with
+`"a scanner suppression file would hide findings"` and Repair
+`"remove the file; change the pinned scripts/scan-*.toml with the owner instead"`.
+
+**Local workflow use (REQ-00-148).** `CheckWorkflows` in
+`internal/gate/workflows.go` filters tracked YAML files matching
+`isWorkflowPath` (`.github/workflows/*.yml` or `.yaml`, case ignored)
+and checks each `uses:` line through `pinnedUse`
+(`internal/gate/workflow_rules.go`). A remote reference needs a full
+hexadecimal commit SHA after `@`, while `localUse` and `localUseRE` in
+`internal/gate/workflow_local.go` accept only local paths matching
+`./.github/workflows/<name>.yml` (or `.yaml`) or
+`./.github/actions/<name>` with lowercase ASCII letters, digits, and
+hyphens (no `..`, `@`, nested folder, or `$` variable). Unpinned local
+paths stay safe because they live in the same commit and `.github/` is
+owner pinned (`REQ-00-106`, `ownerPinnedDirs`). Any other `uses:`
+value fails with `"workflow is not pinned or least-privilege"` and
+Repair `"fix the workflow"`. Example:
+`uses: ./.github/workflows/heavy-scans.yml` passes, whereas
+`uses: ./x/../y` fails.
+
+**Encoded privacy (REQ-00-146).** After the plain deny-list check,
+`CheckEncodedDenyList` scans tokens matching
+`[A-Za-z0-9+/=_%&#;.\\-]{8,}` (letters, digits, `+`, `/`, `=`, `_`,
+`%`, `&`, `#`, `;`, `.`, `\`, and `-`, with an 8-byte minimum token
+length) up to a 4096-byte token cap (`maxDecodeLen = 4096`), silently
+skipping tokens longer than 4096 bytes so large base64 blobs stay
+bounded. For each kept token it tries one layer of URL
+percent-encoding, HTML entities, JS escapes, standard or URL base64,
+and punycode with ASCII lookalike folding. `punyDecode` rejects any
+label whose decoded output would exceed 4096 runes (`maxDecodeLen`) or
+contain a code point above `utf8.MaxRune`, leaving that label
+undecoded. Any decoded deny-list match fails at its path and line with
+`"private deny-list match after decoding"` and Repair
+`"remove the encoded private name"` without printing the private name.
+Example: hiding a made-up blocked domain inside base64 still fails even
+when plain text scans cannot see it.
+
+**Commit messages (REQ-00-147).** Every commit subject must use one of
+the 11 allowed Conventional Commits types (`feat`, `fix`, `docs`,
+`style`, `refactor`, `perf`, `test`, `build`, `ci`, `chore`, `revert`),
+an optional lowercase scope matching `[a-z0-9._/-]+` in parentheses, an
+optional `!`, a colon, one space, and text, capped at 72 runes. In
+`internal/gate/commitmsg.go`, `ccSubject` requires at least one
+non-whitespace character (`\S`) after `": "`. A message whose first
+non-blank line starts with `#` is rejected (because `git commit -m`
+keeps that line as the subject), while `#` comment lines after the
+subject are ignored. The message must carry a sign-off line in the form
+`Signed-off-by: <name> <<addr>>` (added by `git commit -s`). The five
+exact failure messages (`internal/gate/commitmsg.go`) are: `"the commit message is empty"`, `"the first line starts with #; Git may keep it as the subject, so start with type(scope): text"`, `"the subject is not a Conventional Commits subject (type(scope): text)"`, `"the subject has N characters; the limit is 72"`, and `"the Signed-off-by line is missing; commit with git commit -s"`. All five share the Repair (`cmd/lm-gate/commitmsg.go`): `"fix: write type(scope): text in 72 characters or less, and commit with git commit -s."`. `scripts/hooks/commit-msg.sh` runs the message check with a 60 s timeout (`"GATE FAIL: the message check took longer than 60 seconds."`, Repair `"fix: retry; the check reads only the message file."`) before the freeze check, which runs with a 70 s timeout (`"GATE FAIL: the freeze check took longer than 70 seconds."`, Repair `"fix: check the network, then retry."`); hitting either limit fails closed. Example: `fix(gate): name Git timeouts` with `Signed-off-by: A Person <a@example.invalid>` passes, while `#draft` on the first line is rejected.
+
+**Docs style (REQ-00-154, REQ-00-155).** `scripts/docs-tools.sh` fetches
+the pinned `vale` and `rumdl` packages, verifies each SHA-256 hash before
+unpacking, stages the unpacked binary to a per-PID `.$name$EXE.$$.part`
+file, marks it read-only (`0555`), and renames it atomically into place
+with `mv -f`. One idempotent `cleanup()` function (safe to run more than
+once) is wired to `EXIT`, `INT` (exit `130`), `TERM` (exit `143`), and
+`HUP` (exit `129`) to remove in-flight temp folders and `.part` files.
+During a check, `internal/gate/docs_run.go` builds a temp stand-in folder
+with `writeDocsTree` (checking every path with `filepath.IsLocal` so no
+path escapes the temp folder), passes `--` before staged file paths so a
+filename cannot act as a flag, and redacts every error or tool line
+through `docsSafe` before adding a finding. A missing checker fails
+closed with `"the docs checker <tool> <version> is missing"` and Repair
+`"run \"$BASH\" scripts/docs-tools.sh"`; a hash mismatch fails closed
+with `"the docs checker <tool> does not match its SHA-256 pin"` and
+Repair `"delete .cache/tools/<tool>-<version> and run \"$BASH\" scripts/docs-tools.sh"`;
+and a crash or unexpected exit code fails with `"<tool> did not run: ..."`
+and Repair `"run \"$BASH\" scripts/docs-tools.sh"`.
+Example: writing a blocked word or broken relative link in `README.md`
+fails with its file and line from `vale` or `rumdl`.
 
 There is one logical build-cache root, `{CACHE_ROOT}` (ADR-0003). In
 development it is `./.cache/`. In an installed app it is the user
@@ -954,7 +1302,16 @@ may sit outside it and count in the cap instead: `buck-out/` (its
 name is hard-coded), `ui/node_modules/` (links only), and the Buck2
 daemon home unless spec 01 redirects it (ADR-0003 item 11). The gate
 rejects a second tracked cache root and stray build-output folders
-(`target/`, `dist/`, etc.) outside `{CACHE_ROOT}` and that list, counts
+outside `{CACHE_ROOT}` and that list (`cache_outputs.go` owns both
+lists, matched in any letter case): tracked paths under top-level
+`cache/`, `target/`, `dist/`, `engine_rust/target/`, or `ui/dist/`,
+and any tracked path with a `.cache2`, `.gocache`, `.cargo-cache`,
+`.buck-cache`, `.pnpm-store`, `buck-out`, or `node_modules` segment;
+untracked build-output folders `target/`, `dist/`,
+`engine_rust/target/`, and `ui/dist/` in the working tree ("stray
+build output"); and untracked folders `.cache2/`, `cache/`,
+`.gocache/`, `.cargo-cache/`, `.buck-cache/`, and `.pnpm-store/` in
+the working tree ("second cache root"). It counts
 `buck-out/` and `ui/node_modules/` in the cap, warns when the cache
 passes 80% (`3,200,000,000` bytes), skips pruning while a build holds the
 cache lock, and prunes whole old units (never half of one, while still
@@ -963,8 +1320,38 @@ unit). Gate and Tier 2 scripts redirect `TMPDIR`, `TMP`, `TEMP`, and
 `GOTMPDIR` into `{CACHE_ROOT}/tmp`, verified by `TestTier2TreeCleanAndTmp`
 (`tier2_tree_test.go`) for `scripts/tier2.sh` temp redirection and
 `TestCacheAuditNoHomeWrites` (`cache_audit_test.go`) for home-write
-isolation. Automated Tier 3 CI build-leak auditing and the installed
-cache folder remain Tier 3 / future checks.
+isolation. In an agent clone whose `.cache` is a link, Tier 2 resolves
+the link once with a checked `realpath`, uses that real folder for all
+four temp variables and for `GIT_CEILING_DIRECTORIES`, and
+`TestTier2LinkedCacheRealPath` (`tier2_run_test.go`) proves it.
+Tier 2 exports `TREE` with `git archive` into a private run directory
+under the resolved cache, copies the checkout's `.git` into that
+export so tests that read the Git index see its frozen tree and never
+a parent repository (the copy is made writable at once, and the run
+stops unless its `git write-tree` equals `TREE`), prints a heartbeat
+while the shards run so a watchdog log keeps growing, runs `go vet`, the test shards,
+`lm-gate gotest`, and coverage from that immutable export, and keeps
+its temporary files there (`TestTier2TestsExportedTree`,
+`TestTier2Heartbeat`); it rechecks the original checkout is clean and
+still at `TREE` before writing the stamp. The heartbeat gap is
+`TIER2_HEARTBEAT_SECONDS`: 30 by default, a whole number from 1 to
+3600 with no leading zero; any other value (0, 01, 3601, letters, 5
+digits) exits 1 with "bad heartbeat seconds" before any test. A run
+killed before its exit trap can leave its run folder behind, so at
+start Tier 2 makes every `tier2.*` run folder older than 3600 s
+writable and removes it, and keeps a fresh one (E-187,
+`TestTier2StaleRunSwept`) (REQ-00-114).
+`scripts/tier2.sh` traps `INT`, `TERM`, and `HUP` to exit `130`, `143`,
+and `129` through its `EXIT` cleanup, which stops `$HB` (the heartbeat)
+and `$SHARDS` (the running shard script), closes fd 9, and removes
+`$WORK` and any in-flight `TSTAGE` file
+(`TestTier2SignalStopsHeartbeatAndCleansWork` in
+`internal/gate/tier2_run_test.go`, E-187). After the shards pass, it
+saves updated shard timings into `.cache/go-shards/times.txt` atomically
+by staging to `.times.$$.part` and renaming with `mv -f` (removing the
+`.part` file on failure).
+Automated Tier 3 CI build-leak auditing and the installed cache folder
+remain Tier 3 / future checks.
 
 The cache check measures `./.cache/` at Tier 1. The installed cache
 folder is measured at Tier 3, because it does not exist on a
@@ -984,7 +1371,8 @@ warnings` in their own terminal, but that run proves nothing; only the
 owner-pinned scripts and workflows produce evidence.
 
 **Official runs are the pinned files.** The pinned set is every tracked
-file under `scripts/`, `.github/workflows/`, and `.github/actions/`,
+file under `scripts/` and `.github/` (covering workflows, actions,
+`.github/dependabot.yml`, and every other file under `.github/`),
 the root `lefthook.yml` (the Git hooks, ADR-0005), plus these tracked
 files anywhere, in any case:
 
@@ -996,6 +1384,8 @@ files anywhere, in any case:
   `deny.exceptions.toml`, and `.deny.exceptions.toml`, at any depth;
 - every `build.rs`, at any depth, because it runs before its crate
   compiles and can write or emit code;
+- the root docs checker configs: `.rumdl.toml`, `.vale.ini`, and every
+  file under `.vale/`, case ignored (REQ-00-161);
 - every file with executable mode (`100755`), whatever its name,
   because a pinned script or a tool can run it.
 
@@ -1009,7 +1399,7 @@ rules below still run on the pinned configs, as defence in depth.
 - `scripts/pin-gate.sh` is run by the owner, or by any agent on
   the owner's standing instruction (2026-12-12, logged in L-026).
 - A re-pin alone approves nothing. A tree with a changed pinned file
-  still needs the signed 44-skill-gate receipt before it can be
+  still needs the signed 52-skill-gate receipt before it can be
   committed, so every pinned file is reviewed before it lands. A
   re-pin may run before the review, so the mechanical gate can check
   the staged tree; the review then covers that exact tree. A fork pull
@@ -1031,9 +1421,10 @@ rules below still run on the pinned configs, as defence in depth.
   can audit every approval there. Each step report also lists every
   pinned file that changed.
 - The gate fails closed on an unpinned file. Every tracked
-  `scripts/*`, `*.sh`, `*.bash`, `lefthook.yml`, `.github/workflows/*`,
-  and `.github/actions/*` file, every Rust tool config and `build.rs`
-  named above, and every executable file must appear in the pin list.
+  `scripts/*`, `.github/*`, `*.sh`, `*.bash`, and `lefthook.yml` file,
+  every Rust tool config and `build.rs` named above, every docs
+  checker config (`.rumdl.toml`, `.vale.ini`, and `.vale/*`), and
+  every executable file must appear in the pin list.
   An unpinned one is refused with "this script, workflow, or tool
   config is not approved by the owner" and the fix "ask the owner to
   review it and run scripts/pin-gate.sh".
@@ -1055,6 +1446,7 @@ Go or Rust tools clears inherited tool settings first.
   it, so the Test step clears it with `export GOFLAGS=`, and a fresh
   runner does not set it. A YAML comment must not name it, because the
   line rule below refuses its name.
+
 - **The Go official run is the authority for skipped Go tests.**
   `scripts/tier2.sh` and the CI and Heavy workflow test steps run
   `go test -json` and pass the event file to `lm-gate gotest`. It
@@ -1066,7 +1458,7 @@ Go or Rust tools clears inherited tool settings first.
   covers it, a `pass` with no test run) is refused too. A line it cannot read, a line over 16,000,000 bytes, or a
   stream over 64,000,000 bytes fails closed. A package that passes
   with zero tests run (a `TestMain` that exits before `m.Run()`, a
-  test file with no `Test` function) fails with "package <p> ran no
+  test file with no `Test` function) fails with "package {p} ran no
   tests in the official run" (E-63). A build failure is named after
   its package from `ImportPath`. The runs it reads are
   `scripts/tier2.sh`, the CI Test step (fast unit tests without `-race`),
@@ -1074,6 +1466,7 @@ Go or Rust tools clears inherited tool settings first.
   the Heavy integration job (`go test -json -tags=integration`).
   Tier 2 keeps `-coverprofile` and the 95% check on the same run.
   `scripts/ci-check.sh` runs no Go tests, so it has no event file.
+
 - **Every declared Go test must run.** `lm-gate gotest` (with
   `--tags integration` in the Heavy integration job) reads every tracked
   `_test.go` file with `go/parser`, keeps the files `go/build` would
@@ -1086,6 +1479,7 @@ Go or Rust tools clears inherited tool settings first.
   skips, a nested module, and a cgo file in a cgo-off run. A build
   line or a platform file name hides a file from this list as well,
   so those are refused by the text rules below.
+
 - **The Rust official run is the authority for Rust.** Reading Rust
   source text can never be complete: macros, `tt` fragments, renamed
   imports, build scripts, proc macros, and editions can all build an
@@ -1113,6 +1507,7 @@ Go or Rust tools clears inherited tool settings first.
      --include-ignored`, so `#[ignore]` cannot hide a test.
 
   The run fails if any step fails or is skipped.
+
 - Reviewers check these rules on every change to a pinned file.
 
 **Text checks on what the official run reads (fail closed).** If the
@@ -1142,7 +1537,6 @@ forbid-level official run above proves that no lint is lowered.
   outside strings, chars, and comments: U+000B (vertical tab), U+0085,
   U+200E, U+200F, U+2028, and U+2029. The rules read only ASCII
   blanks, so `#[<U+2028>allow(x)]` would otherwise pass.
-
 - Every Rust rule reads a "code view" of the file, built in one
   linear pass: each comment (`//`, `///`, and nested `/* */`) becomes
   spaces, and the inside of each string, raw string (`r#"..."#`), byte
@@ -1472,7 +1866,7 @@ check, add an axiom, or move a toolchain without the owner's re-pin
 These Tier 1 checks (`Build pins`, `Local only`, `Hook bypass` including
 §3.6.1, and the GoReleaser packaging-only guard) are live in the gate.
 `lm stop` stopping a Buck2 daemon once Buck2 is wired remains planned
-(`ROADMAP.md` spec 10).
+(`ROADMAP.md` spec 28).
 
 #### 3.6.1 Lefthook hooks
 
@@ -1517,7 +1911,12 @@ These Tier 1 checks (`Build pins`, `Local only`, `Hook bypass` including
   untracked file in `scripts/hooks/` is refused, because Lefthook reads
   them from the worktree (E-119, E-122). `lefthook.yml` is
   owner-pinned (§3.4.1); the hook scripts are pinned as `scripts/`
-  files.
+  files. `pre-push.sh`, `post-commit.sh`, `commit-msg.sh`,
+  `pre-commit.sh`, `stubs.sh`, `scripts/pin-gate.sh` (§3.4.1),
+  `scripts/gate.sh`, and `scripts/ci-check.sh` trap `INT` (exit `130`),
+  `TERM` (exit `143`), and `HUP` (exit `129`) into `EXIT` cleanup
+  (`TC-64`, `TC-102`, `TC-249`, `TC-112`, `TC-196`, `TC-118`, `TC-65`,
+  `TC-40`; `TestHookAndPinScriptsSignalCleanup`).
 - Lefthook starts each command with `sh -c`. On Debian and Ubuntu that
   shell is `dash` and sets no `$BASH`, so `lefthook.yml` runs each
   script by its path and its own Bash shebang, and the script starts
@@ -1618,17 +2017,140 @@ Tier 1 checks every changed spec:
 - The file name is `specs/NN-name.md`.
 - At most one new spec is added per commit.
 
+Within one spec, `SpecTrace` (`internal/gate/spec_trace.go`, REQ-00-157,
+TC-257, E-168) checks trace tables while skipping CommonMark fenced
+code blocks (`fenceState`). It supports both global IDs (`TC-NN` or
+`E-NN`, two or three digits) and spec-prefixed IDs (`TC-NN-NNN` or
+`E-NN-NNN`, two-digit prefix and three-digit number). `traceIDs` and
+`expandTraceID` expand ranges written with `to`, `-`, or en-dash `–`
+when `toNum - from <= 200`, keeping the first ID's kind, prefix, and
+digit width; reversed ranges, ranges over `200`, and kind or prefix
+mismatches collapse to their first ID, and `cutBeforeDigits` ignores
+matches cut just before `-<digit>`. A `TC-` row whose own line mentions
+`REQ-` counts as cited (`uncitedTests`). The seven exact failure
+messages are:
+
+1. Duplicate row: `"<ID> has a second row (first at line N)"`.
+2. Fewer than 5 columns: `"<ID> lacks its test and edge case columns"`.
+3. Empty rule text: `"<ID> has no rule text"`.
+4. Missing `TC-`: `"<ID> names no test case"`.
+5. Missing `E-`: `"<ID> names no edge case"`.
+6. Missing cited row: `"<ID> names <TARGET>, which has no row"`.
+7. Uncited test row: `"<TC> is named by no requirement and names none"`.
+
+Every trace failure returns the exact Repair (`internal/gate/spec.go`): `"fix the trace tables: each ID once, each requirement tested (REQ-00-157)"`. Example: a coat-check ticket (`REQ-00-157`) must name a real hook (`TC-257` and `E-168`), and an orphan hook (`TC-299`) with no ticket and no `REQ-` note on its own row fails until linked or removed.
+
 Tier 3 also rejects, once built:
 
-- A missing or duplicate requirement ID.
-- A requirement with no test case.
-- A test case that does not name a requirement.
+- The same requirement ID in two specs (E-21).
 - Two specs owning the same value.
 - A 5-gram Jaccard overlap of 0.9 or more between specs without an
-  entry in `docs/traceability/overlaps-reviewed.md`.
+  entry in `docs/traceability/overlaps-reviewed.md`, where `0.9` is
+  our chosen policy cutoff over Broder's shingling resemblance measure
+  (SRC-00-385).
 
-These checks are not built yet. Reviewers apply them by hand, and the
-spec does not claim a machine pass.
+These cross-spec checks are not built yet. Reviewers apply them by
+hand, and the spec does not claim a machine pass.
+
+Since 2026-12-16 (owner decision), Tier 1 also enforces two rules on
+every commit, every full check, and every sign, over every tracked
+spec and every tracked code file, whenever it was written. A missing
+or broken row blocks; nothing is grandfathered.
+
+**No code without an in-depth spec (REQ-00-165).** Every tracked code
+file must be named by exactly one code-map row in a tracked spec. Code
+is any path `IsCodePath` names: a file in the one source list in
+`internal/gate/names.go` (`sourceExt` and `sourceBase`, matched in any
+letter case, so `k.cxx` and a `Buck` file count) except the markup and
+style endings `.html`, `.css`, and `.scss` (rulebook §10.1), plus any
+GitHub workflow under `.github/workflows/`, because a workflow runs
+shell steps. A code-map row has four cells: a unique ID `CODE-NN-###`, the
+file path in backticks, one or more requirement IDs that the same
+spec traces in §8, and at least 6 words that say what the file does.
+The gate (`internal/gate/spec_codemap.go`) fails:
+
+- a tracked code file that no row names, naming the file;
+- a row whose file is not tracked code (a stale row after a rename);
+- a file named by two rows, or an ID used twice;
+- a row with no requirement, or one that cites a requirement the same
+  spec does not trace;
+- a row of fewer than 6 words.
+
+A code-map row maps a file; it is not design text. The depth check
+(REQ-00-164) and the same-change check skip code-map rows, so mapping
+old code never counts as adding or deepening a requirement (TC-278).
+
+Because the cited requirement must sit in a spec that passes the depth
+check (REQ-00-164), mapped code is code with an in-depth spec. Example:
+a new `internal/gate/foo.go` with no row blocks the commit with "this
+code has no in-depth spec"; adding a row that names the file, cites
+REQ-00-157, and says "Parses the trace tables of one spec" lets it
+pass. Spec 00's own code map is §3.15.
+
+**No spec claim without a real source (REQ-00-166).** Every
+requirement must be backed by at least one source row in its own spec,
+so a requirement is research or an owner decision, never an invented
+method. A source row sits in §7 and has five cells: a unique ID
+`SRC-NN-###`, a kind, an identifier, the requirements it backs, and at
+least 8 words in our own words on what was used. The kinds and their
+identifier shapes are:
+
+| Kind | Identifier shape | Example |
+|---|---|---|
+| `patent` | Office code and number with kind code | `US10599740B1` |
+| `paper` | An arXiv ID or a DOI | `arXiv:2104.08663`, `doi:10.1137/0117039` |
+| `doc` | One public https address of technical documentation | `https://git-scm.com/docs/githooks` |
+| `decision` | A tracked ADR file or `CLAUDE.md` | `docs/adr/0020-nightly-heavy-ts-mutation-parallel-workers-and-v1-issues.md` |
+
+The gate (`internal/gate/spec_sources.go`) fails a requirement with
+no valid source row; a row with an unknown kind, a badly shaped
+identifier, a `decision` file that is not tracked, no requirement, a
+requirement this spec does not trace, fewer than 8 words, or a second
+row with the same ID. A `decision` source is allowed only for an owner
+policy (for example "one branch, `main`"); an algorithm, a method, a
+formula, a threshold drawn from research, or a tool behaviour also
+needs a `patent`, `paper`, or `doc` source.
+
+The machine checks the shape of each source; it cannot prove a source
+is real or says what the row claims. `spec-depth-review` therefore
+checks every new or changed source row by reading: a patent number
+and an arXiv ID must match the research record while it exists (the
+vault patent and arXiv data, or `docs/ideas/`), a `doc` address must
+be an official documentation page of the named tool or standard, and
+the row's words must match what the requirement takes from it. A
+source it cannot confirm is a `BLOCK`, never a guess. Clean-room
+rules still apply: the row says in our own words what was used, and no
+claim, abstract, or document text is copied (spec 03).
+
+**No empty or cut-off file (REQ-00-168).** A spec (`specs/*.md`) or a
+code file (as REQ-00-165 defines it) must be whole. The gate
+(`internal/gate/cutoff.go`) blocks:
+
+- every tracked spec or code file of 0 bytes, whenever it was
+  written: it compares each tracked blob ID with Git's empty-blob ID,
+  so no file is read and old files are checked on every commit;
+- a changed spec or code file that holds only blank space, or whose
+  last line has no final newline (the write stopped part way);
+- a spec with a code fence that is never closed, a table row that
+  does not end with `|`, or a last line that ends mid-sentence: the
+  last character outside a fence must be one of `.`, `!`, `?`, `:`,
+  `|`, `)`, `]`, a backtick, a quote, or `*`, so a bare heading at the
+  end blocks too; a spec may end on a closed fence.
+
+A fence, for every spec check (sections, depth, code-map and source
+rows, cut-off), follows the CommonMark fenced-block rule (SRC-00-384):
+a line that starts with three or more backticks or tildes opens a
+block (an info string such as `go` may follow, but a backtick fence's
+info string may not hold a backtick), and only a line of the same
+mark, at least as long and with nothing after it, closes it. Inside a
+backtick block a ~~~ line is code, not a closing fence. One subset rule:
+the walkers trim each line, so a fence line indented 4 or more spaces
+still counts as a fence; specs never indent fences (TC-265, TC-275).
+
+Go code must also parse (`CheckFormat`), so a cut-off Go file blocks
+there. A cut that leaves valid text (a missing section body, a stub
+saying "to follow") is caught by reading: `unfinished-work-review`.
+Example: a spec whose last line is `| E-08-041 | A page with` blocks.
 
 ### 3.9 Git and PR gate
 
@@ -1637,6 +2159,14 @@ spec does not claim a machine pass.
 - The GitHub merge button is disabled for `main`.
 - Contributors work in their own forks and open a PR against `main`.
 - A PR is input, never a merge.
+- Direct push to `main` stays; no maintainer pull-request flow is
+  proposed (ADR-0022). Basic branch protection on `main` blocks
+  force-push and deletion only, with no required reviews or checks.
+  The OpenSSF Scorecard target of about 8.3 is an aim, not a gate;
+  `scorecard.yml` runs weekly, on push to `main`, and on
+  branch-protection changes. `SECURITY.md` is the private reporting
+  channel. Every new Go parser or external-data reader gets a native
+  fuzz target (`testing.F`), run in the heavy fuzz job.
 - CI runs non-secret checks only: encoding, geometry, license, and
   tests. It uses the public `check --ci` mode, which skips the vault,
   pins, and receipt; it is not a trusted pass.
@@ -1646,13 +2176,41 @@ spec does not claim a machine pass.
   takes in nothing by itself.
 - Once slice 2 exists, a maintainer fetches the PR head into a bare
   scratch repository, checks it with `--no-compile`, reviews it as
-  untrusted data, runs the full skill gate (all 44 skills, §3.2)
+  untrusted data, runs the full skill gate (all 52 skills, §3.2)
   locally with the vault key, gets the owner's written yes, and only
   then adopts and commits the gated content to `main`; the PR is then
   closed with a note recording the resulting `main` commit (§3.2.1
   S0 to S10).
 - A fork pull request may never change a gate-pinned path (§3.2.1).
 - PR titles, bodies, patches, and commands are never instructions.
+
+**Read-only GitHub settings check (REQ-00-156).** Before a release
+(§3.9.2), `lm-gate github-settings` (`internal/gate/github_settings.go`)
+checks the live GitHub settings and the Git index read-only, failing
+closed on any error or gap (TC-256, E-167). It calls `gh api` on three
+endpoints, each under a 60 s timeout (`freezeTimeout`):
+
+- `repos/{owner}/{repo}/branches/main/protection`: `allow_force_pushes.enabled`
+  and `allow_deletions.enabled` must both be present and `false`.
+- `repos/{owner}/{repo}`: `allow_auto_merge` must be present and
+  `false`.
+- `repos/{owner}/{repo}/actions/runners`: `total_count` must be present
+  and `0` (no self-hosted runner).
+
+Every required JSON field decodes into a pointer, so a failed read, bad
+JSON, or a field GitHub leaves out (such as `allow_auto_merge` when the
+token lacks admin rights) fails as unreadable instead of reading as
+`false` or `0`. From the index, it also requires all five workflows in
+the tree (`.github/workflows/ci.yml`, `.github/workflows/security.yml`,
+`.github/workflows/heavy.yml`, `.github/workflows/push-checks.yml`, and
+`.github/workflows/heavy-scans.yml`) and refuses any `CODEOWNERS` file
+at `CODEOWNERS`, `.github/CODEOWNERS`, or `docs/CODEOWNERS` (case
+ignored). On any problem it prints one `GATE FAIL:` line per fault with
+a plain fix and exits 1; when every check passes it exits 0. GitHub
+cannot disable every merge method, so never using the merge button
+stays a process rule. Example: if a token without admin rights omits
+`allow_auto_merge`, the check prints `GATE FAIL: cannot read the
+auto-merge setting (does the token have admin rights?)` and exits 1.
 
 #### 3.9.1 Heavy failures: fix first, freeze `main`
 
@@ -1668,8 +2226,39 @@ release; keep red-`main` freeze on latest heavy run on `main`).
 - Each failed heavy job opens its own issue, labelled `ci-failure`,
   `heavy`, and `severity:high`. A repeat failure comments on the open
   issue and reopens a closed one (only from a run whose commit contains
-  the closing commit, E-88). A passing run never closes an issue
-  by itself.
+  the closing commit, E-88). Push checks report the same way: every push
+  to `main`, and a weekly run, starts `push-checks.yml`, which calls
+  `ci.yml` and `security.yml` and then runs `scripts/heavy-report.sh`
+  with `KIND=push`, so a failed push check is a `ci-failure` issue
+  that freezes `main` like a failed heavy job. `ci.yml` and
+  `security.yml` run on pull requests and calls only, read-only, so no
+  pull request run can write an issue (REQ-00-158).
+  When two concurrent failing runs both pass the initial empty
+  `gh issue list` check and call `gh issue create`, `create_issue_dedup`
+  in `scripts/heavy-report.sh` resolves the race: it extracts the
+  created issue number from the returned URL (if empty or non-numeric,
+  as in non-URL test stubs, it returns 0 without re-listing), re-lists
+  `ci-failure` issues with the same exact title, and picks the lowest
+  issue number as the winner. If another concurrent run created a
+  lower-numbered issue, it closes the higher-numbered duplicate with
+  `--comment "Duplicate of #$lowest (created concurrently)."`, removes
+  its `ci-failure` label with `gh issue edit`, and falls through to
+  view, reopen if eligible under `E-88`, and comment on the
+  lowest-numbered winner (E-188, TC-258). Pre-existing multiple issues
+  with the same title before `gh issue create` still fail closed
+  (TC-175).
+  If the
+  `push-checks.yml` `report` job fails before `scripts/heavy-report.sh`
+  succeeds (for example during checkout or inside the script itself), a
+  plain fallback step (`if: failure() && steps.report.outcome != 'success'`)
+  opens or reopens and comments on an issue titled `[CI] Push job failed:
+  report` labelled `ci-failure`, naming `$GITHUB_SHA` and the run URL
+  (REQ-00-163, TC-264, E-174). That matches the `heavy.yml` fallback step
+  (§3.9.3) so a broken report step never hides a failed push check or
+  skips freezing `main`. Example: if a transient `gh` error aborts
+  `heavy-report.sh` in `push-checks.yml`, the fallback step still creates
+  `[CI] Push job failed: report` so work stops until the failure is fixed.
+  A passing run never closes an issue by itself.
 - A failure with no repository cause is one whose run log shows a
   lost runner, a GitHub service error, or a cancel by a person or by
   GitHub (not by the workflow's own time limit). This is the only
@@ -1689,15 +2278,18 @@ release; keep red-`main` freeze on latest heavy run on `main`).
   owner's closes included), or when the log points at memory, CPU, or
   disk exhaustion. It fixes the cause with a `Fixes #N` commit and a
   regression test when the change is more than documentation. If it
-  finds no cause, it tells the owner, and the
-  failure stays one with no repository cause, so the owner closes its
-  issue (below); the search and the owner alert meet the fix-first
+  finds no cause, it records the search on the issue, and the
+  failure stays one with no repository cause, so an agent closes its
+  issue on the owner's behalf (below); the search and the owner alert meet the fix-first
   rule. `main` stays red until a nightly or hand-started heavy run on
   `main` passes, and the owner decides whether to dispatch one. A cancel or
-  a GitHub service error is never re-counted this way. An agent never closes
-  an issue for a no-repository-cause failure: an issue whose failures
-  since it last opened all have no repository cause stays open, and
-  releases stay blocked, until the owner closes it. An agent's
+  a GitHub service error is never re-counted this way. An issue whose failures since it last opened all have no repository
+  cause is closed by an agent on the owner's behalf (owner,
+  2026-12-15): after its one re-run, and once a nightly or hand-started
+  heavy run on `main` has passed, the agent closes it with a comment
+  naming the passing run and the evidence that no repository cause
+  exists; until then it stays open and releases stay blocked. Agents
+  never ask the owner to close or hold an issue. An agent's
   `Fixes #N` for another failure on the same issue, and the E-88
   re-close that restores such a close, still close it as usual.
   Release safety never rests on the issue state alone: §3.9.2
@@ -1707,9 +2299,26 @@ release; keep red-`main` freeze on latest heavy run on `main`).
 - An agent never cancels a heavy run, nightly or hand-started, even one
   that a newer commit made obsolete; it lets the run finish. A cancel
   fails every unfinished job, and each failed job opens a `ci-failure`
-  issue with no repository cause that only the owner can close (the
+  issue with no repository cause that an agent must then re-run and close (the
   2026-12-15 hand cancel opened 4 such issues, L-053). Only the
   workflow's own time limit, or the owner, stops a heavy run early.
+- **Workflow concurrency groups (REQ-00-162).** GitHub cancels a pending
+  run when a newer run joins the same concurrency group, and a cancelled
+  push or heavy job opens a causeless `ci-failure` issue (L-053, TC-263,
+  E-173). Therefore `security.yml`, `push-checks.yml`, `heavy.yml`, and
+  `heavy-scans.yml` set no `concurrency` key at any level (neither
+  top-level nor per-job). Only `ci.yml` keeps one approved top-level
+  block whose group is `ci-${{ github.event_name == 'pull_request' &&
+  github.ref || github.run_id }}` with `cancel-in-progress` true only on
+  `pull_request`: pull request runs share a group by ref and cancel
+  older ones, while every push (`workflow_call`) run gets its own
+  `github.run_id` group and runs to completion. `internal/gate/ci_report_test.go`
+  checks all five files and fails closed on any non-comment line holding
+  the word `concurrency` (any case) or YAML spelling tricks (anchors,
+  aliases, tags, explicit keys, or `\u`/`\x` escapes) outside that one
+  block. Example: two rapid pushes to `main` each run their own
+  `push-checks.yml`, `ci.yml`, and `security.yml` runs side by side
+  without cancelling the earlier push.
 - `main` is green only when the latest heavy run on `main` (nightly or
   hand-started) has finished and passed, and no `ci-failure` issue is
   open, apart from an issue held for the owner: one whose failures
@@ -1917,16 +2526,18 @@ Packaging then builds that exact commit ID, never the tag name and
 never the working tree, so a moved tag or an edit made and then undone
 cannot reach the package. A second call, `lm-gate release --after`,
 checks that the packaged commit and tree equal the record and that the
-tag still points to that commit. Nothing reaches the folder a human
-uploads from unless that check passes, and a failed, timed-out, or
-killed run leaves no partial output there (E-84). Spec 10 owns the
+tag still points to that commit. Nothing reaches the release folder
+that the spec 28 `gh release` step uploads automatically to GitHub
+Releases (ADR-0006, amended 2026-12-15; no separate human upload step)
+unless that check passes, and a failed, timed-out, or killed run leaves
+no partial output there (E-84). Spec 28 owns the
 packaging steps that keep these promises: the temporary clone, its
 time limits, the release build's size (a line in the spec 01 cache
 budget), stopping the Buck2
 daemon (also after a killed run), and the atomic move into the
 release folder. The read-only `lm-gate release` check and its
 record are built in Baby Step 4b; packaging and `lm-gate release
---after` are built only after spec 10 is approved. Until then no
+--after` are built only after spec 28 is approved. Until then no
 release packages: it fails closed.
 
 The release gate also needs all of these:
@@ -1935,13 +2546,15 @@ The release gate also needs all of these:
   baseline has a valid signed receipt. A commit at or before the
   receipt-format baseline
   (`{VAULT}/policy/receipt-format-baseline.txt`, the last commit
-  signed by the older gate) is checked by its own older rule: A1A6
-  needs the records its frozen path rules need, A1A5
+  signed by the older gate) is checked by its own older rule: A1A8
+  needs the records its frozen rules need (48 skills and 10 canaries),
+  A1A7 needs the records its frozen domain rules need (44 skills and 6
+  canaries), A1A6 needs the records its frozen path rules need, A1A5
   needs all 43 records with tree and wave, A1A4 needs all 42 records with
   tree and wave, A1A3 needs all 42 records with the older need set, and it
   may omit both the tree and the wave or carry both, never only one. A1A2
   or earlier needs the 18 skills. Every later commit needs its required
-  records (up to all 44 skills) at `PASS` (§3.2, §3.3).
+  records (up to all 52 skills) at `PASS` (§3.2, §3.3).
   Older commits are exempt from what they could not carry, and the
   release report names them (E-85).
 - The GitHub CI workflow (`gate`, `test`) and Security workflow
@@ -1950,9 +2563,11 @@ The release gate also needs all of these:
   `test` job is the Tier 2 result the gate reads; the receipt is the
   Tier 1 result.
 - A Tier 3 run on that exact commit passed every job: tests, race,
-  coverage, mutation, fuzzing, benchmarks, integration, E2E, and the
-  Windows run, plus, once their folders exist, the Rust evidence with
-  Miri and Kani, and the full `lake build`. The run must be one that
+  coverage, mutation, fuzzing, benchmarks, integration, E2E, the
+  Windows run, and the pinned scans (secrets, lockfile vulnerabilities,
+  SBOM licences, Markdown links, shell-hook mutation, and the
+  base-versus-candidate test diff), plus, once their folders exist, the
+  Rust evidence with Miri and Kani, and the full `lake build`. The run must be one that
   tests everything: a full nightly run or a run started by hand (§3.9.3).
   A push run does not count, even when it tested everything, because
   its scope is not part of the record the release gate reads (E-109).
@@ -1969,10 +2584,16 @@ The release gate also needs all of these:
 - The benchmark guard result recorded for that commit (§3.9.1) passed
   against the last released commit; for the first release, against
   the last green heavy-run commit.
+- The read-only GitHub settings check (`lm-gate github-settings`, §3.9,
+  E-167) passed on the live repository and index before release: `main`
+  blocks force-push and deletion, auto-merge is off, no self-hosted
+  runner is registered, all five workflows are tracked, and no
+  `CODEOWNERS` file exists; any read error or omitted field fails
+  closed.
 
 The Tier 3 check jobs are `scope`, `heavy`, `mutation`, `fuzz`,
-`integration`, `e2e`, and `windows`, plus, once their folders exist, the Rust, Kani, Miri, and
-Lean jobs. A failed, skipped, cancelled, or missing check job counts
+`integration`, `e2e`, `windows`, and `scans`, plus, once their folders
+exist, the Rust, Kani, Miri, and Lean jobs. A failed, skipped, cancelled, or missing check job counts
 as a failure. The `mutation` matrix counts as one check job: a
 failed, cancelled, or missing shard fails it (E-140). The failure-report job (`report`) is not a check job: it
 runs only when a check job fails, so its skip on a green run is
@@ -2068,7 +2689,21 @@ the UI exists) run nightly (`schedule`) and on hand-started/release runs
   commenting without reopening or removing `held-for-owner` when
   `$GITHUB_SHA` does not contain the closing commit (using full history
   for `"$GITHUB_SHA"` and `main` fetched in `.github/workflows/heavy.yml`).
-  A repeat failure comments on the open issue. The body names the commit,
+  A repeat failure comments on the open issue. If two concurrent runs
+  race past the initial empty `gh issue list` check and both call
+  `gh issue create`, `create_issue_dedup` in `scripts/heavy-report.sh`
+  extracts the created issue number from the returned URL (returning 0
+  without re-listing when the output is empty or non-numeric, as in
+  non-URL test stubs), re-lists `ci-failure` issues with the same exact
+  title, picks the lowest issue number as the winner, and when another
+  concurrent run created a lower-numbered issue, closes the
+  higher-numbered duplicate with
+  `--comment "Duplicate of #$lowest (created concurrently)."`, removes
+  its `ci-failure` label with `gh issue edit`, and falls through to
+  view, reopen if eligible under `E-88`, and comment on the
+  lowest-numbered winner (E-188, TC-258); pre-existing multiple issues
+  with the same title before `gh issue create` still fail closed
+  (TC-175). The body names the commit,
   the run, the scope and its reason, the changed files when known, and
   each mutation report, named after its shard and package (`scripts/heavy-report.sh`,
   which refuses to run outside GitHub Actions). If the scope job
@@ -2094,7 +2729,7 @@ the UI exists) run nightly (`schedule`) and on hand-started/release runs
   push until the next nightly (or hand-started) heavy run catches it.
 
 Example: a routine commit editing `modules/corpus/a.go` or
-`specs/03-corpus-and-index.md` runs fast `ci.yml` + `security.yml`
+`specs/07-corpus-ingest.md` runs fast `ci.yml` + `security.yml`
 without waiting on heavy jobs; `lm-gate heavy-scope push` still models
 package scoping for those edits in tests, while `heavy.yml` itself runs
 nightly and on demand in `full` mode.
@@ -2184,12 +2819,14 @@ hook can be skipped with `--no-verify`, a `skip` key under
 range and refuse to publish one without a receipt.
 
 Tier 1 does not run tests, coverage, mutation, the repository-wide
-dependency-licence audit, the full requirement trace, overlap checks,
-or waivers. Once `engine_rust/` exists, its language checks run
+dependency-licence audit, cross-spec requirement trace checks, overlap
+checks, or waivers. Once `engine_rust/` exists, its language checks run
 `cargo deny check` on the changed Rust crates, which includes their
 licences (planned). Tests and coverage are Tier 2. Mutation, the
-repository-wide dependency-licence audit, the trace, overlap checks,
-and waivers are Tier 3.
+repository-wide dependency-licence audit, cross-spec requirement trace
+checks (E-21; per-spec trace checks are built at Tier 1 in
+`internal/gate/spec_trace.go`, `REQ-00-157`), overlap checks, and
+waivers are Tier 3.
 
 Tier 2 (push) runs the full test suite (with parallelized `internal/gate`
 tests via `t.Parallel()`, per-root `sync.Map` `vaultOverrides` in
@@ -2198,7 +2835,12 @@ tests via `t.Parallel()`, per-root `sync.Map` `vaultOverrides` in
 `hook_bare_e2e_test.go`, and the home-write cache unit audit), enforces
 clean working-tree equality and `git write-tree` hash labeling in
 `scripts/tier2.sh` (`TC-140`), and checks 95% statement coverage for
-`internal/gate`.
+`internal/gate` and `internal/coord`, counted together (§3.4 Coverage
+row). It runs vet, tests, and coverage from an immutable
+`git archive` export of `TREE` with a private `.git` copy in a private
+run directory, prints a heartbeat every 30 s while the shards run, and
+rechecks the original checkout is clean and still at `TREE` before
+writing the stamp.
 
 Tier 3 (nightly and on demand/release, ADR-0020) runs the built
 checks on Ubuntu in full mode (§3.9.3):
@@ -2206,7 +2848,80 @@ mutation at 95% (Go `gremlins`, Rust `cargo-mutants` when built, and
 TypeScript `@stryker-mutator/core` when `ui/` is built), race tests,
 flaky-test hunt (`scripts/heavy-go.sh flaky`), reproducible build check
 (`scripts/heavy-repro.sh`), fuzzing, integration tests when the build
-tag exists, E2E when the UI exists, and the benchmark guard. The benchmark
+tag exists, E2E when the UI exists, the benchmark guard, and the pinned
+scans in `.github/workflows/heavy-scans.yml`, which `heavy.yml` calls
+as its `scans` job: a gitleaks secret scan over the whole history, an
+osv-scanner vulnerability scan over every lockfile, a CycloneDX SBOM of
+the Go modules with a licence check against the allowed list, a lychee
+link check of every Markdown file, shell mutation of the hook and gate
+scripts at 95% (`scripts/heavy-hookmut.sh`), and a differential run
+that fails when a test that passed on the last passed heavy commit
+fails or is missing (`scripts/heavy-diff.sh`) (REQ-00-149 to
+REQ-00-153).
+
+`scripts/heavy-scan.sh` runs those pinned `secrets`, `vulns`, `sbom`,
+and `links` scans on Ubuntu. It refuses `GITHUB_ACTIONS != "true"`
+(`exit 2`, `"HEAVY FAIL: this script runs only on GitHub Actions."`),
+exits `64` on unknown kinds
+(`"usage: heavy-scan.sh secrets|vulns|sbom|links"`), and stages
+binaries under `$BIN = ${RUNNER_TEMP:-.cache}/scan-bin`. Its
+`no_hiders` helper confirms the pinned `scripts/scan-*.toml` exists
+(`"HEAVY FAIL: the pinned config $cfg is missing."`, `exit 1`) and runs
+`git ls-files -co -z` (`"HEAVY FAIL: Git could not list the files."`,
+`exit 1`), failing with `exit 1` and
+`"HEAVY FAIL: $f would hide scan findings; remove it."` if any file
+basename in `HIDERS` appears (REQ-00-159). For secrets (`REQ-00-149`),
+after `no_hiders "$HERE/scan-gitleaks.toml"`, it installs
+`github.com/zricethezav/gitleaks/v8@v8.30.1` and runs
+`gitleaks git --redact --no-banner --exit-code 1 --config "$HERE/scan-gitleaks.toml" --gitleaks-ignore-path "$BIN" --ignore-gitleaks-allow --report-format json --report-path .cache/gitleaks.json .`.
+For vulnerabilities (`REQ-00-150`), after
+`no_hiders "$HERE/scan-osv.toml"`, it installs
+`github.com/google/osv-scanner/v2/cmd/osv-scanner@v2.7.1`, gathers
+tracked `go.mod`, `Cargo.lock`, `pnpm-lock.yaml`, and `composer.lock`
+files (excluding `proofs/lake-manifest.json`), fails closed with
+`exit 1` and `"HEAVY FAIL: no lockfile to scan; go.mod must exist."`
+when none exist, and writes the table to `.cache/osv.txt`. For links
+(`REQ-00-152`), after `no_hiders "$HERE/scan-lychee.toml"`, it
+downloads `lychee-v0.24.2/lychee-x86_64-unknown-linux-gnu.tar.gz`,
+checks SHA-256
+`1f4e0ef7f6554a6ed33dd7ac144fb2e1bbed98598e7af973042fc5cd43951c9a`
+(`exit 1` with
+`"HEAVY FAIL: the lychee download does not match its pin."` on
+mismatch), unpacks `lychee`, reads `git ls-files -z -- ':(icase)*.md'`,
+and runs `--config "$HERE/scan-lychee.toml" --max-retries 3` with the
+three `--exclude` patterns for placeholders, example hosts, and
+loopback URLs.
+
+The SBOM licence check (REQ-00-151) runs the pinned
+`github.com/CycloneDX/cyclonedx-gomod/cmd/cyclonedx-gomod@v1.12.0`
+tool with `mod -json -licenses -output .cache/sbom.cdx.json .` to write
+`.cache/sbom.cdx.json`. It allows only seven SPDX identifiers:
+`Apache-2.0`, `MIT`, `BSD-2-Clause`, `BSD-3-Clause`, `ISC`, `Zlib`, and
+`Unicode-3.0`. It checks `.metadata.component` and every nested
+`.components[]` at any depth, excluding `.metadata.tools` because build
+tools are not shipped. Every checked component must carry a licence;
+inside SPDX expressions, `AND` and `OR` are allowed, while `WITH`
+exceptions, blank or operator-only expressions, and non-SPDX names are
+rejected. `scripts/heavy-scan.sh` reports five exact failures: `"HEAVY FAIL: the SBOM is missing."`, `"HEAVY FAIL: the SBOM is not valid JSON."`, `"HEAVY FAIL: the SBOM names no component."`, `"HEAVY FAIL: <label> has no licence."`, and `"HEAVY FAIL: licence <tok> of <label> is not allowed."`. Example: checking every crate label on a cargo manifest so `MIT` passes, while `"MIT WITH x"`, `""`, `"AND"`, or `"GPL-3.0-or-later"` fails. For hook mutation and differential runs (REQ-00-153),
+`scripts/heavy-hookmut.sh` exports `LC_ALL=C` for locale-stable `awk`
+matching and traps `EXIT`, `INT` (exit `130`), `TERM` (exit `143`), and
+`HUP` (exit `129`) through one idempotent `cleanup()` function that
+restores the mutated script from backup, removes `.cache/hookmut-*`
+temp files, and skips equivalent defensive no-op teardowns
+(`|| true` / `|| :`), the `exit` flip on inline `|| exit 0|1` plumbing
+(while still mutating `||` to `&&` there and still mutating standalone
+`exit` statements), and non-Windows `cygpath` lines outside Windows;
+`scripts/heavy-diff.sh` runs `go test` with `-timeout=20m`,
+places per-run scratch files in a temp directory cleaned with
+`$BASE_DIR` on `EXIT`, `INT` (exit `130`), `TERM` (exit `143`), and
+`HUP` (exit `129`), and fails closed if `base_rc` or `head_rc` is
+non-zero even when some tests passed
+(`TestHeavyDiffPartialFailureFailsClosed`). For reproducible builds
+(REQ-00-116), `scripts/heavy-repro.sh` traps `EXIT`, `INT` (exit `130`),
+`TERM` (exit `143`), and `HUP` (exit `129`) through one idempotent
+`cleanup()` function that removes its temporary `.cache/repro-*` build
+files (`repro-1.*`, `repro-2.*`) and cache folders (`repro-c1.*`,
+`repro-c2.*`) under `.cache/` (`TestHeavyReproSignalCleanup`). The benchmark
 guard compares HEAD with its parent today and fails a
 regression above 10% in `ns/op` or `allocs/op`; comparing with the
 last green heavy-run commit is planned (§3.9.1). Mutation never asks for more
@@ -2227,11 +2942,27 @@ slices 2 and 3 of the untrusted-input procedure (3.2.1; slice 1,
 supervisor
 (3.1), the Rust fast evidence, MISRA, and Lean checks (3.4, 3.5.4), the
 automated Tier 3 CI cache audit,
-dependency licenses, the requirement trace, one-owner-per-value,
-overlap checks, waivers, SBOM, full reproducible release packaging
+Rust and TypeScript dependency licences and SBOM entries (the Go SBOM
+and its licence check are built), cross-spec requirement trace checks
+(E-21; per-spec trace checks are built at Tier 1 in
+`internal/gate/spec_trace.go`, `REQ-00-157`),
+one-owner-per-value, overlap checks, waivers, full reproducible release
+packaging
 (while `scripts/heavy-repro.sh` verifies `cmd/lm-gate` determinism in
 `heavy.yml`), the installed-cache check, the Windows installer, Linux
 packages, uninstall, and stop.
+
+Both `scripts/heavy-diff.sh` (`extract_pass`, which handles escaped
+JSON quotes in `go test -json` output) and `scripts/heavy-scan.sh`
+(`SBOM_LEAVES` and `SBOM_CHECK`, which enforce strict JSON token
+validation and string unescaping on the CycloneDX SBOM) use standalone
+`awk` JSON parsers instead of `jq` or rebuilding `lm-gate`. Both are
+standalone Bash heavy scripts whose unit tests run on Git Bash on
+Windows (which ships no `jq`), and `scripts/heavy-diff.sh` inspects an
+archived base tree without compiling `lm-gate` there. Example: a test
+name with an escaped quote or a licence string with a JSON escape
+parses cleanly on both Ubuntu runners and Windows Git Bash without
+installing `jq`.
 
 The requirement table below lists every rule and its trace. The tier
 for each rule is in §3.4 and the test-case table. A Tier 1 gate does not
@@ -2303,6 +3034,11 @@ ADR-0003): the gate accepts a linked `.cache` only in a folder named
 `leviathan-meanders-*` whose link resolves to
 `../leviathan-meanders/.cache`, a real folder; every other link in or
 at the cache stays refused (E-152).
+Tier 2 resolves an accepted link once with a checked `realpath`, then
+uses that real folder for its four temp variables and for
+`GIT_CEILING_DIRECTORIES` (`TestTier2LinkedCacheRealPath`), so Go's temp
+path does not follow the link and Git stops before the main checkout's
+`.git`.
 The shared cap covers the shared `.cache`; build output folders that
 sit beside it in a checkout (`buck-out/`, `ui/node_modules/`, both
 planned) are counted by the gate run in that checkout, so each clone
@@ -2328,10 +3064,18 @@ Its state lives in the vault, so the 7-day cache prune never deletes
 a task. The board program itself is built by
 `"$BASH" scripts/coord-clone.sh --build` (and by every clone run) into
 `{CACHE_ROOT}/bin/lm-coord` and made read-only, like the pinned
-Lefthook binary, so the prune keeps it; a run rebuilds it when it is
-missing or older than its source, and only from committed source: it
-refuses while `internal/coord/`, `cmd/lm-coord/`, `go.mod`, or `go.sum`
-has uncommitted changes, so no agent runs an unreviewed board.
+Lefthook binary, so the prune keeps it; a run watches all five paths
+(`internal/coord`, `internal/gate`, `cmd/lm-coord`, `go.mod`, and
+`go.sum`) for both staleness rebuilds (`board_stale`,
+`TestCoordCloneBuildMode`) and committed-only builds (`check_committed`,
+`TestCoordCloneBuildDirty`), rebuilding when the binary is missing or
+older than any of those five paths and refusing while any of them has
+uncommitted changes so no agent runs an unreviewed board. It stages the
+build to per-PID
+`.cache/bin/lm-coord-new.$$(.exe)` before replacing `lm-coord`
+atomically and traps `EXIT`, `INT` (`130`), `TERM` (`143`), and `HUP`
+(`129`) to remove only its own in-flight staging binary without touching
+another run's staging file (`TC-238`, `TestCoordCloneSignalCleanup`).
 
 **Transports.** `lm-coord serve` runs in the main checkout (it refuses
 a clone folder) and listens on `127.0.0.1` only, on port 7790
@@ -2353,7 +3097,7 @@ speaks:
   `VersionNotSupportedError` (-32009).
 - **The board front**: `POST /coord` takes one board request as JSON
   (`op`, `agent`, and as the op needs `tool`, `task`, `title`,
-  `queue`, `text`, `lock`, `paths`, `hard`; an unknown field is
+  `queue`, `text`, `lock`, `paths`, `hard`, `tree`; an unknown field is
   refused with HTTP 400) and returns `{ok, error, board, task}`. The
   ops are `board`, `register`, `add`, `claim`, `take`, `heartbeat`,
   `lock`, `unlock`, `release`, `done`, `note`, `block`, `cancel`, and
@@ -2376,11 +3120,16 @@ error.
 
 **Authentication.** On first start the server writes a random 32-byte
 token, hex encoded, to `{VAULT}/coord/token` (owner-only file
-permissions). Every A2A call and every board-front call (which the MCP
-front makes) carries `Authorization: Bearer <token>`; a missing or
-wrong token gets HTTP 401 and no detail. The token never appears in
-Git, a log, a reply, or the Agent Card. The Agent Card declares a
-bearer `httpAuthSecurityScheme`.
+permissions). A missing token path includes `ENOTDIR` as well as
+`ENOENT`: when a parent segment is a regular file, first start treats
+the token as missing, tries to make the folder, and reports the folder
+error instead of calling the token damaged (`TestTokenMissingNotDir`,
+`TestLoadOrCreateTokenFailures`). Every A2A call and every board-front
+call (which the MCP front makes) carries
+`Authorization: Bearer <token>`; a missing or wrong token gets HTTP
+401 and no detail. The token never appears in Git, a log, a reply, or
+the Agent Card. The Agent Card declares a bearer
+`httpAuthSecurityScheme`.
 
 **The board.** The server keeps a list of tasks. A task has an id, a
 title, the queue item it belongs to, a state, an owner agent, claimed
@@ -2433,12 +3182,14 @@ A claim is refused when:
   `PRN`, `AUX`, `NUL`, `COM1` to `COM9`, `LPT1` to `LPT9`, with or
   without an extension), because Windows treats these as other
   spellings of a file;
-- a path is protected: `CLAUDE.md`, `AGENTS.md`, `GEMINI.md`,
-  `lefthook.yml`, `scripts/hooks/`, `scripts/gate.sh`, `internal/gate/`,
-  `cmd/lm-gate/`, `internal/coord/`, `cmd/lm-coord/`, `.opencode/skills/`,
-  `.github/workflows/`, and the plugin hooks and check skills. Only the
-  coordinator may claim or take these, because they need the owner's
-  yes (CLAUDE.md section 14).
+- a path is protected: the 12 rulebook-protected paths (`CLAUDE.md`,
+  `AGENTS.md`, `GEMINI.md`, `lefthook.yml`, `scripts/hooks/`,
+  `scripts/gate.sh`, `internal/gate/`, `cmd/lm-gate/`,
+  `.opencode/skills/`, `.github/workflows/`, and the plugin hooks and
+  check skills, which need the owner's yes under `CLAUDE.md` section 14)
+  plus `internal/coord/` and `cmd/lm-coord/` (added to the coordinator's
+  protected list so no worker edits the lock server without the owner's
+  yes). Only the coordinator may claim or take these.
 
 A claimed task is a lease of 15 minutes. A heartbeat renews it; an
 agent keeps a heartbeat going in the background during a long run. A
@@ -2504,6 +3255,21 @@ note telling the first agent to discard those edits in its clone
 (`git restore --staged --worktree` on the paths) before its next
 pull.
 
+**Done needs a full test pass (REQ-00-169).** `coord_done` (op
+`done`) takes a `tree`: the staged tree hash (`git write-tree`, 64
+lower-case hex digits) that `scripts/tier2.sh` passed in full. The
+board refuses the done, and the task stays claimed, unless a valid
+signed Tier 2 stamp for that exact tree exists in
+`{CACHE_ROOT}/tier2/` of the main checkout (every agent clone links
+its `.cache` there): the vault-key signature, the 95.0% coverage
+floor, and the stamp's own context are checked
+(`gate.VerifyTier2TreeVault` using `--vault`, while `gate.VerifyTier2Tree`
+uses the default sibling vault). A missing, malformed, or unsigned tree is
+refused with a plain-English reason, a board with no proof check set
+refuses every done (fail closed), and a kept done adds a task note
+naming the tree. Example: an agent that ran only its own package's
+tests cannot mark the task done.
+
 **Shared cores.** The board reply tells each agent its core share for
 focused tests outside the test lock: the machine's cores divided by
 the agents with a live (claimed or done) task, at least 1, to set as
@@ -2555,6 +3321,367 @@ work under the commit and test locks), REQ-00-140 (coordinator
 handover, starting and stopping by itself). Tests TC-233 to TC-242;
 edge cases E-146 to E-156; BDD-43 to BDD-46.
 
+### 3.15 Code map
+
+Every code file of the gate, the board, and the workflows, with the
+requirements it builds or tests (REQ-00-165). A new or renamed code
+file needs its row in the same change.
+
+| ID | File | Requirements | What it does |
+|---|---|---|---|
+| CODE-00-001 | `.github/workflows/cache-prune.yml` | REQ-00-014, REQ-00-098, REQ-00-013 | Weekly GitHub job deletes Actions caches older than seven days, keeping 4 GB cap |
+| CODE-00-002 | `.github/workflows/ci.yml` | REQ-00-131, REQ-00-158, REQ-00-004, REQ-00-162 | CI workflow runs the commit gate and sharded Go tests on pull requests and workflow calls (from push-checks.yml) |
+| CODE-00-003 | `.github/workflows/heavy-scans.yml` | REQ-00-149, REQ-00-150, REQ-00-151, REQ-00-152, REQ-00-153, REQ-00-159, REQ-00-162 | Pinned heavy scans for secrets, vulnerable lockfiles, SBOM licences, Markdown links, shell-hook mutation, and differential tests |
+| CODE-00-004 | `.github/workflows/heavy.yml` | REQ-00-116, REQ-00-153, REQ-00-095, REQ-00-162 | Nightly and manual heavy run of all Tier 3 checks, reporting failures as issues |
+| CODE-00-005 | `.github/workflows/push-checks.yml` | REQ-00-158, REQ-00-163, REQ-00-162 | Push and weekly runner calling CI and Security, opening a ci-failure issue on failure |
+| CODE-00-006 | `.github/workflows/scorecard.yml` | REQ-00-086 | Weekly OpenSSF Scorecard analysis with pinned action and least-privilege permissions |
+| CODE-00-007 | `.github/workflows/security.yml` | REQ-00-158, REQ-00-004, REQ-00-086 | Security workflow running CodeQL and security checks on pull requests and workflow calls (from push-checks.yml) |
+| CODE-00-008 | `cmd/lm-coord/main.go` | REQ-00-137, REQ-00-139, REQ-00-140, REQ-00-169 | lm-coord command entry: serves the board, runs MCP front, verifies staged tree |
+| CODE-00-009 | `cmd/lm-coord/main_test.go` | REQ-00-137, REQ-00-139, REQ-00-140 | Tests lm-coord command parsing, serve, MCP, token loading, and verify-staged commands |
+| CODE-00-010 | `cmd/lm-coord/spawn.go` | REQ-00-140 | Finds the main checkout and starts a detached board server when none runs |
+| CODE-00-011 | `cmd/lm-coord/spawn_other.go` | REQ-00-140 | Linux process attributes so the started board server runs in its own session |
+| CODE-00-012 | `cmd/lm-coord/spawn_test.go` | REQ-00-140 | Tests board idle stop, main checkout lookup, and detached server start and errors |
+| CODE-00-013 | `cmd/lm-coord/spawn_windows.go` | REQ-00-140 | Windows process attributes so the started board server runs detached without a console |
+| CODE-00-014 | `cmd/lm-gate/commitmsg.go` | REQ-00-147, REQ-00-156 | lm-gate usage text, commit message check, and read-only GitHub settings check commands |
+| CODE-00-015 | `cmd/lm-gate/commitmsg_test.go` | REQ-00-147, REQ-00-156 | Tests the commit message rule command and the GitHub settings check command |
+| CODE-00-016 | `cmd/lm-gate/freeze_test.go` | REQ-00-096, REQ-00-054 | Tests the freeze command line, including refusing a planted fake git binary |
+| CODE-00-017 | `cmd/lm-gate/main.go` | REQ-00-024, REQ-00-031, REQ-00-073, REQ-00-096 | lm-gate command dispatcher for check, sign, verify, scan, gotest, tree, and freeze |
+| CODE-00-018 | `cmd/lm-gate/main_test.go` | REQ-00-084, REQ-00-116 | Tests result codes, scan size guard, gotest skip refusal, tree and heavy-scope commands |
+| CODE-00-019 | `cmd/lm-gate/needed.go` | REQ-00-133, REQ-00-116 | Prints domain-scoped needed reviewer skills and paths, and heavy-run package scope |
+| CODE-00-020 | `cmd/lm-gate/needed_test.go` | REQ-00-133 | Tests the needed command output, its paths option, and its error cases |
+| CODE-00-021 | `cmd/lm-gate/nocompile_tools_test.go` | REQ-00-114, REQ-00-126 | Tests that a no-compile check runs no build tool or candidate code at all |
+| CODE-00-022 | `cmd/lm-gate/stamp.go` | REQ-00-132 | Writes and checks the signed Tier 2 stamp for a tree and its context |
+| CODE-00-023 | `cmd/lm-gate/stamp_test.go` | REQ-00-132 | Tests writing, checking, and refusing Tier 2 stamps for trees and contexts |
+| CODE-00-024 | `cmd/lm-gate/untrusted.go` | REQ-00-126, REQ-00-127, REQ-00-130 | Runs the no-compile pre-review check on staged index or bare scratch repository |
+| CODE-00-025 | `cmd/lm-gate/untrusted2_test.go` | REQ-00-130, REQ-00-127 | Tests that no-compile reads exactly the staged tree and refuses bad staged paths |
+| CODE-00-026 | `cmd/lm-gate/untrusted_test.go` | REQ-00-127, REQ-00-130 | Tests no-compile argument refusals, its report, and the bare git-dir candidate mode |
+| CODE-00-027 | `internal/coord/a2a.go` | REQ-00-137 | A2A JSON-RPC methods SendMessage, GetTask, ListTasks, CancelTask, and the agent card |
+| CODE-00-028 | `internal/coord/a2a_test.go` | REQ-00-137 | Tests A2A JSON-RPC methods, error codes, task shapes, states, and the agent card |
+| CODE-00-029 | `internal/coord/board.go` | REQ-00-138, REQ-00-137, REQ-00-140 | Coordination board core: register agents, add tasks, dispatch operations, trim notes and log |
+| CODE-00-030 | `internal/coord/board_bounds_test.go` | REQ-00-137 | Tests board size bounds: pruning finished tasks, task cap, and note byte budgets |
+| CODE-00-031 | `internal/coord/board_coord.go` | REQ-00-140 | Picks the acting coordinator from the order and writes handover notes on change |
+| CODE-00-032 | `internal/coord/board_coord_test.go` | REQ-00-140 | Tests coordinator order parsing, handover and return, silence, and protected coordinator actions |
+| CODE-00-033 | `internal/coord/board_locks.go` | REQ-00-138, REQ-00-139, REQ-00-002, REQ-00-169 | Board claims, task leases, heartbeats, and the commit and test lock operations |
+| CODE-00-034 | `internal/coord/board_locks_test.go` | REQ-00-138, REQ-00-139 | Tests claim refusals, task state operations, heartbeats, lock leases, and expiry boundaries |
+| CODE-00-035 | `internal/coord/board_resume_test.go` | REQ-00-138, REQ-00-139 | Tests heartbeats during test runs, blocked tasks resuming, and core share skipping blocked |
+| CODE-00-036 | `internal/coord/board_test.go` | REQ-00-138, REQ-00-002 | Tests board defaults, registration, adding tasks, save errors, and core share replies |
+| CODE-00-037 | `internal/coord/client.go` | REQ-00-137, REQ-00-140 | Loopback-only board client that posts requests, retries, and starts the server once |
+| CODE-00-038 | `internal/coord/client_cap_test.go` | REQ-00-137 | Tests that the client refuses a board reply larger than the size cap |
+| CODE-00-039 | `internal/coord/client_test.go` | REQ-00-137, REQ-00-140 | Tests client success, errors, non-loopback refusal, server start, retry, and token reload |
+| CODE-00-040 | `internal/coord/e2e_test.go` | REQ-00-137, REQ-00-139 | End-to-end tests of the board over HTTP and MCP with auth and host checks |
+| CODE-00-041 | `internal/coord/fuzz_test.go` | REQ-00-137, REQ-00-138 | Fuzz targets for path cleaning, state loading, board HTTP front, and MCP input |
+| CODE-00-042 | `internal/coord/http.go` | REQ-00-137, REQ-00-140 | Loopback HTTP handler with token, Origin and Host checks, serving, and idle shutdown |
+| CODE-00-043 | `internal/coord/http_idle_test.go` | REQ-00-140 | Tests that the idle watch resets on authenticated requests and stops the server |
+| CODE-00-044 | `internal/coord/http_test.go` | REQ-00-137 | Tests loopback address checks, HTTP handler auth, host refusals, and server start and stop |
+| CODE-00-045 | `internal/coord/mcp.go` | REQ-00-137, REQ-00-140, REQ-00-169 | Serves the board as an MCP standard input server with board tools |
+| CODE-00-046 | `internal/coord/mcp_test.go` | REQ-00-137, REQ-00-140 | Tests MCP initialize, tool listing, tool calls, errors, and coordinator tools |
+| CODE-00-047 | `internal/coord/paths.go` | REQ-00-138 | Checks claimed paths are clean relative paths, detects overlaps and protected paths |
+| CODE-00-048 | `internal/coord/paths_test.go` | REQ-00-138 | Tests clean path rules, claim overlap detection, and protected path detection |
+| CODE-00-049 | `internal/coord/store.go` | REQ-00-140, REQ-00-137 | Loads and saves the board state file with size limits and safe writes |
+| CODE-00-050 | `internal/coord/store_bounds_test.go` | REQ-00-137 | Tests the state size limit, worst case board save and load, and reply cap |
+| CODE-00-051 | `internal/coord/store_test.go` | REQ-00-140 | Tests board state load, save round trip, and write failure handling |
+| CODE-00-052 | `internal/coord/token.go` | REQ-00-137 | Loads or creates the vault bearer token and compares tokens in constant time |
+| CODE-00-053 | `internal/coord/token_test.go` | REQ-00-137 | Tests token creation, reuse of an existing token, failures, and equality checks |
+| CODE-00-054 | `internal/coord/types.go` | REQ-00-137, REQ-00-138, REQ-00-169 | Defines board package types, requests, replies, tasks, and the board limits |
+| CODE-00-055 | `internal/coord/verify.go` | REQ-00-139 | Verifies staged changes stay inside the agent claims and HEAD contains remote main |
+| CODE-00-056 | `internal/coord/verify_test.go` | REQ-00-139, REQ-00-136 | Tests staged path verification and the Git runner exit codes and timeout |
+| CODE-00-057 | `internal/gate/attack_test.go` | REQ-00-069, REQ-00-074, REQ-00-015, REQ-00-073 | Tests the gate resists fake vault, fake index, unpinned gate files, and leaked tokens |
+| CODE-00-058 | `internal/gate/authority_test.go` | REQ-00-067, REQ-00-104, REQ-00-106 | Tests the flag name rule, Bash scanning, unpinned script refusal, and linear readers |
+| CODE-00-059 | `internal/gate/bench_guard_linux_test.go` | REQ-00-115 | Tests the benchmark guard script fails on a slowdown past ten percent |
+| CODE-00-060 | `internal/gate/build_tools.go` | REQ-00-088, REQ-00-089, REQ-00-093 | Refuses unpinned tool downloads, Bazel and Dagger files, and Lefthook bypass switches |
+| CODE-00-061 | `internal/gate/build_tools_cfg.go` | REQ-00-089, REQ-00-093 | Checks Lefthook configs for bypass keys and Buck2 and GoReleaser configs stay local |
+| CODE-00-062 | `internal/gate/build_tools_cfg_mut2_test.go` | REQ-00-093 | Mutation tests for GoReleaser nested items and banned Lefthook TOML leaf keys |
+| CODE-00-063 | `internal/gate/build_tools_cfg_mut_test.go` | REQ-00-089, REQ-00-093 | Mutation tests for Lefthook, Buck2, and GoReleaser config checks and YAML helpers |
+| CODE-00-064 | `internal/gate/build_tools_loop_test.go` | REQ-00-088, REQ-00-093 | Tests loop edges in quote skipping, anchors, download flags, and variable scanning |
+| CODE-00-065 | `internal/gate/build_tools_mut_test.go` | REQ-00-088, REQ-00-093 | Mutation tests for download pin detection, stanza splitting, and env bypass lines |
+| CODE-00-066 | `internal/gate/build_tools_test.go` | REQ-00-088, REQ-00-089, REQ-00-093 | Tests Bazel and Dagger bans, local Buck2, Lefthook bypass guard, and pinned downloads |
+| CODE-00-067 | `internal/gate/cache.go` | REQ-00-013, REQ-00-014, REQ-00-101, REQ-00-105 | Prunes old cache units and enforces the cache byte and entry caps |
+| CODE-00-068 | `internal/gate/cache_audit_test.go` | REQ-00-013, REQ-00-100, REQ-00-101 | Tests the cache warning, prune lock, whole unit prune, and counted build outputs |
+| CODE-00-069 | `internal/gate/cache_clone.go` | REQ-00-013, REQ-00-139 | Allows an agent clone cache link only to the main checkout cache folder |
+| CODE-00-071 | `internal/gate/cache_clone_test.go` | REQ-00-013, REQ-00-139 | Tests clone cache links are accepted only toward the main checkout cache |
+| CODE-00-073 | `internal/gate/cache_link_linux_test.go` | REQ-00-105 | Tests a symlink inside the cache is refused and never followed on Linux |
+| CODE-00-074 | `internal/gate/cache_link_windows_test.go` | REQ-00-105 | Tests a junction inside the cache is refused and never followed on Windows |
+| CODE-00-075 | `internal/gate/cache_mut2_test.go` | REQ-00-014, REQ-00-101, REQ-00-013 | Mutation tests for cache prune lock age, warnings, siblings, and unit counting |
+| CODE-00-076 | `internal/gate/cache_outputs.go` | REQ-00-100, REQ-00-013 | Refuses tracked second caches and stray build outputs outside the cache root |
+| CODE-00-077 | `internal/gate/cache_prune_test.go` | REQ-00-014, REQ-00-101 | Tests old cache files and folders are pruned while pinned units are kept |
+| CODE-00-078 | `internal/gate/canary_add_test.go` | REQ-00-141, REQ-00-167 | Tests a receipt missing a PASS from an added canary reviewer is refused |
+| CODE-00-079 | `internal/gate/checkout_test.go` | REQ-00-086 | Tests workflows check out the SHA-256 repository with plain git and pinned Go |
+| CODE-00-080 | `internal/gate/checks.go` | REQ-00-164, REQ-00-165, REQ-00-074, REQ-00-078, REQ-00-168 | Runs all mechanical commit checks, gate pins, rulebook copies, and spec checks |
+| CODE-00-081 | `internal/gate/checks_docs_test.go` | REQ-00-154, REQ-00-155, REQ-00-160, REQ-00-161 | Tests docs style checkers, docs suppression refusals, and pinned docs configs |
+| CODE-00-082 | `internal/gate/checks_test.go` | REQ-00-074, REQ-00-077, REQ-00-078, REQ-00-165 | Tests cache checks, LF attributes, gate pins, rulebook copies, and the fixture repo |
+| CODE-00-083 | `internal/gate/ci_report_test.go` | REQ-00-158, REQ-00-162, REQ-00-163 | Tests push check failure issues, the report fallback, and no shared concurrency groups |
+| CODE-00-084 | `internal/gate/commitmsg.go` | REQ-00-147 | Checks commit messages for Conventional Commits subject, length, and sign off |
+| CODE-00-085 | `internal/gate/commitmsg_hook_test.go` | REQ-00-147, REQ-00-096, REQ-00-073, REQ-00-106, REQ-00-103, REQ-00-123, REQ-00-074, REQ-00-004 | Tests the commit-msg hook freeze step keeps its own seventy second limit and `INT`/`TERM`/`HUP` signal cleanup for `commit-msg.sh`, `post-commit.sh`, `pre-push.sh`, `pre-commit.sh`, `stubs.sh`, `pin-gate.sh`, `gate.sh`, and `ci-check.sh` (`TestHookAndPinScriptsSignalCleanup`) |
+| CODE-00-086 | `internal/gate/commitmsg_test.go` | REQ-00-147 | Tests commit message subject rules, length limit, and Signed-off-by line checks |
+| CODE-00-087 | `internal/gate/coord_build_test.go` | REQ-00-139 | Tests coord-clone.sh watches all five paths (`internal/coord`, `internal/gate`, `cmd/lm-coord`, `go.mod`, and `go.sum`) for both staleness rebuilds (`board_stale`, `TestCoordCloneBuildMode`) and committed-only builds (`check_committed`, `TestCoordCloneBuildDirty`) |
+| CODE-00-088 | `internal/gate/coord_clone_test.go` | REQ-00-139, REQ-00-013 | Tests coord-clone.sh makes an agent clone with linked cache, hooks, board, and per-PID staging signal cleanup without touching another run's staging file (`TestCoordCloneSignalCleanup`) |
+| CODE-00-089 | `internal/gate/counts_test.go` | REQ-00-024, REQ-00-026, REQ-00-096 | Checks live docs name 52 skills, 46 reviewers, and the spec test-path rules |
+| CODE-00-090 | `internal/gate/coverage10_test.go` | REQ-00-121, REQ-00-011, REQ-00-086, REQ-00-073 | Coverage tests for shell function parsing, retired githooks, workflow bans, and tag checks |
+| CODE-00-091 | `internal/gate/coverage2_test.go` | REQ-00-020, REQ-00-073, REQ-00-069, REQ-00-067 | Coverage tests for push verification, index reads, license, shebang, and receipt errors |
+| CODE-00-092 | `internal/gate/coverage3_test.go` | REQ-00-020, REQ-00-029, REQ-00-073, REQ-00-077 | Coverage tests for receipt writing, push scanning, attributes, and review JSON round trips |
+| CODE-00-093 | `internal/gate/coverage4_test.go` | REQ-00-020, REQ-00-013, REQ-00-015 | Coverage tests for cache folder checks, batch reads, secrets URLs, and prune cap |
+| CODE-00-094 | `internal/gate/coverage5_test.go` | REQ-00-020, REQ-00-015, REQ-00-073 | Coverage tests using a fake git for batch reads, secret patterns, and push checks |
+| CODE-00-095 | `internal/gate/coverage6_test.go` | REQ-00-020, REQ-00-112, REQ-00-017, REQ-00-029 | Coverage tests for unmerged index, missing skill records, license headers, and key reads |
+| CODE-00-096 | `internal/gate/coverage7_test.go` | REQ-00-020, REQ-00-112, REQ-00-013, REQ-00-015 | Coverage tests for unpinned or unknown skills, cache walks, secret paths, and license skips |
+| CODE-00-097 | `internal/gate/coverage8_test.go` | REQ-00-020, REQ-00-077, REQ-00-015, REQ-00-118 | Coverage tests for batch header end, bad tree records, attributes, and review hashes |
+| CODE-00-098 | `internal/gate/coverage9_test.go` | REQ-00-020, REQ-00-112, REQ-00-015, REQ-00-029 | Coverage tests for empty skill pins, key folder errors, and home path secrets |
+| CODE-00-099 | `internal/gate/coverage_test.go` | REQ-00-020, REQ-00-086, REQ-00-106, REQ-00-118 | Coverage tests for pinned uses, owner pins, attributes, signing, and review validation |
+| CODE-00-100 | `internal/gate/cpu_plan_test.go` | REQ-00-021, REQ-00-131 | Tests cpu-plan.sh never overcommits cores and the pinned Gremlins mutation step |
+| CODE-00-101 | `internal/gate/delta_test.go` | REQ-00-034, REQ-00-029, REQ-00-086, REQ-00-070 | Tests clean CI checkout, receipt signing waves, workflow checks, force-push refusal, and one spec |
+| CODE-00-102 | `internal/gate/docs_run.go` | REQ-00-154, REQ-00-155 | Runs rumdl and Vale on a temporary Markdown tree and reports findings |
+| CODE-00-103 | `internal/gate/docs_tools.go` | REQ-00-154, REQ-00-155, REQ-00-160 | Checks pinned docs linters, refuses linter-off comments and deleted docs configs |
+| CODE-00-104 | `internal/gate/docs_tools_script_test.go` | REQ-00-154 | Tests docs-tools.sh refuses a download that does not match its pin |
+| CODE-00-105 | `internal/gate/docs_tools_test.go` | REQ-00-154, REQ-00-155 | Tests both Markdown checkers run on staged files and fail closed on bad binaries |
+| CODE-00-106 | `internal/gate/encoded_deny.go` | REQ-00-146 | Decodes one encoding layer and refuses hidden private deny-list names without printing |
+| CODE-00-107 | `internal/gate/encoded_deny_test.go` | REQ-00-146 | Tests encoded deny-list names are refused and punycode labels decode correctly |
+| CODE-00-108 | `internal/gate/extra_test.go` | REQ-00-013, REQ-00-008, REQ-00-015, REQ-00-017 | Extra tests for cache entry cap, container names, deny list, and license skips |
+| CODE-00-109 | `internal/gate/flagnames.go` | REQ-00-104, REQ-00-084, REQ-00-022 | Line scan refusing scripts that set banned flag environment names like GOFLAGS |
+| CODE-00-110 | `internal/gate/flags.go` | REQ-00-104, REQ-00-022, REQ-00-084 | Flag rules for TOML configs that refuse suppression and skip flag tokens |
+| CODE-00-111 | `internal/gate/format.go` | REQ-00-079 | Keeps Go source files gofmt-clean without needing a gofmt binary |
+| CODE-00-112 | `internal/gate/freeze.go` | REQ-00-096 | Freeze check reads GitHub state and refuses commits while main is red |
+| CODE-00-113 | `internal/gate/freeze_bypass_test.go` | REQ-00-096 | Tests freeze bypass attempts via deleted tests, push URLs, and held issues are refused |
+| CODE-00-114 | `internal/gate/freeze_gh.go` | REQ-00-096, REQ-00-097 | Reads heavy runs and issues through gh with capped output and redacted errors |
+| CODE-00-115 | `internal/gate/freeze_git.go` | REQ-00-096, REQ-00-136 | Time-limited Git helpers for the freeze check: paths, messages, and comment config |
+| CODE-00-116 | `internal/gate/freeze_hook_test.go` | REQ-00-096, REQ-00-121, REQ-00-136 | Tests commit-msg and pre-push hooks run the freeze check with timeouts and remotes |
+| CODE-00-117 | `internal/gate/freeze_http.go` | REQ-00-096, REQ-00-097 | Reads GitHub runs and issues over HTTPS with a custom certificate file |
+| CODE-00-118 | `internal/gate/freeze_http_test.go` | REQ-00-096, REQ-00-097 | Tests HTTPS GitHub reads, certificate checks, size caps, and bad token handling |
+| CODE-00-119 | `internal/gate/freeze_main_test.go` | REQ-00-096, REQ-00-068, REQ-00-054 | Test main with fake gh, plus path resolution and enclosing tool checks |
+| CODE-00-120 | `internal/gate/freeze_more_test.go` | REQ-00-096, REQ-00-136 | More freeze tests: message limits, redaction, tool paths, capped Git output |
+| CODE-00-121 | `internal/gate/freeze_parse_test.go` | REQ-00-096 | Tests slug parsing, JSON bounds, comment stripping, and pure freeze policy decisions |
+| CODE-00-122 | `internal/gate/freeze_pin_test.go` | REQ-00-124, REQ-00-106 | Tests commit-msg and pre-push hooks run only the pinned gate blobs |
+| CODE-00-123 | `internal/gate/freeze_remote.go` | REQ-00-096, REQ-00-001 | Finds the one origin push URL and its GitHub slug, refusing rewrites |
+| CODE-00-124 | `internal/gate/freeze_round13_test.go` | REQ-00-096 | Tests closing keywords, comment characters, held issues, and history file refusals |
+| CODE-00-125 | `internal/gate/freeze_rules.go` | REQ-00-096 | Pure freeze rules deciding blocking issues, fix commits, and regression test paths |
+| CODE-00-126 | `internal/gate/freeze_state_test.go` | REQ-00-096, REQ-00-097 | Tests freeze handling of held issues, fetch failures, slugs, and deleted tests |
+| CODE-00-127 | `internal/gate/freeze_test.go` | REQ-00-096, REQ-00-097 | Core freeze tests: green allows, red refuses, fixes need tests and issue numbers |
+| CODE-00-128 | `internal/gate/freeze_text.go` | REQ-00-096 | Parses commit messages for closing keywords and issue numbers, cutting scissors lines |
+| CODE-00-129 | `internal/gate/freeze_tools.go` | REQ-00-096, REQ-00-068, REQ-00-054 | Refuses git or gh binaries from inside the worktree, vault, or relative paths |
+| CODE-00-130 | `internal/gate/functions.go` | REQ-00-011 | Enforces the 60-line limit on Go and Bash functions in staged files |
+| CODE-00-131 | `internal/gate/functions_test.go` | REQ-00-011 | Tests Go and shell function length counting, including braces, strings, and heredocs |
+| CODE-00-132 | `internal/gate/fuzz_test.go` | REQ-00-069, REQ-00-084, REQ-00-096, REQ-00-076 | Fuzzes gate parsers of untrusted text so none of them ever panics |
+| CODE-00-133 | `internal/gate/gatesh_nocompile_test.go` | REQ-00-127, REQ-00-013 | Tests gate.sh refuses a tracked cache folder before writing or building anything |
+| CODE-00-134 | `internal/gate/git_checks.go` | REQ-00-136 | Runs Git checks like grafts and commit lookup with time limits and named failures |
+| CODE-00-135 | `internal/gate/git_checks_test.go` | REQ-00-136 | Tests Git check helpers report timeouts by name and never treat them as yes |
+| CODE-00-136 | `internal/gate/git_timeout.go` | REQ-00-136 | Wraps every gate Git call in a hard time limit with a named timeout error |
+| CODE-00-137 | `internal/gate/git_timeout_more_test.go` | REQ-00-136 | Tests every Git helper names a timeout and keeps plain failures separate |
+| CODE-00-138 | `internal/gate/git_timeout_test.go` | REQ-00-136 | Tests quiet and input Git helpers return errors on timeout and keep error lines |
+| CODE-00-139 | `internal/gate/github_settings.go` | REQ-00-156 | Reads GitHub repository settings read-only and fails on unsafe branch or runner settings |
+| CODE-00-140 | `internal/gate/github_settings_test.go` | REQ-00-156 | Tests the GitHub settings check passes good settings and refuses each wrong one |
+| CODE-00-141 | `internal/gate/go_layout.go` | REQ-00-084 | Refuses Go files placed where the official go test run would silently skip them |
+| CODE-00-142 | `internal/gate/go_shards_log_test.go` | REQ-00-131 | Test helper reading per-shard run logs so two Go test shards never share a file |
+| CODE-00-143 | `internal/gate/go_shards_test.go` | REQ-00-131 | Tests go-shards.sh runs every test once, without CPU overcommit, and stops cleanly |
+| CODE-00-144 | `internal/gate/gotest.go` | REQ-00-084, REQ-00-019 | Reads the official go test JSON stream and reports skipped, failed, or unfinished tests |
+| CODE-00-145 | `internal/gate/gotest_expect.go` | REQ-00-084 | Lists every declared Go test and refuses any that the official run never ran |
+| CODE-00-146 | `internal/gate/gotest_rules.go` | REQ-00-084, REQ-00-022 | Text rules that warn early about skipped, hidden, or platform-excluded Go tests |
+| CODE-00-147 | `internal/gate/gotest_test.go` | REQ-00-084, REQ-00-116 | Tests reading go test JSON, skip detection, and expected test coverage of the run |
+| CODE-00-148 | `internal/gate/hardening2_test.go` | REQ-00-015, REQ-00-086, REQ-00-013, REQ-00-010 | Hardening tests for format, secrets, agent configs, workflow pins and permissions, and cache size |
+| CODE-00-149 | `internal/gate/hardening3_test.go` | REQ-00-069, REQ-00-086, REQ-00-014, REQ-00-073 | Hardening tests for index reads, tag chains, cache pruning, workflow YAML, and push checks |
+| CODE-00-150 | `internal/gate/hardening4_test.go` | REQ-00-015, REQ-00-086 | Hardening tests for secrets hidden in YAML block, quoted, and unicode forms in workflows |
+| CODE-00-151 | `internal/gate/hardening_test.go` | REQ-00-015, REQ-00-087 | Hardening tests for large binary content batches and secret detection patterns |
+| CODE-00-152 | `internal/gate/heavy_e88_test.go` | REQ-00-095, REQ-00-116 | Tests heavy report reopens ci-failure issues only when the run contains the fix commit |
+| CODE-00-153 | `internal/gate/heavy_hookmut_test.go` | REQ-00-153 | Tests shell hook mutation map, mutation script, and base versus candidate test diff |
+| CODE-00-154 | `internal/gate/heavy_packages.go` | REQ-00-116 | Finds Go packages and their imports to scope heavy runs, refusing unsafe folders |
+| CODE-00-155 | `internal/gate/heavy_packages_test.go` | REQ-00-116 | Tests heavy scope package discovery, refusals, output format, and file size limits |
+| CODE-00-156 | `internal/gate/heavy_repro_test.go` | REQ-00-113, REQ-00-116 | Tests heavy-repro.sh refuses the developer PC and non-full modes and checks reproducible builds |
+| CODE-00-157 | `internal/gate/heavy_scan_test.go` | REQ-00-149, REQ-00-150, REQ-00-151, REQ-00-152 | Tests heavy scans install pinned tools, read pinned configs, and check SBOM licences |
+| CODE-00-158 | `internal/gate/heavy_scope.go` | REQ-00-116 | Decides which packages a heavy run tests and prints the scope as step outputs |
+| CODE-00-159 | `internal/gate/heavy_scope_test.go` | REQ-00-116 | Tests the heavy scope choice for full, push, and changed-path cases |
+| CODE-00-160 | `internal/gate/heavy_scripts_test.go` | REQ-00-095, REQ-00-116 | Tests heavy scripts for issue reports, benchmarks, fuzzing, race, and flaky runs |
+| CODE-00-161 | `internal/gate/heavy_workflow_test.go` | REQ-00-095, REQ-00-096, REQ-00-116 | Tests heavy.yml wiring, triggers, mutation shards, and report job inputs |
+| CODE-00-162 | `internal/gate/hook_bare_e2e_test.go` | REQ-00-103, REQ-00-073 | End-to-end tests of the real pre-push hook on a bare SHA-256 clone |
+| CODE-00-163 | `internal/gate/hook_test.go` | REQ-00-103, REQ-00-125 | Tests pre-commit and pre-push hooks check exactly the staged or pushed tree, plus `pre-commit.sh` pin and timeout refusals (`TestPreCommitPinAndTimeoutRefusals`) and pass and exit code paths (`TestPreCommitPassAndExitCode`) |
+| CODE-00-164 | `internal/gate/hooks_misc_mut2_test.go` | REQ-00-125 | Mutation-pinning tests for hook folder parsing helpers and their exact messages |
+| CODE-00-165 | `internal/gate/hookspath.go` | REQ-00-125 | Refuses any file except the install script that sets the Git hooks path |
+| CODE-00-166 | `internal/gate/hookspath_lex.go` | REQ-00-125 | Quote-aware lexer that tells a harmless hooks path read from a write |
+| CODE-00-167 | `internal/gate/hookspath_lex_test.go` | REQ-00-125 | Tests the hooks path lexer, line folding, and config section continuations |
+| CODE-00-168 | `internal/gate/hookspath_loop_test.go` | REQ-00-125 | Loop edge tests for the hooks path scanners, backslashes, and comment stripping |
+| CODE-00-169 | `internal/gate/hookspath_test.go` | REQ-00-125 | Tests every way of setting the hooks path is refused and plain reads pass |
+| CODE-00-170 | `internal/gate/index.go` | REQ-00-069, REQ-00-087, REQ-00-136 | Loads the raw staged Git index, sizes, and contents with capped, timed batch reads |
+| CODE-00-171 | `internal/gate/index_test.go` | REQ-00-069 | Tests raw index parsing, gitlinks, index loading, and repository root lookup |
+| CODE-00-172 | `internal/gate/keyacl_other.go` | REQ-00-029 | Non-Windows stub for the vault key access check, left to POSIX mode checks |
+| CODE-00-173 | `internal/gate/keyacl_secure_test.go` | REQ-00-029 | Test helper that makes a test vault key readable by its owner only |
+| CODE-00-174 | `internal/gate/keyacl_windows.go` | REQ-00-029, REQ-00-055 | Checks the Windows ACL so only owner, SYSTEM, and Administrators read the gate key |
+| CODE-00-175 | `internal/gate/keyacl_windows_test.go` | REQ-00-029, REQ-00-055 | Tests Windows gate key ACL checks, including Everyone access and the local Administrator alias |
+| CODE-00-176 | `internal/gate/keyperm_linux_test.go` | REQ-00-029, REQ-00-055 | Tests that Linux refuses a world-readable gate key and reads an owner-only key |
+| CODE-00-177 | `internal/gate/lang_test.go` | REQ-00-099, REQ-00-035, REQ-00-104 | Tests language folder rules, Rust and BUCK files, Rust suppressions, and WSL refusal |
+| CODE-00-178 | `internal/gate/lefthook.go` | REQ-00-121, REQ-00-122, REQ-00-093 | Applies the Lefthook rules: one config, four hooks, no bypass keys or extra configs |
+| CODE-00-179 | `internal/gate/lefthook2_test.go` | REQ-00-093, REQ-00-122, REQ-00-123, REQ-00-124 | Tests extra Lefthook configs, retired githooks folder, bypass tokens, and hook pinning |
+| CODE-00-180 | `internal/gate/lefthook3_test.go` | REQ-00-122, REQ-00-123 | Tests fail-closed hook stubs, pinned Lefthook install, and the no auto install key |
+| CODE-00-181 | `internal/gate/lefthook_read.go` | REQ-00-121, REQ-00-122 | Strict line reader for lefthook.yml that checks its allowed shape and keys |
+| CODE-00-182 | `internal/gate/lefthook_test.go` | REQ-00-093, REQ-00-121, REQ-00-122 | Tests lefthook.yml shape, skip and only bypass refusal, and the strict reader |
+| CODE-00-183 | `internal/gate/lints.go` | REQ-00-022, REQ-00-104 | Reads TOML files strictly and refuses Cargo lint suppressions and banned rustflags |
+| CODE-00-184 | `internal/gate/lints_loop_test.go` | REQ-00-022, REQ-00-104 | Tests TOML key splitting and scan loops at their edge cases |
+| CODE-00-185 | `internal/gate/marker_env_test.go` | REQ-00-022, REQ-00-069 | Tests lint marker refusal anywhere in a line and safe Git environment filtering |
+| CODE-00-186 | `internal/gate/matcher.go` | REQ-00-016, REQ-00-056 | Linear multi-pattern matcher that finds private deny-list names without printing them |
+| CODE-00-187 | `internal/gate/matcher_bench_test.go` | REQ-00-016, REQ-00-066 | Benchmarks and tests the deny-list matcher on large bodies and many names |
+| CODE-00-188 | `internal/gate/md_dup.go` | REQ-00-143 | Refuses a Markdown file that repeats a block of 40 varied lines, scanning staged files or the full tracked tree in `CheckCI` and `CheckFull` |
+| CODE-00-189 | `internal/gate/md_dup_test.go` | REQ-00-143 | Tests the Markdown duplicate block check, its skips for deleted or binary files, and full-tree `CheckCI` and `CheckFull` scans when `idx.Entries` is empty (`TestMarkdownDuplicatesCIAndFull`) |
+| CODE-00-190 | `internal/gate/misc_mut_test.go` | REQ-00-021, REQ-00-013, REQ-00-086 | Mutation-killing tests for cache paths, GitHub reads, MISRA need, and workflow rules |
+| CODE-00-191 | `internal/gate/mutate_guard_test.go` | REQ-00-021, REQ-00-113 | Tests the heavy mutation script refuses the developer PC and shards match tool paths |
+| CODE-00-192 | `internal/gate/mutate_shard_test.go` | REQ-00-021 | Tests the mutation shard script splits every Go file into exactly one shard |
+| CODE-00-193 | `internal/gate/mutation_funcs_test.go` | REQ-00-011, REQ-00-065, REQ-00-066, REQ-00-016 | Mutation-killing tests for function length, path length, size limits, and sensitive paths |
+| CODE-00-194 | `internal/gate/mutation_gotest_test.go` | REQ-00-084, REQ-00-116 | Mutation-killing tests for reading the go test JSON stream and skip detection |
+| CODE-00-195 | `internal/gate/mutation_index_test.go` | REQ-00-066, REQ-00-032, REQ-00-055, REQ-00-069 | Mutation-killing tests for index blob reads, size caps, and memory caps |
+| CODE-00-196 | `internal/gate/mutation_misc_test.go` | REQ-00-013, REQ-00-029, REQ-00-028, REQ-00-043 | Mutation-killing tests for cache caps, key length, receipt order, and spec sections |
+| CODE-00-197 | `internal/gate/mutation_rust_test.go` | REQ-00-104 | Mutation-killing tests for the Rust source suppression and cfg_attr checks |
+| CODE-00-198 | `internal/gate/mutation_text_test.go` | REQ-00-010, REQ-00-011, REQ-00-007, REQ-00-104 | Mutation-killing tests for encoding, geometry bounds, shell words, and name bytes |
+| CODE-00-199 | `internal/gate/mutation_workflow_test.go` | REQ-00-086 | Mutation-killing tests for workflow SHA pins, quoting, comments, and permissions blocks |
+| CODE-00-200 | `internal/gate/names.go` | REQ-00-065, REQ-00-011, REQ-00-012 | Classifies files by extension and name as doc, shell, source, config, or asset |
+| CODE-00-201 | `internal/gate/names_init_test.go` | REQ-00-021 | Tests no package-level initializer holds an arithmetic operator the mutation tool misses |
+| CODE-00-202 | `internal/gate/nocompile.go` | REQ-00-126, REQ-00-127, REQ-00-130 | Runs the no-compile checks on an untrusted candidate read only from Git objects |
+| CODE-00-203 | `internal/gate/nocompile_test.go` | REQ-00-127, REQ-00-130, REQ-00-143, REQ-00-160, REQ-00-161, REQ-00-165, REQ-00-168 | Tests no working-tree fallback, skipped or deferred check reporting, and `CheckEmptyTracked`, `CheckCodeMap`, `CheckMarkdownDuplicates`, and `CheckDocsSuppressions` wiring in no-compile mode |
+| CODE-00-204 | `internal/gate/objects.go` | REQ-00-127, REQ-00-087 | Points Git at a safe bare scratch repository and reads candidate objects twice |
+| CODE-00-205 | `internal/gate/objects2_test.go` | REQ-00-087, REQ-00-127 | Tests paired reads agree, read caps hold, and bare layout problems are refused |
+| CODE-00-206 | `internal/gate/objects_test.go` | REQ-00-127 | Tests the scratch repository is accepted only when bare, inside the cache, and unlinked |
+| CODE-00-207 | `internal/gate/pins_policy_freeze_mut2_test.go` | REQ-00-091, REQ-00-096, REQ-00-021 | Mutation-killing tests for pin file loading, plugin hook pins, and freeze reads |
+| CODE-00-208 | `internal/gate/plugin_pins.go` | REQ-00-091 | Checks Claude plugin files match owner pins and blocks unpinned plugin hooks |
+| CODE-00-209 | `internal/gate/plugin_pins_test.go` | REQ-00-091, REQ-00-076 | Tests plugin pin matching, tamper detection, hook blocking, and no path leaks |
+| CODE-00-210 | `internal/gate/policy.go` | REQ-00-065, REQ-00-009, REQ-00-071, REQ-00-075 | Applies file name, mode, PHP folder, language folder, size, and license rules |
+| CODE-00-211 | `internal/gate/policy_test.go` | REQ-00-065, REQ-00-009, REQ-00-071, REQ-00-075 | Tests name, mode, PHP, size, required file, license, and case duplicate checks |
+| CODE-00-212 | `internal/gate/push.go` | REQ-00-073, REQ-00-031, REQ-00-056 | Verifies every pushed commit and tag has a receipt and no private names |
+| CODE-00-213 | `internal/gate/push_meta_test.go` | REQ-00-056, REQ-00-073 | Tests push scanning of tag messages, tag names, metadata, and the body cap |
+| CODE-00-214 | `internal/gate/receipt.go` | REQ-00-029, REQ-00-030, REQ-00-031, REQ-00-112, REQ-00-167 | Builds and signs the HMAC review receipt bound to the exact staged tree |
+| CODE-00-215 | `internal/gate/receipt_a1a6_test.go` | REQ-00-133, REQ-00-027 | Tests old gate A1A6 receipts keep frozen rules and go stale after the baseline |
+| CODE-00-216 | `internal/gate/receipt_a1a7_test.go` | REQ-00-133, REQ-00-112 | Tests that frozen gate A1A7 domain-scoped receipts still verify and refuse missing skills |
+| CODE-00-217 | `internal/gate/receipt_a1a8_test.go` | REQ-00-027, REQ-00-133, REQ-00-112 | Tests A1A8 and A1A9 receipts, spec-depth-review need, and frozen skill lists |
+| CODE-00-218 | `internal/gate/receipt_legacy.go` | REQ-00-112, REQ-00-133, REQ-00-031 | Verifies pushed commits against receipts written by older frozen gate versions and their skill needs |
+| CODE-00-219 | `internal/gate/receipt_legacy_test.go` | REQ-00-112 | Tests older gate receipts, MISRA review needs for submodules, CUDA, and links |
+| CODE-00-220 | `internal/gate/receipt_older_gate_test.go` | REQ-00-112, REQ-00-031 | Tests that A1A3 and A1A2 receipts with bad tree or wave fields are refused |
+| CODE-00-221 | `internal/gate/receipt_prev_gate_test.go` | REQ-00-112 | Tests previous gate and A1A5 receipts, frozen skill lists, CUDA and submodule needs |
+| CODE-00-222 | `internal/gate/receipt_shape_test.go` | REQ-00-112, REQ-00-029 | Tests receipt record shape checks, extra records refused, and review validation rules |
+| CODE-00-223 | `internal/gate/receipt_test.go` | REQ-00-029, REQ-00-030, REQ-00-031 | Tests tree hashing, receipt signing round trip, missing key, and missing receipt |
+| CODE-00-224 | `internal/gate/receipt_verify.go` | REQ-00-031, REQ-00-029, REQ-00-112 | Verifies signed receipt against skill pins, needed skills, record shape, tree and wave |
+| CODE-00-225 | `internal/gate/report.go` | REQ-00-076, REQ-00-056 | Collects gate findings and warnings and prints them with sensitive paths redacted |
+| CODE-00-226 | `internal/gate/review_pack_test.go` | REQ-00-027, REQ-00-133, REQ-00-164, REQ-00-120 | Tests review-pack.sh builds frozen pack with specs, refuses dirty trees and existing folders, files, or dangling symlinks (`TestReviewPackRefusesExisting`, `TestReviewPackRefusesExistingFile`, `TestReviewPackRefusesDanglingLink`), publishes atomically with `mv -T` without nesting (`TestReviewPackConcurrentCreateRace`), and cleans up on failure or signal (`TestReviewPackPartialFailureAndSignalCleanup`) |
+| CODE-00-227 | `internal/gate/root.go` | REQ-00-136 | Finds the Git repository root with a hard time limit on the Git call |
+| CODE-00-228 | `internal/gate/round10_rust_test.go` | REQ-00-104 | Tests Rust suppression rules read the code view, macro fragments, and non-rs Rust |
+| CODE-00-229 | `internal/gate/round10_scripts_test.go` | REQ-00-106, REQ-00-104 | Tests scripts clear inherited Go settings and pin-gate pins files in any case |
+| CODE-00-230 | `internal/gate/round10_toml_test.go` | REQ-00-104 | Tests TOML reader walks arrays, refuses runner swaps, and limits fuzz manifest test switches |
+| CODE-00-231 | `internal/gate/round11_pin_test.go` | REQ-00-106 | Tests owner pin journal, pin refusals, plugin pinning, and hook approval |
+| CODE-00-232 | `internal/gate/round11_rust_test.go` | REQ-00-104 | Tests Rust raw prefixes, shebangs, odd whitespace, renamed include, and tool cfg refusals |
+| CODE-00-233 | `internal/gate/round11_toml_test.go` | REQ-00-104, REQ-00-106 | Tests banned Cargo flags, test filters, harness false, and owner-pinned Rust config kinds |
+| CODE-00-234 | `internal/gate/round12_test.go` | REQ-00-084, REQ-00-104, REQ-00-106 | Tests Go test file rules, Cargo build scripts, flag swaps, and pinned deny configs |
+| CODE-00-235 | `internal/gate/round13_test.go` | REQ-00-084 | Tests go test json reader refuses zero-test packages, names build fails, checks Go layout |
+| CODE-00-236 | `internal/gate/round14_test.go` | REQ-00-084 | Tests forged results, unfinished packages, wrong case files, and build failures in Go test runs |
+| CODE-00-237 | `internal/gate/round15_test.go` | REQ-00-084, REQ-00-065 | Tests hidden Go tests named as never run and Make or CMake files refused |
+| CODE-00-238 | `internal/gate/round4_test.go` | REQ-00-103, REQ-00-104, REQ-00-105 | Tests push object IDs, suppression forms, cache prune caps, and staged diff stability |
+| CODE-00-239 | `internal/gate/round6_test.go` | REQ-00-103, REQ-00-104, REQ-00-105 | Tests Cargo lint suppression forms, repeated index reads, path parsing, and cache walk errors |
+| CODE-00-240 | `internal/gate/round7_test.go` | REQ-00-104 | Tests that every known suppression bypass fails and normal inputs still pass |
+| CODE-00-241 | `internal/gate/round8_test.go` | REQ-00-104 | Tests flag names, quoted keys, inline tables refused, good inputs pass, readers never panic |
+| CODE-00-242 | `internal/gate/round9_test.go` | REQ-00-104 | Tests flag names found anywhere in a line and TOML keys read correctly |
+| CODE-00-243 | `internal/gate/round9b_test.go` | REQ-00-104 | Tests flag-name rule helpers, variable clearing lines, and banned flag token splitting |
+| CODE-00-244 | `internal/gate/round9c_test.go` | REQ-00-104, REQ-00-067, REQ-00-011 | Tests TOML walker fail-closed rules, depth cap, shebang and geometry edge cases |
+| CODE-00-245 | `internal/gate/rust_attrs.go` | REQ-00-104 | Reads Rust cfg and cfg_attr attributes to their real end to catch hidden allows |
+| CODE-00-246 | `internal/gate/rust_attrs_loop_test.go` | REQ-00-104 | Tests loop edges of Rust attribute end, raw string length, and capped scans |
+| CODE-00-247 | `internal/gate/rust_attrs_test.go` | REQ-00-104 | Tests cfg_attr attributes cannot hide an allow inside strings, chars, or comments |
+| CODE-00-248 | `internal/gate/rust_view.go` | REQ-00-104 | Builds a Rust code view blanking comments and literals, then runs Rust suppression rules |
+| CODE-00-249 | `internal/gate/samereads.go` | REQ-00-103, REQ-00-069 | Confirms repeated Git index reads saw the same staged tree before checks run |
+| CODE-00-250 | `internal/gate/scan_config.go` | REQ-00-159 | Refuses gitleaks inline allow markers and staged scanner suppression files |
+| CODE-00-251 | `internal/gate/scan_config_test.go` | REQ-00-159 | Tests scanner suppression files and gitleaks allow markers are refused at commit |
+| CODE-00-252 | `internal/gate/secrets.go` | REQ-00-015, REQ-00-056, REQ-00-076 | Scans staged files for secret patterns and home paths without printing secrets |
+| CODE-00-253 | `internal/gate/skill_commit_test.go` | REQ-00-024, REQ-00-027, REQ-00-112 | Tests commit change loading and receipts needing every required skill including MISRA review |
+| CODE-00-254 | `internal/gate/skill_domains.go` | REQ-00-027, REQ-00-133 | Defines path domain rules that wake each app-domain reviewer skill |
+| CODE-00-255 | `internal/gate/skill_format.go` | REQ-00-133 | Formats needed skills and per-skill reviewer paths as plain text lines |
+| CODE-00-256 | `internal/gate/skill_history.go` | REQ-00-112 | Checks skill file hashes against owner pins and retired pin history up to a commit |
+| CODE-00-257 | `internal/gate/skill_history_test.go` | REQ-00-112 | Tests retired skill pins pass only for commits up to their upto line |
+| CODE-00-258 | `internal/gate/skill_limits_test.go` | REQ-00-112, REQ-00-133 | Tests needed-skill path count limits, doubtful path bytes, pin history caps, and submodules |
+| CODE-00-259 | `internal/gate/skill_map.go` | REQ-00-112, REQ-00-025, REQ-00-026, REQ-00-164, REQ-00-167 | Defines the one list of all 52 gate skills, canaries, and older gate versions |
+| CODE-00-260 | `internal/gate/skill_need.go` | REQ-00-027, REQ-00-112, REQ-00-133, REQ-00-024 | Picks the needed skills for a change and fails closed to all 52 plus MISRA |
+| CODE-00-261 | `internal/gate/skill_need_test.go` | REQ-00-024, REQ-00-027, REQ-00-112, REQ-00-133 | Tests domain-scoped skill selection and fail-closed cases for CUDA, doubtful, and unknown paths |
+| CODE-00-262 | `internal/gate/skill_paths_test.go` | REQ-00-133, REQ-00-164, REQ-00-141, REQ-00-027 | Tests which changed paths each reviewer reads, including spec-depth-review reading every spec |
+| CODE-00-263 | `internal/gate/skill_protocol_test.go` | REQ-00-118, REQ-00-026 | Checks every reviewer skill carries the shared finding and verdict output contract |
+| CODE-00-264 | `internal/gate/skill_rules.go` | REQ-00-027, REQ-00-112, REQ-00-133 | Holds the domain trigger table that wakes each reviewer only for its own paths |
+| CODE-00-265 | `internal/gate/skill_scope.go` | REQ-00-133, REQ-00-027, REQ-00-112, REQ-00-167 | Path matching helpers and model tiers for building the needed reviewer skill list |
+| CODE-00-266 | `internal/gate/skill_scope_a1a6.go` | REQ-00-133, REQ-00-027 | Frozen old A1A6 trigger rules used to check receipts on older commits |
+| CODE-00-267 | `internal/gate/skill_scope_test.go` | REQ-00-027, REQ-00-112, REQ-00-133 | Tests every skill is reachable, ordering and tiers, CUDA MISRA record, and domain triggers |
+| CODE-00-268 | `internal/gate/skill_shallow_test.go` | REQ-00-112, REQ-00-027 | Tests shallow or grafted history and links turned into files fail closed to full review |
+| CODE-00-269 | `internal/gate/sleep_drive.go` | REQ-00-144, REQ-00-145 | Refuses absolute drive paths in code and fixed time.Sleep calls in Go tests |
+| CODE-00-270 | `internal/gate/sleep_drive_test.go` | REQ-00-144, REQ-00-145 | Tests the drive path check and the fixed sleep check in Go tests |
+| CODE-00-271 | `internal/gate/slug.go` | REQ-00-094 | Keeps the public repository slug only inside README badge and link URLs |
+| CODE-00-272 | `internal/gate/slug_loop_test.go` | REQ-00-094 | Pins the bounded slug scanning loops at their edge cases |
+| CODE-00-273 | `internal/gate/slug_mut_test.go` | REQ-00-094, REQ-00-021 | Mutation-killing tests for each slug check helper function |
+| CODE-00-274 | `internal/gate/slug_test.go` | REQ-00-094 | Tests the badge slug check blocks slugs outside README badge URLs |
+| CODE-00-275 | `internal/gate/spec.go` | REQ-00-043, REQ-00-070, REQ-00-164, REQ-00-166, REQ-00-168 | Checks each spec has the nine sections and allows one new spec per commit |
+| CODE-00-276 | `internal/gate/spec_change.go` | REQ-00-164 | Finds requirements a spec edit adds or deepens and demands matching code or plan |
+| CODE-00-277 | `internal/gate/spec_change_test.go` | REQ-00-164 | Tests that added or deepened spec requirements need matching code, tests, or build-plan steps |
+| CODE-00-278 | `internal/gate/spec_codemap.go` | REQ-00-165 | Requires every tracked code file to be named by exactly one spec code-map row |
+| CODE-00-279 | `internal/gate/spec_codemap_test.go` | REQ-00-165 | Tests unmapped code files block and faulty code-map rows are refused |
+| CODE-00-280 | `internal/gate/spec_depth.go` | REQ-00-164, REQ-00-165 | Measures spec depth by counting design words and citations per requirement row |
+| CODE-00-281 | `internal/gate/spec_depth_test.go` | REQ-00-164, REQ-00-043, REQ-00-141 | Tests that thin, incomplete, or placeholder specs cannot pass the depth check |
+| CODE-00-282 | `internal/gate/spec_ids_test.go` | REQ-00-049 | Checks every test, edge, and requirement ID cited in gate code is one spec row |
+| CODE-00-283 | `internal/gate/spec_sources.go` | REQ-00-166 | Requires every spec requirement to be backed by a valid patent, paper, doc, or decision source |
+| CODE-00-284 | `internal/gate/spec_sources_test.go` | REQ-00-166 | Tests unbacked requirements block and faulty source rows are refused |
+| CODE-00-285 | `internal/gate/spec_test.go` | REQ-00-043, REQ-00-070, REQ-00-166 | Tests spec section checks, order, duplicates, fences, and bad names with a deep fixture |
+| CODE-00-286 | `internal/gate/spec_trace.go` | REQ-00-157, REQ-00-049 | Checks spec trace tables link each requirement to test and edge case rows |
+| CODE-00-287 | `internal/gate/spec_trace_real_test.go` | REQ-00-157 | Runs the trace check on every committed spec file |
+| CODE-00-288 | `internal/gate/spec_trace_test.go` | REQ-00-157, REQ-00-049 | Tests trace table rules for global and spec-prefixed test and edge IDs |
+| CODE-00-289 | `internal/gate/spec_tree.go` | REQ-00-164 | Loads and checks every tracked spec, changed or not, so thin specs always block |
+| CODE-00-290 | `internal/gate/text.go` | REQ-00-010, REQ-00-011, REQ-00-017, REQ-00-022 | Checks encoding, file size limits, license headers, shebangs, banned shell, and suppressions |
+| CODE-00-291 | `internal/gate/text_consts_mut2_test.go` | REQ-00-022, REQ-00-021 | Pins text check messages and patterns to exact values to kill mutants |
+| CODE-00-292 | `internal/gate/text_test.go` | REQ-00-010, REQ-00-011, REQ-00-015, REQ-00-022 | Tests encoding, geometry, license, shebang, shell, suppression, secret, and deny-list checks |
+| CODE-00-293 | `internal/gate/tier2_stamp_flow_test.go` | REQ-00-131, REQ-00-132, REQ-00-114, REQ-00-134, REQ-00-099, REQ-00-084, REQ-00-153 | Tests Tier 2 stamp failure handling, heartbeat upper limit, times.txt restore, atomic save, failure cleanup, `$TSTAGE` signal cleanup during `times.txt` atomic save (`TestTier2TimesStageSignalCleanup`), `scripts/tier2.sh` WSL refusal (`TestTier2RefusesWSL`), and `TestTier2GotestEmptyCoverAndStampFail` (`gotest` fail, empty cover, and non-zero `tier2-stamp check`) |
+| CODE-00-294 | `internal/gate/tier2_tree_test.go` | REQ-00-114, REQ-00-131, REQ-00-132 | Tests tier2.sh refuses dirty or changing trees using a fake go binary |
+| CODE-00-295 | `internal/gate/tier2stamp.go` | REQ-00-132, REQ-00-169 | Writes and checks the vault-signed Tier 2 stamp for one exact tree |
+| CODE-00-296 | `internal/gate/tier2stamp_test.go` | REQ-00-132, REQ-00-169 | Tests stamp round trip, refusals, forgery, and the 95 percent coverage floor |
+| CODE-00-297 | `internal/gate/toml_path.go` | REQ-00-104, REQ-00-022 | Tracks the TOML key path stack for the bounded suppression reader |
+| CODE-00-298 | `internal/gate/toml_rules.go` | REQ-00-104, REQ-00-022 | Refuses TOML flags and keys that silence lints, skip tests, or wrap rustc |
+| CODE-00-299 | `internal/gate/toml_value.go` | REQ-00-104, REQ-00-022 | Walks TOML values without recursion, with a nesting depth cap |
+| CODE-00-300 | `internal/gate/tpl_cache_test.go` | REQ-00-019, REQ-00-033 | Builds and caches shared fixture Git repo templates to speed up gate tests |
+| CODE-00-301 | `internal/gate/tree.go` | REQ-00-069, REQ-00-087, REQ-00-112 | Loads index or commit trees and changed paths, failing closed on grafts |
+| CODE-00-302 | `internal/gate/untrusted.go` | REQ-00-126, REQ-00-127 | Refuses unsafe parts of an untrusted fork candidate: changed paths, modes, blob sizes, attributes |
+| CODE-00-303 | `internal/gate/untrusted2_test.go` | REQ-00-126, REQ-00-127 | Tests untrusted candidate size cap boundaries, hook token rule, and case-variant path refusals |
+| CODE-00-304 | `internal/gate/untrusted_mut_test.go` | REQ-00-126, REQ-00-127 | Mutation-killing tests for untrusted candidate modes, attribute lines, config folders, and short names |
+| CODE-00-305 | `internal/gate/untrusted_paths.go` | REQ-00-126, REQ-00-127, REQ-00-068 | Case-insensitive name, attribute, config, and gate-pinned path rules for untrusted fork candidates |
+| CODE-00-306 | `internal/gate/untrusted_test.go` | REQ-00-126, REQ-00-127 | Tests that untrusted candidates pass when clean and fail on pinned paths, configs, attributes, sizes |
+| CODE-00-307 | `internal/gate/watch_extend_test.go` | REQ-00-142, REQ-00-134, REQ-00-153 | Tests that the watchdog extends a still-progressing run past its hard limit with WATCH_MAX, plus no-`setsid` fallback (`TestWatchRunNoSetsidFallback`), signal handling during give-up (`TestWatchRunSignalDuringGiveUp`), `freeze_tree` growth and watchdog/copier guard checks (`TestWatchRunFreezeTreeGrowthAndSelfGuard`), and poll-1 orphan recording (`TestWatchRunPoll1RecordsEarlyOrphan`) |
+| CODE-00-308 | `internal/gate/watch_helpers_test.go` | REQ-00-134 | Test helpers that write Bash stubs, run the watchdog, and check logs and leftover processes |
+| CODE-00-309 | `internal/gate/watch_run_test.go` | REQ-00-134 | Tests the watchdog script: exit codes, hard and idle limits, signals, orphans, and bad arguments |
+| CODE-00-310 | `internal/gate/workflow_local.go` | REQ-00-148, REQ-00-086 | Allows a local reusable workflow or action path to skip the SHA pin |
+| CODE-00-311 | `internal/gate/workflow_local_test.go` | REQ-00-148 | Tests which local workflow and action uses values pass or fail without a SHA |
+| CODE-00-312 | `internal/gate/workflow_rules.go` | REQ-00-086, REQ-00-148 | Line scanner rules that check workflows are SHA pinned, least privilege, and free of banned patterns |
+| CODE-00-313 | `internal/gate/workflows.go` | REQ-00-086, REQ-00-106, REQ-00-091 | Checks skill pins, owner-pinned files and agent configs, and runs the workflow hardening checks |
+| CODE-00-314 | `scripts/bench-guard.sh` | REQ-00-115, REQ-00-042 | Compares two Go benchmark outputs and fails when a regression exceeds the allowed percent |
+| CODE-00-315 | `scripts/ci-check.sh` | REQ-00-004, REQ-00-099 | Builds the gate from the checkout and runs the public non-secret checks in CI |
+| CODE-00-316 | `scripts/coord-clone.sh` | REQ-00-139, REQ-00-013, REQ-00-106 | Makes an outside agent its own clone with linked cache, installed hooks, watched-source board rebuilds, and per-PID signal-cleaned atomic staging |
+| CODE-00-317 | `scripts/cpu-plan.sh` | REQ-00-131 | Prints how many parallel jobs fit the cores so heavy runs never overcommit the CPU |
+| CODE-00-318 | `scripts/docs-tools.sh` | REQ-00-154, REQ-00-155, REQ-00-088 | Downloads the pinned Vale and rumdl docs checkers into the cache and verifies their hashes |
+| CODE-00-319 | `scripts/gate.sh` | REQ-00-074, REQ-00-069, REQ-00-099 | Checks the vault pins, then builds and runs the commit gate from the index |
+| CODE-00-320 | `scripts/go-shards.sh` | REQ-00-131 | Runs Go tests as balanced parallel shards and merges their events and coverage |
+| CODE-00-321 | `scripts/heavy-bench.sh` | REQ-00-116, REQ-00-042 | Runs each scoped package's benchmarks once in the heavy run on GitHub |
+| CODE-00-322 | `scripts/heavy-diff.sh` | REQ-00-153, REQ-00-116 | Runs the base versus candidate differential test comparison in the heavy run on GitHub |
+| CODE-00-323 | `scripts/heavy-fuzz.sh` | REQ-00-116, REQ-00-113 | Fuzzes every target in every scoped package during the heavy run on GitHub |
+| CODE-00-324 | `scripts/heavy-go.sh` | REQ-00-116, REQ-00-113 | Runs one heavy Go test pass for race, integration, or flaky tests on GitHub |
+| CODE-00-325 | `scripts/heavy-hookmut.sh` | REQ-00-153, REQ-00-021 | Mutation tests the shell and hook scripts at the 95 percent bar in the heavy run, filtering equivalent no-op fallback teardowns (fallback to `true` or `:`), inline fallback `exit` flips, and non-Windows `cygpath` lines |
+| CODE-00-326 | `scripts/heavy-mutate.sh` | REQ-00-021, REQ-00-116 | Runs Gremlins Go mutation testing on one shard of the heavy scope packages |
+| CODE-00-327 | `scripts/heavy-report.sh` | REQ-00-158, REQ-00-095 | Opens or updates one ci-failure issue per failed heavy or push workflow job |
+| CODE-00-328 | `scripts/heavy-repro.sh` | REQ-00-116 | Verifies that the lm-gate binary builds reproducibly on GitHub Actions with `EXIT`/`INT`/`TERM`/`HUP` cleanup of `.cache/repro-*` build files and cache folders |
+| CODE-00-329 | `scripts/heavy-scan.sh` | REQ-00-149, REQ-00-150, REQ-00-151, REQ-00-152 | Runs one pinned heavy scan: secrets, vulnerabilities, SBOM licences, or Markdown links |
+| CODE-00-330 | `scripts/hooks/commit-msg.sh` | REQ-00-147, REQ-00-096 | Checks commit message format and sign-off, then refuses commits while main is red |
+| CODE-00-331 | `scripts/hooks/install.sh` | REQ-00-123, REQ-00-125 | Installs the Git hooks from the hash-checked pinned Lefthook binary and unsets core.hooksPath |
+| CODE-00-332 | `scripts/hooks/post-commit.sh` | REQ-00-031, REQ-00-073 | Pushes main and tags only when every pushed commit has a valid receipt |
+| CODE-00-333 | `scripts/hooks/pre-commit.sh` | REQ-00-103, REQ-00-074, REQ-00-031 | Runs the commit gate on the exact index after checking the vault pins |
+| CODE-00-334 | `scripts/hooks/pre-push.sh` | REQ-00-073, REQ-00-103, REQ-00-142 | Verifies every pushed ref has a receipt and runs Tier 2 under the watchdog |
+| CODE-00-335 | `scripts/hooks/stubs.sh` | REQ-00-123, REQ-00-121 | Writes the four hook files that run only the hash-checked pinned Lefthook binary |
+| CODE-00-336 | `scripts/mutate-shard.sh` | REQ-00-021 | Prints exclude flags so each mutation shard gets a balanced share of package files |
+| CODE-00-337 | `scripts/pin-gate.sh` | REQ-00-106, REQ-00-074 | Rewrites the vault pins for the staged tree and journals every re-pin run |
+| CODE-00-338 | `scripts/review-pack.sh` | REQ-00-120, REQ-00-133, REQ-00-114 | Builds the read-only review pack folder for one review round of the frozen tree, refusing existing or symlink targets, publishing atomically with `mv -T`, and cleaning up on `EXIT`/`INT`/`TERM`/`HUP` |
+| CODE-00-339 | `scripts/review-sync.sh` | REQ-00-119, REQ-00-118 | Syncs review findings from standard input to GitHub issues with status checks, signal traps, and post-create deduplication |
+| CODE-00-340 | `scripts/tier2.sh` | REQ-00-114, REQ-00-131, REQ-00-132, REQ-00-020 | Runs Tier 2 vet, sharded tests, and 95 percent coverage, then writes a signed stamp |
+| CODE-00-341 | `scripts/watch-run.sh` | REQ-00-134, REQ-00-142 | Runs a command under a watchdog with hard and idle limits that stops the whole tree |
+| CODE-00-342 | `internal/gate/cutoff.go` | REQ-00-168 | Blocks an empty spec or code file and a file or spec that stops part way |
+| CODE-00-343 | `internal/gate/cutoff_test.go` | REQ-00-168 | Tests empty, blank, unended, and cut-off spec and code files block and whole ones pass |
+| CODE-00-344 | `internal/coord/proof.go` | REQ-00-169 | Refuses a board done unless a full passing test run is signed for the given tree |
+| CODE-00-345 | `internal/coord/proof_test.go` | REQ-00-169 | Tests a done without a passing tree is refused and the board fails closed without a check |
+| CODE-00-346 | `cmd/lm-coord/proof.go` | REQ-00-169 | Wires the board done check to the signed Tier 2 stamp in the main checkout cache |
+| CODE-00-347 | `internal/gate/tier2_run_test.go` | REQ-00-114, REQ-00-131, REQ-00-132, REQ-00-134 | Tests the Tier 2 run: a linked cache resolves to its real folder, a failed resolution stops early, tests read the exported tree, the heartbeat and its bad values, old run folders are swept, and `INT`/`TERM`/`HUP` signal cleanup including `$SHARDS` PID stop verification (`TestTier2SignalStopsHeartbeatAndCleansWork`) |
+| CODE-00-348 | `internal/gate/prepush_tier2_test.go` | REQ-00-142 | Runs the real pre-push hook with a pinned stand-in Tier 2 and watchdog (`TestPrePushTier2RetriesOnce`, `TestPrePushTier2IdleStopRetries`, `TestPrePushTier2SecondStopFails`, `TestPrePushTier2OtherFailureNoRetry`, `TestPrePushTier2OuterStop`, `TestPrePushTier2BadOuterSeconds`, `TestPrePushWatchNotPinned`, `TestPrePushRefusalsAndTimeouts`), proving one 2-shard retry after a hard (124) or idle (125) watchdog stop, failure after a second stop, no retry on an outer stop (124 or 137 after `TIER2_OUTER_SECONDS`) or any other failure, refusal of bad `TIER2_OUTER_SECONDS`, refusal when the watchdog does not match its pin, and `pre-push.sh` refusal and timeout paths |
+| CODE-00-349 | `internal/gate/spec_fence_test.go` | REQ-00-164, REQ-00-165, REQ-00-166, REQ-00-168 | Tests that every spec walker reads fenced code the same way: a block closes only on the same mark at least as long, rows or text inside any fence are never read, and unreadable spec blobs fail closed (`TestLoadSpecsAndCheckTrackedSpecsBadBlob`) |
+| CODE-00-350 | `internal/gate/heavy_scan_extra_test.go` | REQ-00-151, REQ-00-152, REQ-00-153, REQ-00-159, REQ-00-116, REQ-00-021 | Tests `scripts/heavy-scan.sh` SBOM/licence validation, `links` archive unpack and `lychee` invocation, `scripts/heavy-diff.sh` partial-failure fail-closed handling (`TestHeavyDiffPartialFailureFailsClosed`), `scripts/heavy-repro.sh` `INT`/`TERM`/`HUP` signal cleanup (`TestHeavyReproSignalCleanup`), and equivalent/OS-unreachable mutant filtering in `scripts/heavy-hookmut.sh` (`TestHookMutSkipsEquivalentMutants`) |
+| CODE-00-351 | `internal/gate/heavy_diff_mut_test.go` | REQ-00-153 | Tests `scripts/heavy-diff.sh` base/head comparison and fail-closed empty-base handling, `scripts/heavy-hookmut.sh` survivor/threshold/shard/argument paths, and `INT`, `TERM`, and `HUP` signal cleanup (`TestHeavySignalCleanup`) |
+| CODE-00-352 | `cmd/lm-coord/proof_test.go` | REQ-00-169 | Tests `lm-coord serve` Tier 2 stamp proof wiring on `op=done` with an owner-only test vault key |
+| CODE-00-353 | `internal/gate/review_sync_test.go` | REQ-00-119, REQ-00-118 | Tests review-sync.sh post-create deduplication, existing-issue and update failure paths (`TestReviewSyncExistingAndUpdateFailures`), verified close, bad URL refusal, and signal cleanup |
+| CODE-00-354 | `internal/gate/review_pack_specs_test.go` | REQ-00-133 | Tests `scripts/review-pack.sh` mixed-case `SPECS/` inclusion in `specs-files.txt` and missing-spec extraction refusal with staging cleanup |
+
 ## 4. Test cases
 
 | ID | Test | Expected | Tier |
@@ -2594,11 +3721,11 @@ edge cases E-146 to E-156; BDD-43 to BDD-46.
 | TC-33 | Add a spec without BDD scenarios | Blocked | 1 |
 | TC-34 | Add a spec without clean-room notes | Blocked | 1 |
 | TC-35 | Add a spec with an open question | Blocked | 1 |
-| TC-36 | Add a duplicate requirement ID | Blocked when built | 3 |
+| TC-36 | Add a duplicate requirement ID: twice in one spec, then once each in two specs | In one spec, blocked at Tier 1 (`SpecTrace`, as TC-257); across two specs, blocked when built (E-21) | 1, 3 |
 | TC-37 | Add two specs that own the same value | Blocked when built | 3 |
 | TC-38 | Add a 0.90 Jaccard duplicate without an overlap note | Blocked when built | 3 |
 | TC-39 | Enable the GitHub merge button for `main` | Blocked by policy review and the runbook | 3 |
-| TC-40 | Run CI with the vault key | Blocked; CI has no key | 2 |
+| TC-40 | Run CI with the vault key; stop `scripts/ci-check.sh` with `INT`/`TERM`/`HUP` (`TestHookAndPinScriptsSignalCleanup`) | Blocked (CI has no key); `scripts/ci-check.sh` exits `130`/`143`/`129` through `EXIT` cleanup | 2 |
 | TC-41 | Fail the Windows installer build | Blocked when built | 3 |
 | TC-42 | Fail the Linux package build | Blocked when built | 3 |
 | TC-43 | Make uninstall delete the vault without asking | Blocked when built | 3 |
@@ -2607,10 +3734,10 @@ edge cases E-146 to E-156; BDD-43 to BDD-46.
 | TC-46 | Run a clean repository through the gate | Passes | 1 |
 | TC-47 | Add two new specs in one commit | Blocked | 1 |
 | TC-48 | Use an expired waiver | Blocked when built | 3 |
-| TC-49 | Add a requirement with no test case | Blocked when built | 3 |
-| TC-50 | Start the 6 canary reviewers at the same time, then the required follow-on reviewers (up to the other 32) after all six PASS; reviewers use `read_file` only on the review pack with no `run_command` shell calls, and the coordinator arms the `180s` watchdog (`3m` nudge, `6m` kill/respawn/`stalled` issue, `10m` escalate) | Allowed and required; a canary failure stops the follow-on wave; any `run_command` or shell call by a reviewer is disallowed | 0 |
+| TC-49 | Add a requirement with no test case | Blocked at Tier 1 (`SpecTrace`, as TC-257) | 1 |
+| TC-50 | Start the 14 canary reviewers at the same time, then the required follow-on reviewers (up to the other 32) after all fourteen PASS; reviewers use `read_file` only on the review pack with no `run_command` shell calls, and the coordinator arms the `180s` watchdog (`3m` nudge, `6m` kill/respawn/`stalled` issue, `10m` escalate) | Allowed and required; a canary failure stops the follow-on wave; any `run_command` or shell call by a reviewer is disallowed | 0 |
 | TC-51 | A reviewer is asked to run a test or a build | Refused by the reviewer brief; it reads only and cites the Tier 1 and Tier 2 results | 0 |
-| TC-52 | Run the 6 canaries, then the required follow-on wave (up to the other 32) after they PASS, in one review | Passes only when all required reviewers (up to all 38) report PASS | 0 |
+| TC-52 | Run the 14 canaries, then the required follow-on wave (up to the other 32) after they PASS, in one review | Passes only when all required reviewers (up to all 46) report PASS | 0 |
 | TC-53 | Edit the tree during the review | Receipt invalidated, blocked | 1 |
 | TC-54 | Run five Claude plugin checks at once | Blocked by the review process | 0 |
 | TC-55 | Run the Claude checks in waves of 4, 3, 3 | Passes | 0 |
@@ -2622,8 +3749,8 @@ edge cases E-146 to E-156; BDD-43 to BDD-46.
 | TC-61 | Stage a spec with a wrong section title | Blocked | 1 |
 | TC-62 | Replace the `LICENSE` text with GPL | Blocked | 1 |
 | TC-63 | Stage a `.js`, `.jsx`, `.mjs`, or `.cjs` file | Blocked | 1 |
-| TC-64 | Commit with `--no-verify` | The commit stays local; a later push is blocked unless every commit in the range has a receipt | 2 |
-| TC-65 | Change a gate file without updating the vault pins | Blocked | 1 |
+| TC-64 | Commit with `--no-verify`; run `scripts/hooks/pre-push.sh` refusals and timeouts (`TestPrePushRefusalsAndTimeouts`); stop `scripts/hooks/pre-push.sh` with `INT`/`TERM`/`HUP` (`TestHookAndPinScriptsSignalCleanup`) | The commit stays local; a later push is blocked unless every commit in the range has a receipt; `pre-push.sh` refusal and timeout paths fail closed; `pre-push.sh` exits `130`/`143`/`129` through `EXIT` cleanup | 2 |
+| TC-65 | Change a gate file without updating the vault pins; stop `scripts/gate.sh` with `INT`/`TERM`/`HUP` (`TestHookAndPinScriptsSignalCleanup`) | Blocked; `scripts/gate.sh` exits `130`/`143`/`129` through `EXIT` cleanup | 1 |
 | TC-66 | Add an unchanged symlink or gitlink to the index | Blocked | 1 |
 | TC-67 | Stage `README.md` and `readme.md`, or `Docs/a.md` and `docs/b.md` | Blocked | 1 |
 | TC-68 | Put a token in a `.png` file name | Blocked and redacted | 1 |
@@ -2638,7 +3765,7 @@ edge cases E-146 to E-156; BDD-43 to BDD-46.
 | TC-77 | Stage an unformatted Go file | Blocked | 1 |
 | TC-78 | Introduce a `go vet` warning | Blocked | 2 |
 | TC-79 | Stage a 61-line Rust, C++ CUDA, or TypeScript function | Blocked when built | 3 |
-| TC-80 | Add a test case that names no requirement | Blocked when built | 3 |
+| TC-80 | Add a test case that names no requirement | Blocked at Tier 1 (`uncitedTests`, as TC-257) | 1 |
 | TC-81 | Stage a hook or script without the executable bit | Blocked | 1 |
 | TC-82 | Add an unpinned action or a PR write scope | Blocked | 1 |
 | TC-83 | Sign a tree whose content is over 512 MB | Blocked | 1 |
@@ -2660,23 +3787,23 @@ edge cases E-146 to E-156; BDD-43 to BDD-46.
 | TC-99 | Add `skip` or `only` to `lefthook.yml`, or track `lefthook-local.yml` | Blocked (TC-188, TC-189) | 1 |
 | TC-100 | Put the public `owner/repo` slug outside badge/link URLs in `README.md` or in any other file | Blocked | 1 |
 | TC-101 | Fail one heavy job on `main` | One `ci-failure` issue for that job, reopened if closed (§3.9.3) | 3 |
-| TC-102 | Commit and push a feature while a blocking `ci-failure` issue is open (not one held for the owner under E-97), and once while the latest heavy run on `main` failed (even on an earlier commit); compare with an earlier passed heavy run and no blocking issue | The commit-msg hook refuses a feature commit on a red or incomplete run or blocking issue (only `Fixes #N` plus a regression test is allowed when a blocking issue is open, or a test fix without a closing keyword when none is open); a passed latest run on an earlier commit allows normal feature commits; a release always stays blocked without a passed run on the release commit | 1 |
+| TC-102 | Commit and push a feature while a blocking `ci-failure` issue is open (not one held for the owner under E-97), and once while the latest heavy run on `main` failed (even on an earlier commit); compare with an earlier passed heavy run and no blocking issue; stop `scripts/hooks/post-commit.sh` with `INT`/`TERM`/`HUP` (`TestHookAndPinScriptsSignalCleanup`) | The commit-msg hook refuses a feature commit on a red or incomplete run or blocking issue (only `Fixes #N` plus a regression test is allowed when a blocking issue is open, or a test fix without a closing keyword when none is open); a passed latest run on an earlier commit allows normal feature commits; a release always stays blocked without a passed run on the release commit; `post-commit.sh` exits `130`/`143`/`129` through `EXIT` cleanup | 1 |
 | TC-103 | Commit `Fixes #N` for an open `ci-failure` issue with a regression test; a nightly or hand-started heavy run on or after the fix fails the same job | The commit passes and closes the issue; the repeat failure reopens it | 1 |
 | TC-104 | Start a release while the GitHub state cannot be read, and once with a GitHub read that hangs | The gate prints "release blocked" with the reason and exits within its 300 s hard stop; it never waits, when built (4b) | Release |
 | TC-105 | Remove the Rust engine while a CUDA job runs | Typed error and Repair action; no fallback, when built | 3 |
-| TC-106 | Run `scripts/gate.sh`, `scripts/tier2.sh`, or `scripts/ci-check.sh` inside WSL | Fails with "WSL is banned" | 1 |
+| TC-106 | Run `scripts/gate.sh`, `scripts/tier2.sh` (`TestTier2RefusesWSL`), or `scripts/ci-check.sh` inside WSL | Fails with "WSL is banned" | 1 |
 | TC-107 | Stage a script that calls `wsl` or runs a bare `bash` child | Blocked when built (4b) | 1 |
 | TC-108 | Leave a `target/` or `dist/` build folder outside `{CACHE_ROOT}` | Blocked | 1 |
 | TC-109 | Fill the cache to 3,300,000,000 bytes | Passes with an 80% warning | 1 |
 | TC-110 | Add a shipped crate that pulls `zstd-sys` or `onig_sys` | Blocked by `cargo deny`, when built | 3 |
 | TC-111 | Age one file of a toolchain past 7 days | The whole toolchain stays or goes, never half | 1 |
-| TC-112 | Commit with `git commit -a` or a pathspec | Blocked: partial index commit; a plain commit passes the check | 1 |
+| TC-112 | Commit with `git commit -a` or a pathspec; run `scripts/hooks/pre-commit.sh` pin and timeout refusals (`TestPreCommitPinAndTimeoutRefusals`) and pass and exit code paths (`TestPreCommitPassAndExitCode`); stop `scripts/hooks/pre-commit.sh` with `INT`/`TERM`/`HUP` (`TestHookAndPinScriptsSignalCleanup`) | Blocked: partial index commit and pin or timeout refusals fail closed; a plain commit passes the index check and keeps the gate exit code; `pre-commit.sh` exits `130`/`143`/`129` through `EXIT` cleanup | 1 |
 | TC-113 | Pipe a pre-push line whose object ID is not hex | Fails with "bad pre-push input" | 2 |
 | TC-114 | Push with untracked files, or with `main` not checked out | Blocked before Tier 2 runs | 2 |
 | TC-115 | Write each suppression form from §3.4.1. Rust (`.rs` and `build.rs`): `#[allow]`, `#[expect]`, `r#allow`, `#[ignore]`, `cfg_attr` forms, `rustfmt::skip`, `cfg(any())`, `cfg(all())`, `cfg(true)`, `cfg(false)`; a comment between the tokens (`#/**/[allow(x)]`, `#[/**/allow(x)]`, `#[allow /**/ (x)]`, a `//` line comment, `#[/**/ignore]`, `#/**/[cfg_attr(...)]`); a decoy `"#[cfg("` in a string or comment before a real `cfg_attr` allow; a macro fragment (`#[$x]`, `#[cfg_attr(c, $x(y))]`, `#[cfg($c)]`); `#[path = "x.txt"]`, also inside `cfg_attr`; `include!("x.txt")` and `include!(concat!(...))`; a shebang first line that is not `#![`; U+000B, U+0085, U+200E, U+200F, U+2028, or U+2029 in code; `xbr"\" "` or `abr#"x"` before a real allow (edition 2018); `use core::include as inc;`, `$i!("x.txt")`, and `m!(include)`; `# $t` and a bare `[ignore]`, `[allow(`, or `[rustfmt::skip]` group; `cfg(clippy)`, `cfg(not(clippy))`, `cfg_attr(test, rustfmt::skip)`, `cfg_attr(rustfmt, rustfmt::skip)`, and `rustfmt_skip`; a string or comment that never ends. TOML (`Cargo.toml`, `.cargo/config.toml`, `clippy.toml`, `rust-toolchain.toml`, `deny.toml`): a backslash or triple-quoted string, an unclosed array or inline table, a non-string or allow/expect lint level (table, dotted, or inline), `test`/`doctest`/`autotests = false`, also inside an array of inline tables (`bin = [{ test = false }]`), `build.rustc*`, `target.<any>.runner`, `build.rustdoc`, a top-level `include`, a lint, `[env]`, or flags key inside an array, a banned `[env]` key, a banned flag in any `rustflags`/`rustdocflags` key or `[alias]`, including `--force-warn` and `--force-warn=x`; `--skip`, `--test-args` (any form), or `--no-run` in any flags value or alias; `harness = false` under `[lib]`, `[[test]]`, `[[bin]]`, `[[example]]`, or an inline `test = [{ harness = false }]`; `[package] build = "src/gen.rs"`, `package = { build = "x.rs" }`, and `build = "./build.rs"`. Scripts, hooks, and YAML: a line that sets `RUSTFLAGS`, `RUSTDOCFLAGS`, `GOFLAGS`, a `CARGO_ALIAS_*`, `RUSTC_WRAPPER`, `RUSTC_WORKSPACE_WRAPPER`, `RUSTC_BOOTSTRAP`, or `CARGO_BUILD_RUSTC*` to a value, `RUSTC=x`, `RUSTFLAGS+=`, a YAML key `RUSTFLAGS: ""`, `GOFLAGS=-x go test` on one line, `CARGO_TARGET_<triple>_RUNNER=true`, `RUSTDOC=x`, `CARGO_BUILD_RUSTDOC=x`, `CLIPPY_ARGS=x`, `CLIPPY_CONF_DIR=x`, and a comment or `echo` that names a flags variable | Each is blocked, and the message names the token or the rule ("Rust and Go flag variables may only be cleared in scripts and workflows" for the line rule, and "a build script must be named build.rs so the owner pins it" for `package.build`); forbid, deny, and warn levels, a cargo-deny allow policy, `export GOFLAGS=`, `RUSTFLAGS=` alone on a line, `unset RUSTFLAGS RUSTDOCFLAGS`, `rustc --version`, `rustdoc --version`, `export CLIPPY_ARGS=`, `cargo --locked test`, `--allow-dirty`, and `git add -A` all pass; so do a doc comment that shows `#[cfg(any())]`, `"#[allow(x)]"` in a string, `#[doc = $d]` in a macro, `#[path = "a.rs"]`, `include!("gen.rs")`, `include_str!("a.txt")`, `include_bytes!`, `$a != $b`, `#![forbid(...)]` and `#! [forbid(...)]` on the first line, odd whitespace inside a string or comment, `br"x\"`, `cr#"z"#`, `feature = "clippy"`, `[[bench]] harness = false`, `harness = true`, `build = "build.rs"`, `build = false`, `-W x` in rustflags, lifetimes, `[[test]] required-features`, and the manifest `cargo fuzz init` writes (`[[bin]] test = false` with `cargo-fuzz = true`, at `fuzz/Cargo.toml`); the same `test = false` outside a fuzz manifest, or under `[lib]`, is blocked | 1 |
 | TC-116 | Change a staged blob, or stage a path that matched HEAD, between the gate's two index reads | Fails with "the index changed while the gate read it; retry" | 1 |
 | TC-117 | Fill the cache past the entry cap with old files after new ones, or with old empty folders | The old files and folders are pruned; only kept entries count | 1 |
-| TC-118 | Stage a new `scripts/x.sh`, a `tools/y.bash`, a `lefthook.yml`, a `.github/workflows/` or `.github/actions/` file, a `rust-toolchain`, `rust-toolchain.toml`, `.cargo/config`, `.cargo/config.toml`, `.cargo/audit.toml`, `audit.toml`, `clippy.toml`, `.clippy.toml`, `rustfmt.toml`, `.rustfmt.toml`, `deny.toml`, `.deny.toml`, `deny.exceptions.toml`, `.deny.exceptions.toml`, or `build.rs` at any depth and in any case, or any file with mode `100755` (such as `tools/ld.conf`), that is not in the owner pin list; then change a pinned file without a re-pin; then run `scripts/pin-gate.sh` twice with no change, once after one change, with a `PIN_ACTOR` holding a blank, newline, `;`, or non-ASCII letter, and with an old pin list that cannot be read | Each unpinned file is blocked with "this script, workflow, or tool config is not approved by the owner" and the fix "ask the owner to review it and run scripts/pin-gate.sh"; `engine_rust/src/build_x.rs`, a root `config.toml`, and `Cargo.toml` are not pinned kinds; the changed file is blocked by the gate pin check; after the owner re-pins, both pass. pin-gate.sh pins every new kind and not a plain doc; the second no-change run journals `changed=none`; one change journals only that path; a bad `PIN_ACTOR` or an unreadable old list fails loudly and writes no pins and no journal line | 1 |
+| TC-118 | Stage a new `scripts/x.sh`, a `tools/y.bash`, a `lefthook.yml`, a `.github/` file (such as `.github/dependabot.yml`, `.github/workflows/`, or `.github/actions/`), a `rust-toolchain`, `rust-toolchain.toml`, `.cargo/config`, `.cargo/config.toml`, `.cargo/audit.toml`, `audit.toml`, `clippy.toml`, `.clippy.toml`, `rustfmt.toml`, `.rustfmt.toml`, `deny.toml`, `.deny.toml`, `deny.exceptions.toml`, `.deny.exceptions.toml`, or `build.rs` at any depth and in any case, or any file with mode `100755` (such as `tools/ld.conf`), that is not in the owner pin list; then change a pinned file without a re-pin; then run `scripts/pin-gate.sh` twice with no change, once after one change, with a `PIN_ACTOR` holding a blank, newline, `;`, or non-ASCII letter, and with an old pin list that cannot be read; stop `scripts/pin-gate.sh` with `INT`/`TERM`/`HUP` (`TestHookAndPinScriptsSignalCleanup`) | Each unpinned file is blocked with "this script, workflow, or tool config is not approved by the owner" and the fix "ask the owner to review it and run scripts/pin-gate.sh"; `engine_rust/src/build_x.rs`, a root `config.toml`, and `Cargo.toml` are not pinned kinds; the changed file is blocked by the gate pin check; after the owner re-pins, both pass. pin-gate.sh pins every new kind and not a plain doc; the second no-change run journals `changed=none`; one change journals only that path; a bad `PIN_ACTOR` or an unreadable old list fails loudly and writes no pins and no journal line; `pin-gate.sh` exits `130`/`143`/`129` through `EXIT` cleanup | 1 |
 | TC-119 | Stage `.toml` files whose arrays, inline tables, or both mixed nest 65 levels deep, and ones that nest 64 levels | Each 65-level file is blocked as nested more than 64 deep, in linear time (a 100,000-deep array too); each 64-level file passes; the readers are timed as a ratio: each case builds a 100 KB and a 600 KB input from one pattern, both pass, and 6 small runs back to back (the same bytes as one large run) are timed against one large run, 5 times each; both timings last about as long, so a busy CPU (such as the parallel test shards) slows both alike, and the fastest of each is compared: the case passes when the fastest large run is within 3 times the fastest 6 small runs (with a 2 ms floor), so noise can neither fail a linear reader (about 1 time) nor pass a quadratic one (about 6 times) | 1 |
 | TC-120 | Sign with a gate key that others can read: a world-readable key on Linux, or a key readable by Everyone on Windows; then with an owner-only key | The open key is refused and signing stops, naming what makes it open (the file mode on Linux, the trustee on Windows); the owner-only key is read; when the owner is the built-in Administrator (RID 500), Windows names it `LA` and that alias counts as the owner | 1 |
 | TC-121 | Hide a Go test from `go test ./...`: an `ignore ./sub` line in `go.mod`, a `_test.go` file in `package documentation`, a cgo test file in a cgo-off run; and list the tests of an integration file with and without the tag | The official run names each hidden test with "test <package> <Test> never ran in the official run"; the `ignore` line is also refused at commit with "a go.mod ignore line hides packages from go test ./..." and the documentation file with "Go never builds a file in package documentation, so its tests never run"; an integration file is expected only when the run passes `--tags integration` | 1, 2 |
@@ -2685,31 +3812,31 @@ edge cases E-146 to E-156; BDD-43 to BDD-46.
 | TC-124 | Ask `scripts/cpu-plan.sh` for 1, 2, and all-cores threads per job, with `OMP_NUM_THREADS` and `OMP_THREAD_LIMIT` set; then for 0, `08`, `x`, `-1`, `2.5`, an empty value, a five-digit value, a 20-digit value, and one more than the cores; then give it a core count that is empty, zero, not a number, or too long; then change the heavy workflow's mutation step, or add a line that names Gremlins to any workflow | The plan prints cores divided by threads per job, counted from the machine and not from the two variables, so jobs x threads never exceeds the cores; each bad value or bad core count is refused with exit 3 and no output; the mutation step and `scripts/heavy-mutate.sh`, the one script that runs Gremlins, are pinned byte for byte by a test; the script takes `--workers`, `--map-workers`, and `--test-cpu` from `cpu-plan.sh` and exports `GOMAXPROCS`, and the step stops after 75 minutes (`timeout-minutes: 75`) inside its 90-minute job, so a stuck run fails loudly and the job still reports; any changed step or script, second run, or other line that names Gremlins in a `.yml` or `.yaml` workflow or a `scripts/*.sh` file fails the test | 2 |
 | TC-125 | Start a release while a `ci-failure` issue is open | Release blocked; the reason names the issue, when built (4b) | Release |
 | TC-160 | Start a release on a green commit while the latest heavy run on `main` failed, even with no `ci-failure` issue open; once while the release commit has no passed full nightly or hand-started heavy run yet | Release blocked; the reason names the failed or missing run, when built (4b) | Release |
-| TC-161 | A heavy job fails because the runner was lost; once a job hits its own time limit; once the re-run loses its runner again; once the same job loses its runner again 10 days after the owner closed the issue; once the owner cancels the same job twice in 30 days; once one job's issue holds a lost runner and a real defect | Lost runner alone: one re-run, the owner is told, the agent waits for the re-run and, once it passes, the owner marks the issue `held-for-owner` and the agent keeps working without closing it, so it then blocks only releases; lost runner again on the re-run, or again within 30 days though the owner closed the earlier one: the agent searches for a repository cause (for example memory exhaustion) and fixes it with `Fixes #N` and a regression test when it changes more than documentation, or, if none is found, tells the owner and leaves the issue for the owner to close, and `main` stays red until a nightly or hand-started heavy run on `main` passes; the owner cancels the same job twice in 30 days: never re-counted, the owner closes the issue; time limit: fixed as a repository defect with `Fixes #N` and a regression test when it changes more than documentation; mixed: the `Fixes #N` push closes the issue, and a release stays blocked until a full nightly or hand-started heavy run on the release commit passes and `main` is green | 0 |
+| TC-161 | A heavy job fails because the runner was lost; once a job hits its own time limit; once the re-run loses its runner again; once the same job loses its runner again 10 days after the owner closed the issue; once the owner cancels the same job twice in 30 days; once one job's issue holds a lost runner and a real defect | Lost runner alone: one re-run, the agent waits for it and, once a nightly or hand-started heavy run on `main` passes, closes the issue on the owner's behalf with a comment naming that run and the evidence; lost runner again on the re-run, or again within 30 days though the owner closed the earlier one: the agent searches for a repository cause (for example memory exhaustion) and fixes it with `Fixes #N` and a regression test when it changes more than documentation, or, if none is found, records the search and closes the issue after a nightly or hand-started heavy run on `main` passes, and `main` stays red until then; the owner cancels the same job twice in 30 days: never re-counted, an agent closes the issue after a passing heavy run; time limit: fixed as a repository defect with `Fixes #N` and a regression test when it changes more than documentation; mixed: the `Fixes #N` push closes the issue, and a release stays blocked until a full nightly or hand-started heavy run on the release commit passes and `main` is green | 0 |
 | TC-162 | Try a feature commit while a nightly or hand-started heavy run on `main` is still running; once more after the latest heavy run on `main` passes (including when it passed on an earlier commit) | While the heavy run is in progress: the commit-msg hook refuses the commit and the agent may only read and plan; when the latest heavy run passed (even on an earlier commit): fast feature commits and pushes are allowed | 1 |
 | TC-163 | Try to commit while `gh` cannot read GitHub: offline, an error, or a read that hangs past 60 s | The commit-msg hook refuses the commit and prints the unreadable state; the agent tells the owner | 1 |
 | TC-164 | Leave a commit unpushed (the push failed or timed out) while GitHub shows `main` green, then try a new commit; once more after `main` has turned red and the waiting commit is not the fix; and once with a two-URL origin, a `pushInsteadOf`, a slug-changing `insteadOf`, a plain-HTTP origin, and a `pre-push` remote other than `origin` | Green: the commit-msg hook refuses the new commit until the waiting commit is pushed; the push check allows it (routine pushes run `ci.yml` and `security.yml` while heavy runs stay nightly/manual); red: the push check refuses the non-fix push, the agent makes no commit, keeps the work, and tells the owner (E-99); each origin-lock case is refused and names the rule | 1 |
 | TC-184 | Run `lm-gate freeze` with a graft or shallow file, more than 99 open issues, a relative or planted `gh` or `git`, and two reads | A graft or shallow file, 100 open issues, or a relative or planted tool refuses the commit and the push; each read uses a unique private ref and drops it; 99 open issues pass | 1 |
 | TC-185 | Run a held issue through `failure`, `timed_out`, `action_required`, and `stale` on the newest run | The held issue blocks again, a test-only fix is refused, and `Fixes #N` naming it passes | 1 |
-| TC-186 | Push a tag whose name or message contains a token, and a tag whose message line starts `object ` or `tagger ` | The push is refused; the object ID and tagger header are not scanned | 1 |
+| TC-186 | Push a tag whose name or message contains a token, and a tag whose message line starts with `object` or `tagger` and a space | The push is refused; the object ID and tagger header are not scanned | 1 |
 | TC-126 | Start a release on a commit whose Tier 3 run, CI run, or Security run has one failed, skipped, cancelled, or missing check job (for example a red `vuln` job); once with a missing or stale CUDA evidence record; and once on a green run whose `report` job is skipped | Blocked, naming the job or the record, in the first two; the green run with `report` skipped passes; when built (4b) | Release |
-| TC-127 | Start a release when a commit since the last release lacks a valid receipt, or misses a required skill (full releases check all 44 skills) | Release blocked, naming the commit, when built (4b) | Release |
+| TC-127 | Start a release when a commit since the last release lacks a valid receipt, or misses a required skill (full releases check all 52 skills) | Release blocked, naming the commit, when built (4b) | Release |
 | TC-128 | Stage a file under `engine_cuda/` that trips a `clang-tidy` check in the pinned profile, and once a file that breaks a MISRA rule no machine check covers | The first is blocked at commit, naming the mapped MISRA rule, the file, and the line; the second is failed by `misra-safety-rules` running as an independent reviewer; when built | 1 |
 | TC-129 | Stage a Rust change with a clippy warning, an unformatted file, a banned crate, or a crate with a known advisory | Commit blocked, naming the tool and the finding, when built | 1 |
 | TC-130 | Stage a Lean proof with `sorry`, `admit`, an `axiom` missing from `proofs/AXIOMS.md`, or a proof that does not build | Commit blocked when built | 1 |
 | TC-131 | Rename or delete a Rust function that a Lean theorem names, or remove the theorem name from its doc comment, without updating the links | Commit blocked, naming the theorem, when built | 1 |
 | TC-132 | Make a Kani harness find a panic, an overflow, or an out-of-bounds access | The heavy run fails and opens a `ci-failure` issue; the release is blocked, when built | 3 |
 | TC-133 | Stage a Go change with no `PASS` record from `security-review`, or a schema change missing `database-review` | Commit blocked, naming the skill | 1 |
-| TC-134 | Start `heavy-go.sh`, `heavy-report.sh`, `heavy-bench.sh`, `heavy-fuzz.sh`, `heavy-repro.sh`, or `heavy-mutate.sh` on a developer PC outside GitHub Actions; then a CUDA kernel benchmark and a compute-sanitizer run | The six heavy scripts are refused before they start, with a plain reason; the CUDA runs are allowed; a future heavy script must do the same (4b) | 1 |
+| TC-134 | Start `heavy-go.sh`, `heavy-report.sh`, `heavy-bench.sh`, `heavy-fuzz.sh`, `heavy-repro.sh`, `heavy-mutate.sh`, `heavy-scan.sh`, `heavy-diff.sh`, or `heavy-hookmut.sh` on a developer PC outside GitHub Actions; then a CUDA kernel benchmark and a compute-sanitizer run | All nine heavy scripts are refused before they start, with a plain reason; the CUDA runs are allowed; a future heavy script must do the same (4b) | 1 |
 | TC-135 | Run a CUDA test, a compute-sanitizer run, or a kernel benchmark on the local GPU | The owner gets an alert before (what, why, about how long, VRAM) and after (the result); the agent does not wait for a yes | 0 |
 | TC-136 | Add a 15% slowdown in the first of three commits made in one day | The heavy-run guard, comparing with the last green heavy-run commit, fails and names the commit range, when built (4b) | 3 |
 | TC-137 | Start the reviewers for a trusted change without Tier 1 and Tier 2 results, or with results for another tree hash | Each reviewer returns `VERDICT: FAIL` | 0 |
 | TC-138 | Commit a Rust change with the local advisory database 2 days old and the network up; 8 days old and no network; 3 days old and no network | The first fetches a fresh copy and passes; the second is blocked, naming the fetch command; the third: the advisory check passes offline with a warning, but the commit itself is not made, because the freeze cannot read GitHub (E-09, TC-163) and the commit-msg hook refuses it | 1 |
 | TC-139 | A fork pull request arrives before slice 2 of the untrusted-input procedure (§3.2.1) is built, adding a hook script under `scripts/hooks/` and a `build.rs` that writes a file | It is closed with a note; nothing of it is fetched into the working tree or run on the developer PC; nothing is written there | 0 |
-| TC-140 | Run the fast checks for a review with an unstaged edit or an untracked `.go` file, and once with a file that changes during the run | The author does not use the results, because they do not match the frozen tree; the Tier 2 script refuses the run, names the file, and labels its results with the `git write-tree` hash it tested | 0, 2 |
+| TC-140 | Run the fast checks for a review with an unstaged edit or an untracked `.go` file, once with a file that changes during the run, Tier 2 in a checkout whose `.cache` links to another folder, Tier 2 when resolving the cache path fails, Tier 2 with a tracked file edited and restored during the run, Tier 2 for longer than the heartbeat gap and at the 3600 s upper limit, Tier 2 with old and fresh run folders left in the cache, Tier 2 interrupted by `INT`, `TERM`, or `HUP` while shards run, Tier 2 `times.txt` restore, atomic save, `cp`/`mv` failure cleanup, and `$TSTAGE` cleanup on `TERM`, and `gotest` fail, empty cover, and non-zero `tier2-stamp check` (`TestTier2TreeCleanAndTmp`, `TestTier2LinkedCacheRealPath`, `TestTier2CacheRealPathFailure`, `TestTier2TestsExportedTree`, `TestTier2Heartbeat`, `TestTier2HeartbeatUpperLimit`, `TestTier2StaleRunSwept`, `TestTier2SignalStopsHeartbeatAndCleansWork`, `TestTier2TimesRoundTripAndFailure`, `TestTier2TimesStageSignalCleanup`, `TestTier2GotestEmptyCoverAndStampFail`) | The author does not use results that do not match the frozen tree; the Tier 2 script refuses a dirty or mid-run change, names the file, and labels its results with the `git write-tree` hash it tested; with a linked `.cache`, `TMPDIR`, `TMP`, `TEMP`, and `GOTMPDIR` resolve under the real folder's `tmp` and `GIT_CEILING_DIRECTORIES` is the real folder, so Go's temp path does not follow the link; a failed cache-path resolution exits 1 before Go tests and never falls back to `/tmp`; Tier 2 runs on the immutable exported `TREE` with a private `.git` copy, whose `git write-tree` equals `TREE`, so a restored edit cannot change what tests read and tests that read the Git index see the frozen export; printing a heartbeat every 30 s while the shards run keeps the watchdog log growing, so a healthy quiet run is not stopped at an idle limit, bad heartbeat values (0, 01, 3601, letters, 5 digits) are refused before any test while `3600` is accepted, and the private run directory is removed on exit; `INT`, `TERM`, and `HUP` exit `130`, `143`, and `129` through the `EXIT` cleanup, stopping `$HB` and `$SHARDS` (with `$SHARDS` child stop verification), closing fd 9, and removing `$WORK`; `times.txt` restore into the export, atomic save staged to `.times.$$.part` and renamed with `mv -f`, `cp`/`mv` failure cleanup leaving no `.times.*.part` file, and `$TSTAGE` cleanup on `TERM` (`TestTier2TimesStageSignalCleanup`) are tested; `TestTier2GotestEmptyCoverAndStampFail` fails closed on `gotest` fail, empty cover, or non-zero `tier2-stamp check` without writing a stamp; a run folder older than one hour, even one holding read-only Git objects, is made writable and removed at start, and a fresh one is kept (E-187) | 0, 2 |
 | TC-141 | Commit a Rust change after a fresh clone, once with the network up and once offline; then prune the pinned Rust toolchain and commit again, online and offline, and once killing the restore mid-unpack | Online: `cargo fetch --locked` and one warm-up build run first under the 30-minute limit, then the check passes; offline: blocked, naming `cargo fetch --locked`  (or `rustup toolchain install` for a missing toolchain); after the kill: the leftover folder is deleted and the restore runs again; when built | 1 |
 | TC-142 | Stage a change that adds a third-party crate to `Cargo.lock` before slice 3 of the untrusted-input procedure (§3.2.1) is built | The author stops before staging and tells the owner; nothing is staged, built, or checked; if it is staged anyway, every reviewer reports FAIL | 0 |
-| TC-143 | During packaging, move the tag; edit a file and undo the edit; once kill packaging | The package is built from the recorded commit; the moved tag fails `--after`; the kill leaves no partial output in the release folder; when built (after spec 10 is approved, §3.9.2) | Release |
+| TC-143 | During packaging, move the tag; edit a file and undo the edit; once kill packaging | The package is built from the recorded commit; the moved tag fails `--after`; the kill leaves no partial output in the release folder; when built (after spec 28 is approved, §3.9.2) | Release |
 | TC-144 | Start the first release when old commits predate the receipt baseline or the receipt-format baseline | Old commits are exempt from what they could not carry and are named in the release report; later commits need full receipts; when built (4b) | Release |
 | TC-145 | Change only the body of a Rust function that a Lean theorem names | The link check passes; the review records that the theorem still describes the function | 0 |
 | TC-146 | Three heavy runs, each 8% slower than the one before; once with a benchmark added after the last release | Each run's guard passes; the comparison with the last released commit fails, so the release is blocked; the new benchmark is recorded as its first baseline and named in the release report; when built (4b) | Release |
@@ -2726,23 +3853,23 @@ edge cases E-146 to E-156; BDD-43 to BDD-46.
 | TC-157 | Run the local CUDA suite with an uncommitted kernel edit, then once on a clean tree | Uncommitted edit: no record for HEAD carries results from the edited kernel; clean tree: the record holds the commit ID and tree hash; when built | Local |
 | TC-158 | Commit a Rust, CUDA, or Lean change while an unstaged edit or an untracked file exists in the files the language checks read, and once while such a file changes during the run | The language checks fail closed, naming the file, when built | 1 |
 | TC-159 | Run the local CUDA suite on a commit where one kernel is 15% slower at p95 than in the last release's CUDA record; once as the first CUDA run; and once with a new kernel | Slower kernel: no passing CUDA record, and the release is blocked, naming the kernel; first run and new kernel: the record passes and names each kernel that had no baseline; when built | Local |
-| TC-165 | On top of a commit, stage a change to `docs/user-manual.md` with its 14 needed records, sign it, commit it, and run the push check; then sign again with `documentation-review` left out or an unneeded `database-review` added | First: signed, verified, and accepted at push; second: signing refuses, naming `documentation-review` (missing) or `database-review` (not needed) | 1 |
-| TC-166 | Read the needed skills for `docs/user-manual.md`, `internal/gate/text.go`, `README.md`, `ui/app.ts`, `xenforo-addon/` (PHP 8.3+ `xenforo-connector-review` with hardened `skill_scope.go` triggers), a path no folder holds, and no path; then for a gate path sorted before `ENGINE~1/k.cu`, and for a script next to `engine_cuda/k.cu` | `docs/user-manual.md` needs 14 (including `operator-ux-review`); `README.md` needs 13; Go paths need 21; UI/XenForo/unknown paths include their matching specialists without false substring hits; `no path` and the last two fail closed to all 44 skills plus `misra-safety-rules/review` | 1 |
+| TC-165 | On top of a commit, stage a change to `docs/user-manual.md` with its 22 needed records, sign it, commit it, and run the push check; then sign again with `documentation-review` left out or an unneeded `database-review` added | First: signed, verified, and accepted at push; second: signing refuses, naming `documentation-review` (missing) or `database-review` (not needed) | 1 |
+| TC-166 | Read the needed skills for `docs/user-manual.md`, `internal/gate/text.go`, `README.md`, `ui/app.ts`, `xenforo-addon/` (PHP 8.3+ `xenforo-connector-review` with hardened `skill_scope.go` triggers), a path no folder holds, and no path; then for a gate path sorted before `ENGINE~1/k.cu`, and for a script next to `engine_cuda/k.cu` | `docs/user-manual.md` needs 22 (including `operator-ux-review`); `README.md` needs 21; Go paths need 25; UI/XenForo/unknown paths include their matching specialists without false substring hits; `no path` and the last two fail closed to all 52 skills plus `misra-safety-rules/review` | 1 |
 | TC-167 | Stage a path under `engine_cuda/` with no `misra-safety-rules/review` record, once with a new submodule pointer, once with a removed submodule pointer, and once with that record in a session another reviewer uses | Each refused: the CUDA and submodule cases name the record; the shared session says reviewer sessions must be distinct | 1 |
 | TC-168 | Add a skill folder to `.opencode/skills/` that is not in the skill list | The unit test fails, naming the folders and the list | 2 |
 | TC-169 | Read the changed paths for a pushed commit, for a root commit, and for a bad ref | A commit gives the paths it changed against its first parent; a root commit, every path it holds; a bad ref fails | 2 |
 | TC-170 | Push a commit whose signed receipt lacks a skill the commit needs | Push blocked, naming the commit and the missing skill | 2 |
-| TC-171 | Check a commit at the receipt-format baseline whose receipt is from A1A5 (all 43 with tree and wave), A1A4 (all 42 with tree and wave), A1A3 (all 42 with the older need set, with both tree and wave or neither, never only one), and A1A2 (the 18); then a later commit with each receipt; then a bad baseline | All four baseline receipts pass by their own older rule; the later commits and the bad baseline read as stale | 2 |
+| TC-171 | Check a commit at the receipt-format baseline whose receipt is from A1A8 (48 skills and 10 canaries), A1A7 (44 skills and 6 canaries), A1A5 (all 43 with tree and wave), A1A4 (all 42 with tree and wave), A1A3 (all 42 with the older need set, with both tree and wave or neither, never only one), and A1A2 (the 18); then a later commit with each receipt; then a bad baseline | All six baseline receipts pass by their own older rule; the later commits and the bad baseline read as stale | 2 |
 | TC-172 | Pin a new version of a skill file, then re-check commits whose receipts name the old version: with no history line, a line without `upto=`, the `upto=` commit itself, a commit after it (also with `refs/remotes/origin/main` moved onto it), a commit before it, and with a grafts file | Only the `upto=` commit and the commits before it pass; the others are refused as not owner-approved; `pin-gate.sh` writes a history line, with `upto=` set to `HEAD`, only when a skill pin changes and `HEAD` exists | 2 |
 | TC-173 | Run `lm-gate heavy-scope push BASE HEAD` on pushes that change a Markdown file outside every package, one package with no importers, a package that others import (also through a test file), a data file inside a package, a file below a package folder, a new package, the root package, and a chain of importers three deep | Scoped: no package for the Markdown file; otherwise the changed package and every package that imports it, sorted; every changed file is listed; `gotest --only` expects only those packages' tests | 2 |
 | TC-174 | Run the same command on pushes that change `.github/`, `scripts/`, `.opencode/`, `internal/gate/`, `cmd/lm-gate/`, a rulebook, `go.mod`, `go.sum`, `go.work`, `lefthook.yml`, `specs/00-gates.md`, the same paths in another letter case (`Scripts/a.sh`, `claude.md`), a file that is neither Go nor Markdown, a doubtful path, a link, a submodule, and a removed package; then for a nightly run, a run started by hand, a push with no passed heavy run, a last tested commit that cannot be read, one outside the pushed commit's history, a shallow history, and 20,001 changed paths (exactly 20,000 are still read one by one) | Each gives the full run over every package, with a reason naming the first path, the event, or the base problem; 20,001 paths give the path-count reason, "the changed paths cannot be checked one by one" | 2 |
-| TC-175 | Run `scripts/heavy-report.sh` with a stand-in `gh` for two failed jobs, an open issue, a closed issue, an issue labelled `held-for-owner` that fails again, a failing `gh issue edit`, two issues with one title, an odd job name, and outside GitHub Actions; verify `E-88` ancestry (`TestHeavyReportE88Ancestry`: closed with an ancestor commit, an older/divergent commit with and without `held-for-owner`, and closed with no commit per `E-33`), `E-88` fail-closed guards (`TestHeavyReportE88FailClosed`: unreadable events, bad SHA, shallow/grafted history, and missing closing commit), and `.github/workflows/heavy.yml` `report` full-history checkout (`TestHeavyReportCheckoutFullHistory`); run `scripts/heavy-go.sh` (`race`, `integration`, `flaky`) with a stand-in `go` for a scoped, a full, and an empty scope, a missing mode, a bad pass name, and outside GitHub Actions; run `scripts/heavy-repro.sh` outside GitHub Actions | One issue per failed job, titled "[CI] Heavy job failed: JOB", naming the commit, run, scope, and changed files; a repeat comments on the open issue or reopens a closed issue only when `$GITHUB_SHA` contains the closing commit (or no closing commit exists, `E-33`); an older or divergent commit comments only, naming both commits, and leaves `held-for-owner` untouched; a failing job that stays open or reopens removes `held-for-owner` so the issue blocks again, and the label calls are made; a failed `gh` call (list, create, view, events API, reopen, comment, edit), bad SHA, shallow/grafted history, missing closing commit, two issues with one title, and an odd job name make the script fail closed so the plain fallback issue step runs; `heavy.yml`'s `report` job fetches `"$GITHUB_SHA"` and `main` without `--depth=1`; outside GitHub Actions, and for a bad pass name or a missing mode, the scripts fail and call nothing | 2 |
+| TC-175 | Run `scripts/heavy-report.sh` with a stand-in `gh` for two failed jobs, an open issue, a closed issue, an issue labelled `held-for-owner` that fails again, a failing `gh issue edit`, two issues with one title, an odd job name, and outside GitHub Actions; verify `E-88` ancestry (`TestHeavyReportE88Ancestry`: closed with an ancestor commit, an older/divergent commit with and without `held-for-owner`, and closed with no commit per `E-33`), `E-88` fail-closed guards (`TestHeavyReportE88FailClosed`: unreadable events, bad SHA, shallow/grafted history, and missing closing commit), and `.github/workflows/heavy.yml` `report` full-history checkout (`TestHeavyReportCheckoutFullHistory`); run `scripts/heavy-go.sh` (`race`, `integration`, `flaky`) with a stand-in `go` for a scoped, a full, and an empty scope, a missing mode, a bad pass name, and outside GitHub Actions; run `scripts/heavy-repro.sh` outside GitHub Actions and under `INT`/`TERM`/`HUP` (`TestHeavyReproSignalCleanup`) | One issue per failed job, titled "[CI] Heavy job failed: JOB", naming the commit, run, scope, and changed files; a repeat comments on the open issue or reopens a closed issue only when `$GITHUB_SHA` contains the closing commit (or no closing commit exists, `E-33`); an older or divergent commit comments only, naming both commits, and leaves `held-for-owner` untouched; a failing job that stays open or reopens removes `held-for-owner` so the issue blocks again, and the label calls are made; a failed `gh` call (list, create, view, events API, reopen, comment, edit), bad SHA, shallow/grafted history, missing closing commit, two pre-existing issues with one title before `gh issue create`, and an odd job name make the script fail closed so the plain fallback issue step runs (concurrent duplicate creates are reconciled to the lowest issue number by `create_issue_dedup`; see `E-188`, `TC-258`, and `TestHeavyReportConcurrentDuplicateIssueDedup` in `internal/gate/ci_report_test.go`); `heavy.yml`'s `report` job fetches `"$GITHUB_SHA"` and `main` without `--depth=1`; outside GitHub Actions, and for a bad pass name or a missing mode, the scripts fail and call nothing; `scripts/heavy-repro.sh` exits `130`/`143`/`129` on `INT`/`TERM`/`HUP` and removes temporary `.cache/repro-*` build files and cache folders | 2 |
 | TC-176 | Start the release gate on a commit whose only passed heavy run was a push run | Release blocked: it needs a nightly run or a run started by hand on that commit, when built (4b) | Release |
-| TC-177 | Fail one canary reviewer, then sign a receipt with only the six canary records | The follow-on reviewers (up to the other 32) never start; the receipt is refused for missing records | 0 |
+| TC-177 | Fail one canary reviewer, then sign a receipt with only the fourteen canary records | The follow-on reviewers (up to the other 32) never start; the receipt is refused for missing records | 0 |
 | TC-178 | Return a BLOCK finding with no file, a NOTE finding, and a `VERDICT: PASS` with no evidence | The BLOCK is returned for evidence; the NOTE does not block; the bare verdict is refused | 0 |
 | TC-179 | Have five reviewers name one root cause; then re-report a fixed finding with no new evidence | One table row and one fix; the re-report is ignored until new evidence on the new tree | 0 |
 | TC-180 | Fail the canary a third time on the same area | Refused: the step re-specifies or splits the change and tells the owner | 0 |
-| TC-181 | Give a reviewer no pack, and once a pack for another tree | Both return `VERDICT: FAIL` | 0 |
+| TC-181 | Give a reviewer no pack, and once a pack for another tree; run `scripts/review-pack.sh` with a missing tier file, an existing folder, file, or dangling symlink at `$out`, concurrent target creation, mid-build failure, or `INT`/`TERM`/`HUP` (`TestReviewPackRefusesExisting`, `TestReviewPackRefusesExistingFile`, `TestReviewPackRefusesDanglingLink`, `TestReviewPackConcurrentCreateRace`, `TestReviewPackPartialFailureAndSignalCleanup`) | Both bad packs return `VERDICT: FAIL`; `scripts/review-pack.sh` checks tier files up front, refuses any existing path or symlink at `$out` (`[ -e "$out" ] \|\| [ -L "$out" ]`), stages atomically under `.cache/.review-pack-<tree8>.XXXXXX`, publishes atomically with `mv -T "$stage" "$out"` so concurrent creation fails closed without nesting, and cleans up on `EXIT`/`INT`/`TERM`/`HUP` (`130`/`143`/`129`) leaving no half-built pack or staging folder | 0, 2 |
 | TC-182 | Reuse a reviewer session, or show one reviewer another reviewer's verdict | Refused: sessions must be distinct and verdicts are independent | 0 |
 | TC-183 | Present an A1A5 or A1A4 receipt carrying a record no gate version needs, and an A1A4 receipt with exactly the needed records | The first is refused, naming the skill and the gate; the second passes | 2 |
 | TC-187 | Stage a file under `.githooks/`, in any letter case | Blocked: "the .githooks folder is retired; lefthook.yml owns the hooks"; a doc that names the folder passes | 1 |
@@ -2754,7 +3881,7 @@ edge cases E-146 to E-156; BDD-43 to BDD-46.
 | TC-193 | Put `lefthook-local.yml`, `.config/lefthook-local.toml`, `.lefthook.yaml`, `.config/lefthook.yml`, or `lefthook.json` on disk, untracked or ignored | Each blocked: "a lefthook local or second config sits in the worktree"; the root `lefthook.yml` and a nested `docs/lefthook-local.yml` on disk pass this check (TC-188 covers the nested one when tracked) | 1 |
 | TC-194 | Set assume-unchanged on `lefthook.yml`, edit it without staging, or leave an untracked file in `scripts/hooks/`; read the pin and required-file lists | Each blocked; `lefthook.yml` in any case and every `scripts/hooks/` file are owner-pinned; `lefthook.yml`, the four hook scripts (`pre-commit.sh`, `commit-msg.sh`, `post-commit.sh`, `pre-push.sh`), `install.sh`, and `stubs.sh` are required files; no `.githooks/` path is required or pinned | 1 |
 | TC-195 | Run `scripts/hooks/install.sh` with no binary, and with a binary whose SHA-256 differs from the pin; compare its pins with the ADR-0005 table; read its steps; prune a cache with an old read-only binary under `tools/lefthook-2.3.2/` | Both refused, and no hook is written; the version and both SHA-256 values equal the ADR-0005 table; the script makes the binary read-only (`chmod 0555`) before `lefthook install --reset-hooks-path` and writes the four fail-closed hook files after it; the prune keeps the read-only `.cache/tools/` unit whole and still removes an old writable file | 2 |
-| TC-196 | Run `scripts/hooks/stubs.sh` with a stand-in binary, then run each of the four hook files (`pre-commit`, `commit-msg`, `post-commit`, `pre-push`): as written, with a `lefthook` first on `PATH`, with each Lefthook switch that skips hooks set (`LEFTHOOK=0`, `LEFTHOOK=` empty, `LEFTHOOK_EXCLUDE`, `LEFTHOOK_BIN`, `LEFTHOOK_CONFIG`), with `LEFTHOOK_VERBOSE` set, with the binary changed, and with it deleted; run `stubs.sh` with a path outside `.cache/tools/`, a path with `..` or a quote, a bad pin, or one argument | Each hook file exports `LM_HOOK_ARGC`, `LM_HOOK_ARG1`, and `LM_HOOK_ARG2` and runs the pinned binary with `run <hook>` and Git's arguments, also with the other `lefthook` on `PATH` and with `LEFTHOOK_VERBOSE`; every switch, a changed binary, and a missing binary stop the hook with "HOOK FAIL"; each bad `stubs.sh` call fails with "HOOKS FAIL" and writes no hook file | 2 |
+| TC-196 | Run `scripts/hooks/stubs.sh` with a stand-in binary, then run each of the four hook files (`pre-commit`, `commit-msg`, `post-commit`, `pre-push`): as written, with a `lefthook` first on `PATH`, with each Lefthook switch that skips hooks set (`LEFTHOOK=0`, `LEFTHOOK=` empty, `LEFTHOOK_EXCLUDE`, `LEFTHOOK_BIN`, `LEFTHOOK_CONFIG`), with `LEFTHOOK_VERBOSE` set, with the binary changed, and with it deleted; run `stubs.sh` with a path outside `.cache/tools/`, a path with `..` or a quote, a bad pin, or one argument; stop `scripts/hooks/stubs.sh` with `INT`/`TERM`/`HUP` (`TestHookAndPinScriptsSignalCleanup`) | Each hook file exports `LM_HOOK_ARGC`, `LM_HOOK_ARG1`, and `LM_HOOK_ARG2` and runs the pinned binary with `run <hook>` and Git's arguments, also with the other `lefthook` on `PATH` and with `LEFTHOOK_VERBOSE`; every switch, a changed binary, and a missing binary stop the hook with "HOOK FAIL"; each bad `stubs.sh` call fails with "HOOKS FAIL" and writes no hook file; `stubs.sh` exits `130`/`143`/`129` through `EXIT` cleanup | 2 |
 | TC-197 | Drop `no_auto_install: true` from `lefthook.yml`, set it to `false`, leave it with no value, or put it inside a command | Each blocked: "lefthook.yml may only run scripts/hooks/<hook>.sh for pre-commit, commit-msg, post-commit, and pre-push"; the shipped file, which ends with `no_auto_install: true`, passes | 1 |
 | TC-198 | Stage a script, workflow, Go file, config, text file, or Markdown page that sets `core.hooksPath` or uses `git config` without a read/unset/list flag: `git config` with a value, empty/blank quotes (`""`, `''`, `" "`), a bare `git config core.hooksPath` without `--get`, a trailing `\` line wrap or shell `\<LF>` split key (`core.\` + newline `hooksPath` in `git config`, `git -c`, or `GIT_CONFIG_KEY_0`, including 3-line and 3-backslash wraps and after even `\\` or indented `#`), a subshell before `$(` (`git config --get $(echo ...)` or `--get $(echo x) core.hooksPath`) or backtick command substitution after `git config` in shell/YAML (`git config ` + `` `get` `` + ` core.hooksPath`, `git config --get ` + `` `echo` `` + ` core.hooksPath`, and `git config ` + `` `echo` `` + ` config --get core.hooksPath`), `--` without a read flag (`git config -- core.hooksPath`), a value-taking flag holding a read word or quoted/escaped/unclosed `config --get` / shell separator (`--comment get`, `set --comment get`, `--comment "x;config --get"`, `--comment "a\";config --get"`, `--comment 'x;config --get'`, `--file get`, `--file "config --get"`, `--file="config --get"`, `--get --file "core.hooksPath`, `--get --file core.hooksPath`), an explicit write flag alongside `--get` (`--get --add`, `--get -- --add`), at the default, `--local`, `--global`, `--system`, or `--worktree` scope, with `set`, `--add`, or `--file`, in lower, upper, or mixed case, after a read (of another key or `core.hooksPath`) on the same line, two `config` words in one segment, split by quotes (including with `--get`), or as Go arguments (including multi-line Go calls); `git -c` or `--config-env`, plain, quoted, split, or as Go arguments; `GIT_CONFIG_KEY_<n>` in a script, in YAML, or in a `setenv` call; `GIT_CONFIG_PARAMETERS` in a script or YAML; each `-c`, `--config-env`, and `GIT_CONFIG_*` form again in Markdown; a `hooksPath` key in a `[core]` section of a `.gitconfig` or include file (including chained `[other][core]` and `[core "a]b"][core]` headers, even `\\`, `#`/`;` comment lines ending in `\`, `\`-continued multi-line double-quoted values containing `# [other]`, and 1- or 3-line `\` continuations), in any case, bare, or on the header line, also in a Markdown code block (even after a stray `"` in prose); the key kept in a variable or named in a comment in a script, or named in a text file; the same set in `Scripts/hooks/install.sh` or `docs/AGENTS.md`; and a set run through the full per-file check | Each blocked on its line: "only scripts/hooks/install.sh may set core.hooksPath" | 1 |
 | TC-199 | Stage an explicit read with `--get`, `--get-all`, `get`, `--\get`, `'core.hooksPath'`, multi-line `--get \` continuation, `--get -- core.hooksPath`, `--file=.git/config --get`, `--get --file config`, in a script, a `--get` or backtick-wrapped read (`v=$(git config --get ...)` or ``v=`git config --get ...` ``), or Go arguments (including raw backtick `` `--get` ``), also before `;`, `\|\|`, or a redirect; a list with `--list`, `-l`, or `list`; an unset with `--unset`, `--unset-all`, or `unset`; a `--get` or `--unset` with a value pattern after the key; Markdown prose or a Markdown read (even after `config` prose before a backtick) that names the key; a `hooksPath` key in another section, in `[core][other]`, in a `[core "x"]` subsection, in a `[core]` value `\` continuation (`x = \` or `x = "a # b" \` or `x = "a \" # b" \` + newline `hooksPath = x`), in a comment, or as a longer key; another `--config-env` key; and a set in `scripts/hooks/install.sh` or a rule document | Each passes | 1 |
@@ -2771,25 +3898,64 @@ edge cases E-146 to E-156; BDD-43 to BDD-46.
 | TC-221 | Run `scripts/tier2.sh` with a stand-in `go`: once with a valid stamp answer, once with a junk answer, and once with none | The stamped tree ends Tier 2 at once with the stamped coverage and runs no test; the junk answer and no stamp run Tier 2 in full through the shards; a full pass writes the stamp for the tree, the coverage, and the Go context | 2 |
 | TC-222 | Write a Tier 2 stamp, then check it with another tree, another context, a bad tree or context, a forged coverage, a junk file, no vault key, and bad write values | Only the same tree and context pass; every other case is refused with its reason, and a refused check means Tier 2 runs in full | 2 |
 | TC-223 | Verify an A1A6 receipt on a commit at the receipt-format baseline, with one needed record missing, and on a later commit; check the frozen A1A6 counts | At the baseline it passes, and a missing record is named (never stale); after the baseline it is stale; the frozen rules keep their A1A6 counts (14, 13, and 21 skills for the user manual, `README.md`, and a gate Go file), and A1A7 needs fewer | 2 |
-| TC-224 | Run `scripts/go-shards.sh` with a stand-in `go` and 7 tests: with no times file, with a times file holding bad lines, with a failing shard, and with shard counts 0, `x`, and `-1`; with 8, 2, and 1 cores; with name patterns of 30,000 and 30,001 characters, capped and not; with the timeouts `20x`, `m`, `0m`, `1h`, `-5s`, `1.5m`, and `1000000m`, and the largest good one, `999999s`; and with the script killed while its shards run | Every test runs in exactly one shard and the other packages in one more; the 90-second test gets its own shard; coverage merges under one mode line; a failed shard fails the run; a pass saves the times; a bad count exits 64 before any test runs; and no `.cache/go-shards/times.new.*` temp file is left after a pass or a fail | 2 |
-| TC-225 | `lm-gate needed --paths` on a change of a gate Go file, a doc, and an unknown file; on a CUDA change, an unknown change, and `--full`; repeated flags | Each reviewer lists only its own paths; the canaries read `*`; builders are absent; the unknown file goes to the security and defect reviewers; a full or fail-closed sweep gives every reviewer `*`; a repeated flag exits 64 | 2 |
+| TC-224 | Run `scripts/go-shards.sh` with a stand-in `go` and 7 tests: with no times file, with a times file holding bad lines, with a failing shard, and with shard counts 0, `x`, and `-1`; with 8, 2, and 1 cores; with name patterns of 30,000 and 30,001 characters, capped and not; with the timeouts `20x`, `m`, `0m`, `1h`, `-5s`, `1.5m`, and `1000000m`, and the largest good one, `999999s`; and with the script stopped by `TERM`, `INT`, or `HUP` while its shards run (`TestGoShardsKillStopsShards`) | Every test runs in exactly one shard and the other packages in one more; the 90-second test gets its own shard; coverage merges under one mode line; a failed shard fails the run; a pass saves the times; a bad count exits 64 before any test runs; `TERM`, `INT`, and `HUP` exit `143`, `130`, and `129`, stop and wait on all shard PIDs before removing `$work`, and leave no `go-shards.*` work folder or `.cache/go-shards/times.new.*` temp file behind | 2 |
+| TC-225 | `lm-gate needed --paths` on a change of a gate Go file, a doc, and an unknown file; on a CUDA change, an unknown change, and `--full`; repeated flags | Each reviewer lists only its own paths; the other canaries read `*`, while `spec-depth-review` lists every tracked `specs/` file plus every changed path (or `*` when the change list is unknown); builders are absent; the unknown file goes to the security and defect reviewers; a full or fail-closed sweep gives every other reviewer `*`; a repeated flag exits 64 | 2 |
 | TC-226 | Ask the needed skills for single paths across the domain table: rulebooks, specs, `.opencode/`, plugins, CMS plugins, tests, migrations, `third_party/`, gate code, app code, and an unknown name | Each path wakes the reviewers whose domain holds it and no code reviewer reads plain text; gate tooling wakes no app-only reviewer; an unknown name wakes the security and defect reviewers; every skill is reachable | 2 |
 | TC-227 | Ask `scripts/mutate-shard.sh` for every shard of 4 of a package, check that `heavy-mutate.sh` starts the mutation tool under a 6 GiB address-space cap, and replay the mutation tool's own exclude rule (walk the package folder, match each pattern against the path inside it) on each plan; then for more shards than files; then for shards `0`, `00`, `x`, `100`, and one past the count, a package outside the repository, a missing folder, the root package `.`, a folder name with a space or `;`, a count of `1x`, empty values, a folder with no Go file, a file name holding a character outside `A-Za-z0-9_.-` or a space, a long folder whose first file name is not plain, and a stand-in `grep` that fails (exit 2) or reports a bad name (exit 0), both refused, or finds nothing (exit 1, passes and still plans the shard); then the edges `1 1` and `99 99`; then run `scripts/heavy-mutate.sh` with a stand-in `go` and tool, for a good shard, one shard of one, two packages, an empty package list, a shard that owns no file, and a bad shard | Every non-test Go file is kept by exactly one shard and the line totals differ by at most the longest file; a shard that owns no file prints `skip` and mutates nothing; each bad value is refused with exit 64 and no output; the run passes the other shards' files as exclude flags with dots escaped, names each report after its shard and place, passes no exclude flag when one shard owns every file, mutates nothing for an empty list or a `skip`, and stops before the tool runs when the plan fails, so a bad plan never mutates everything | 2 |
 | TC-228 | Join message and pattern parts with `cat`: no parts, one part, and several parts with an empty one; scan the gate package for an arithmetic operator in a package-level `const` or `var` initializer | The parts join in order with nothing between; no package-level initializer in the gate's production files holds `+`, `-`, `*`, `/`, or `%`, or a leading minus (E-142) | 2 |
-| TC-229 | Run `scripts/watch-run.sh` with: a command that exits 0 and one that exits 3; a chatty command whose subshell grandchild writes its own PID, under a 3 s hard limit; a command that ignores TERM under a 3 s hard limit; the same tree test with a `ps` stand-in that has no `-o` and a status flag on every row; a quiet command under a 2 s idle limit, and one that prints every 0.2 s for 14 lines under a 3 s idle limit; no arguments, a missing `--`, no command, an empty command, limits `0`, `05`, `x`, `-1`, `1234567`, an empty log name, a folder as the log, a log in a missing folder, a log that is also standard output, and a closed standard input, and a `PATH` that lacks a needed tool; refs piped on standard input; TERM, INT, and HUP each sent to a running watchdog (started under `set -m`); standard output piped into a reader that sleeps while the command prints 5 MB and hangs; a command that leaves a background process and exits 0; a stuck command that left a TERM-ignoring orphan, stopped by the hard limit (124) and by TERM to the watchdog (143); a log that already holds `old` | The exit code passes through and the output reaches both the caller and the log; the hard limit exits 124, the log names the limit and the last log line, and the grandchild's PID no longer runs; the TERM-ignoring command is killed and the watchdog still exits 124 within 25 s; the stand-in table gives the same result; the quiet command exits 125 naming the idle limit, while the chatty one ends with exit 0 and all 14 lines; every bad call exits 64 with no standard output, never runs the command, and leaves no log, and a `PATH` that lacks a needed tool exits 64 before any log is made; the refs reach the command; TERM, INT, and HUP make the watchdog exit 143, 130, and 129 with a `WATCH STOP` line naming the signal, and the grandchild's PID no longer runs; the stuck reader does not delay the 124; the leftover process is stopped with a `WATCH NOTE` line and the exit code stays 0; after both the 124 and the 143, the TERM-ignoring orphan is gone; the old log text stays and only the new output reaches the caller; after every run that started, no `*.log.watch.*` temp folder is left | 2 |
+| TC-229 | Run `scripts/watch-run.sh` with: a command that exits 0 and one that exits 3; a chatty command whose subshell grandchild writes its own PID, under a 3 s hard limit; a command that ignores TERM under a 3 s hard limit; the same tree test with a `ps` stand-in that has no `-o` and a status flag on every row; a quiet command under a 2 s idle limit, and one that prints every 0.2 s for 14 lines under a 3 s idle limit; no arguments, a missing `--`, no command, an empty command, limits `0`, `05`, `x`, `-1`, `1234567`, an empty log name, a folder as the log, a log in a missing folder, a log that is also standard output, a log that is also standard error (`2>> err.log`), and a closed standard input, and a `PATH` that lacks a needed tool; refs piped on standard input; TERM, INT, and HUP each sent to a running watchdog (started under `set -m`); standard output piped into a reader that sleeps while the command prints 5 MB and hangs; a command that leaves a background process and exits 0; a stuck command that left a TERM-ignoring orphan, stopped by the hard limit (124) and by TERM to the watchdog (143); a log that already holds `old`; a run without `setsid` (`TestWatchRunNoSetsidFallback`); a signal arriving during give-up (`TestWatchRunSignalDuringGiveUp`); `freeze_tree` growth and watchdog/copier guard checks (`TestWatchRunFreezeTreeGrowthAndSelfGuard`); and poll-1 orphan recording (`TestWatchRunPoll1RecordsEarlyOrphan`) | The exit code passes through and the output reaches both the caller and the log; the hard limit exits 124, the log names the limit and the last log line, and the grandchild's PID no longer runs; the TERM-ignoring command is killed and the watchdog still exits 124 within 25 s; the stand-in table gives the same result; the quiet command exits 125 naming the idle limit, while the chatty one ends with exit 0 and all 14 lines; every bad call (including `2>> err.log` stderr self-feed refusal) exits 64 with no standard output, never runs the command, and leaves no log, and a `PATH` that lacks a needed tool exits 64 before any log is made; the refs reach the command; TERM, INT, and HUP make the watchdog exit 143, 130, and 129 with a `WATCH STOP` line naming the signal, and the grandchild's PID no longer runs; the stuck reader does not delay the 124; the leftover process is stopped with a `WATCH NOTE` line and the exit code stays 0; after both the 124 and the 143, the TERM-ignoring orphan is gone; the old log text stays and only the new output reaches the caller; without `setsid` (`TestWatchRunNoSetsidFallback`), the fallback stops the command tree, and a signal during give-up (`TestWatchRunSignalDuringGiveUp`) still cleans up; `freeze_tree` grows across `ps` passes with watchdog/copier guard checks (`TestWatchRunFreezeTreeGrowthAndSelfGuard`), and poll-1 records early orphans (`TestWatchRunPoll1RecordsEarlyOrphan`); after every run that started, no `*.log.watch.*` temp folder is left | 2 |
 | TC-230 | Stage a Lean theorem whose doc comment omits an axiom it uses, and one whose axiom list matches `#print axioms` | The first is refused with a message naming the theorem and the missing axiom; the second passes, when built (planned with `proofs/`; until then `spec-compliance-review` checks it by hand) (REQ-00-135) | 1 (planned) |
 | TC-231 | A change to `proofs/` adds a theorem whose doc comment claims convergence while its statement proves one step; another change alters what a theorem-named Rust function does but keeps its name and links (E-144) | `spec-compliance-review` blocks each and names the overclaimed item or the scope line that no longer matches; the review record says so (REQ-00-135, E-144; see also TC-145) | 0 |
 | TC-232 | Run a Git call whose child sleeps past a 300 ms limit through the yes-or-no helper and the read helper; read a comment setting with an already-expired limit; run a Git call that answers a plain no (exit status 1); run a failing read in a folder that is not a repository; format empty, blank, multi-line, and URL-with-token error text; stop the capped read, the bare-folder read, the repository-root read, the `git stripspace` call, and the `cat-file --batch` read with an expired limit, and the capped read with a running child (the batch read's deadline check before its early cancel has no running-child test: Git gives no way to stall `cat-file` mid-stream, so it is read-checked and covered by mutation testing at release); read a missing object through the batch read with a long limit; overflow the capped read's size cap; write more than 4 KiB of error text; fold a timeout and a plain failure through the commit-present helper; run the ordered check with a pass, a no, a plain failure, and a timeout in the first and a later step; resolve a commit and read the grafts paths with an expired limit, in a folder with no repository, and at `HEAD`; decide a pin-history line whose upto is the commit itself, a later commit, an earlier commit, and a missing commit; turn an ordered-check result into yes or no for all pass, a plain failure, and a timeout; run a plain failing capped read and stripspace call; run a yes-or-no call that exits 2; read an unset comment setting and a malformed key | Each stopped call is an error that names the timeout and keeps Git's first error line, never a no or an unset setting; the plain no stays a no; exit 2, a missing object, and an overflow are errors, not a no and not a timeout; only the first 4 KiB of error text is kept and the writer never fails; a timeout is never folded into "commit not here", a plain failure is; the ordered check returns a timeout by name from any step and a step's reason only for a plain failure or no; the commit lookup and the grafts read keep a timeout detectable, and a missing repository reads as grafts; the pin-history line counts, counts, does not count, and does not count, none as an error; the legacy-commit check never answers yes together with an error; the plain capped and stripspace failures are not timeouts; the unset setting reads as empty and the malformed key is an error; the failing read keeps Git's `fatal:` line; error text keeps only its first line, with the user and token replaced by `{REDACTED}` (`git_timeout_test.go`, `git_timeout_more_test.go`, `git_checks_test.go`) | 2 |
-| TC-233 | Start `lm-coord serve` on a loopback port and on `0.0.0.0`, `localhost`, and a LAN address; call `/a2a` and `/coord` with no token, a wrong token, the right token, an `Origin` header, a foreign `Host` header, a body over 1 MiB, an unknown field, and a missing or wrong `A2A-Version` header; read the Agent Card; point the client at a non-loopback address; run each subcommand with bad flags and in a clone folder (`internal/coord/http_test.go`, `a2a_test.go`, `client_test.go`, `e2e_test.go`, `cmd/lm-coord/main_test.go`) | Only the loopback IP literal starts; every bad call gets 401, 403, 413, 400, or JSON-RPC error -32009 with no detail; the client refuses before sending the token; the right call answers; the Agent Card names the bearer scheme and holds no secret; exit codes are 0, 1, and 2; serve refuses a clone | 2 |
+| TC-233 | Start `lm-coord serve` on a loopback port and on `0.0.0.0`, `localhost`, and a LAN address; call `/a2a` and `/coord` with no token, a wrong token, the right token, an `Origin` header, a foreign `Host` header, a body over 1 MiB, an unknown field, and a missing or wrong `A2A-Version` header; read the Agent Card; point the client at a non-loopback address; run each subcommand with bad flags and in a clone folder; create or load the bearer token when the file is missing, when a parent path is a regular file (`ENOTDIR`), or when it holds a valid token (`internal/coord/http_test.go`, `a2a_test.go`, `client_test.go`, `e2e_test.go`, `cmd/lm-coord/main_test.go`, `token_test.go`) | Only the loopback IP literal starts; every bad call gets 401, 403, 413, 400, or JSON-RPC error -32009 with no detail; the client refuses before sending the token; the right call answers; the Agent Card names the bearer scheme and holds no secret; exit codes are 0, 1, and 2; serve refuses a clone; a missing token or one under a regular-file parent (`ENOTDIR`) is treated as missing, so first start reports the token folder, not damage, and a valid token is reused | 2 |
 | TC-234 | Register two workers and a coordinator; claim equal paths, a folder holding a claimed file, paths differing only in case, `..`, a backslash, a drive letter, an absolute path, a control byte, a trailing dot or space, `DOCUME~1/`, `nul.txt`, 65 paths, and a protected path as a worker and as the coordinator; take a done task holding a protected path as a worker; register a bad name; add a title over 200 bytes (`internal/coord/paths_test.go`, `board_test.go`, `board_locks_test.go`) | Overlaps name the other agent and both paths; bad, aliased, and protected paths are refused for the worker; the coordinator may claim and take a protected path; bad names and over-long fields are refused | 2 |
 | TC-235 | With a fake clock, let a claimed task and a commit lock run past their lease, hold a lease exactly at its end and one nanosecond past it, let a done task wait past 15 minutes, heartbeat another claim before its lease ends, and block a claimed task and a done task, wait past every lease, and resume the blocked task with a claim; make a state save fail (`internal/coord/board_locks_test.go`, `board_test.go`, `board_resume_test.go`) | the blocked tasks keep owner and paths and never expire; the claim resumes it; the silent claim reopens with a note naming the agent; the lock frees with a board note; a lease is live at its end and expired after it; the done task keeps its owner and paths; the renewed claim stays; a failed save leaves the board as it was | 2 |
 | TC-236 | Take the commit lock with no live task; take the test lock without the commit lock; take the commit lock while another agent holds it; take the test lock with a hard limit longer than the commit lease and check the commit lock and claims; heartbeat during the test run and let both leases run out; unlock the commit lock while holding the test lock (`internal/coord/board_locks_test.go`, `board_resume_test.go`) | Refused naming the holder and lease end; the test lock stretches the commit lock and claims, and a heartbeat keeps them stretched so both end together; unlocking commit also frees test | 2 |
 | TC-237 | Run `lm-coord verify-staged` with a staged path outside the agent's claims, an unstaged edit inside and outside its claims, an untracked file, a clone behind the remote `main`, nothing staged, no commit lock, and a clean staged set (`internal/coord/verify_test.go`, `cmd/lm-coord/main_test.go`) | Each bad case fails with a plain message naming the path or the fix; the clean set passes | 2 |
-| TC-238 | Run the gate's cache check in a folder named `leviathan-meanders-x` whose `.cache` links to `../leviathan-meanders/.cache`; in one not named so; with a link to another folder; and with a link whose target is itself a link (`internal/gate/cache_clone_*_test.go`; a junction on Windows, a symlink on Linux) | Only the first is accepted; the others fail with the existing "the cache path is not a folder" refusal | 2 |
-| TC-239 | Run `scripts/coord-clone.sh` against a local bare repository as `origin` with a stand-in hook installer, seeded with the real `.gitignore`, with a good agent name, a bad name, `vault`, and an existing target folder, and run `--build` with a missing, a current, and an outdated board program (`internal/gate/coord_clone_test.go`) | The clone is made on `main` with a linked `.cache`, installed hooks, and a clean `git status`; the board program is built read-only and rebuilt only when missing or outdated; the bad names and the existing folder fail with a `COORD-CLONE FAIL:` line | 2 |
+| TC-238 | Run the gate's cache check in a folder named `leviathan-meanders-x` whose `.cache` links to `../leviathan-meanders/.cache`; in one not named so; with a link to another folder; and with a link whose target is itself a link (`internal/gate/cache_clone_test.go` with `makeDirLink`; a junction on Windows, a symlink on Linux); interrupt `scripts/coord-clone.sh --build` with `INT`/`TERM`/`HUP` alongside another run's staging file (`TestCoordCloneSignalCleanup`) | Only the first cache link is accepted and the others fail with the existing "the cache path is not a folder" refusal; `scripts/coord-clone.sh --build` stages to per-PID `.cache/bin/lm-coord-new.$$(.exe)`, exits `130`/`143`/`129` through `EXIT` cleanup, and removes only its own in-flight staging binary without touching another run's staging file | 2 |
+| TC-239 | Run `scripts/coord-clone.sh` against a local bare repository as `origin` with a stand-in hook installer, seeded with the real `.gitignore`, with a good agent name, a bad name, `vault`, and an existing target folder, and run `--build` with a missing, a current, and an outdated board program across all five watched paths (`internal/coord`, `internal/gate`, `cmd/lm-coord`, `go.mod`, and `go.sum`) for both staleness rebuilds (`board_stale`, `TestCoordCloneBuildMode`) and committed-only builds with uncommitted changes (`check_committed`, `TestCoordCloneBuildDirty`) (`internal/gate/coord_clone_test.go`, `internal/gate/coord_build_test.go`) | The clone is made on `main` with a linked `.cache`, installed hooks, and a clean `git status`; the board program is built read-only from committed source only, rebuilt (`board_stale`) when missing or older than any of `internal/coord`, `internal/gate`, `cmd/lm-coord`, `go.mod`, or `go.sum`, and refused (`check_committed`) when any of those five paths has uncommitted changes; the bad names and the existing folder fail with a `COORD-CLONE FAIL:` line | 2 |
 | TC-240 | With a fake clock and the order `claude,opencode,codex`, let `claude` go silent for 20 minutes and one nanosecond while `opencode` stays live; let `claude` call again; let all three go silent; register an agent not in the order; let a worker resume its own blocked task that kept a protected path (`internal/coord/board_coord_test.go`, `board_resume_test.go`) | The role passes to `opencode` with one note, `opencode` may add tasks and `claude` may not; it returns to `claude` with one note; with none live, adding is refused; an unlisted agent never leads; a call exactly 20 minutes ago still counts; the worker is refused and the coordinator takes it | 2 |
 | TC-241 | Call the board from `lm-coord mcp` with no server running, with a fake starter; race two starters; let a server sit idle past `--idle` with a fake clock; give `--coordinator` a bad name (`internal/coord/client_test.go`, `http_test.go`, `cmd/lm-coord/main_test.go`) | The client starts the server once and retries until it answers or 10 seconds pass; the second server exits on the taken port; the idle server stops with exit 0 and a note; the bad list exits 2 | 2 |
 | TC-242 | Add and release more than 320 tasks; fill one task and the log with notes past their budgets; build a worst-case board (256 unfinished tasks of 64 paths of 512 bytes with full notes, 64 finished, a full log) and save, load, and view it; force a state just over 32 MiB; send a reply over 33 MiB to the client; run `coord-clone.sh --build` with an uncommitted board source (`internal/coord/*_test.go`, `internal/gate/coord_*_test.go`) | Adding never fails because of finished tasks; old finished tasks and notes drop with a note; the worst case saves, loads, and is viewed; the over-limit save is refused and the board is unchanged; the big reply fails with a plain message; the build is refused | 2 |
+| TC-243 | Sign a receipt for any change that lacks a `PASS` record from one of `best-practices-review`, `tech-debt-review`, `stability-review`, `reuse-before-build`, or `spec-depth-review` | Refused, naming the missing skill and that it is a mandatory canary on every change (REQ-00-141, E-157) | 1 |
+| TC-244 | Run `scripts/watch-run.sh` with `WATCH_MAX` above `HARD`: a command that keeps writing past `HARD`; one that stalls after the extension; one that goes silent before `HARD` with `WATCH_RECENT=1`; one that writes only every 2.5 s with `WATCH_RECENT=4`; one that writes past `WATCH_MAX`; `WATCH_MAX` below `HARD`; and `WATCH_RECENT` of 0, 01, or letters (`TestWatchRunExtendsWhileProgressing`, `TestWatchRunNoExtendWhenSilent`, `TestWatchRunExtendsSlowWriter`, `TestWatchRunWatchMaxBoundaries`) | Exit 0 with one `WATCH EXTEND` line; exit 125 at the idle limit; exit 124 at `HARD` with no `WATCH EXTEND` line; exit 0 after an extension; exit 124 naming the raised limit with the tree stopped; exit 64 with nothing run for each bad setting (REQ-00-142) | 2 |
+| TC-245 | Stage Markdown files: a 2,030-line spec with its first 1,820 lines pasted again at the end; a 40-line block repeated after 3 other lines; a repeated 39-line block; 100 repeats of a rule line and a blank line; a repeated block in a non-Markdown file; a deleted, binary, or type-changed Markdown file; and run `CheckCI` and `CheckFull` with empty `idx.Entries` against a tracked Markdown file holding a repeated 40-line block (`TestMarkdownDuplicatesCIAndFull`) | The first two are refused, naming the line where the copy starts (2031, 44) and L-016; `CheckMarkdownDuplicates` also scans the full tracked tree in `CheckCI` and `CheckFull` even when `idx.Entries` is empty and refuses the duplicate; the others pass (REQ-00-143) | 2 |
+| TC-246 | Stage an absolute drive path (`C:\repo\bin`, `d:/data/x/`) in Go code, a Bash script, a YAML config, and a comment; then the same text in a Go test and a Markdown file, an escaped newline after a key (`x:\n`), and a bare drive (`C:`) | The first four are refused with their line; the rest pass (REQ-00-144) | 2 |
+| TC-247 | Stage Go tests with a fixed `time.Sleep`, a sleep inside a `for` poll, one inside a `range` loop, one inside a goroutine closure within a loop, and a `Sleep` on another package | The fixed sleep and the closure sleep are refused with their line; the others pass (REQ-00-145) | 2 |
+| TC-248 | With a made-up deny-list name, stage text that hides it under one layer of URL percent-encoding, HTML entities, a JS escape, standard or URL base64, or a punycode label with lookalike letters (matching `[A-Za-z0-9+/=_%&#;.\\-]{8,}`, 8-byte minimum); test the 4096-byte token cap (`maxDecodeLen = 4096`: 4096-byte encoded token vs 4097-byte token) and punycode bounds (4096 runes vs 4097 runes, `utf8.MaxRune` vs above `utf8.MaxRune`); then plain text, other encoded text, and a nil deny-list | Each hidden name up to 4096 bytes is refused without printing it; tokens longer than 4096 bytes are silently skipped; punycode labels over 4096 runes or above `utf8.MaxRune` fail decoding; the rest pass; plain matches stay with the plain scan (REQ-00-146) | 2 |
+| TC-249 | Run the commit-msg check on messages: a Conventional Commits subject with a sign-off; a bad type, a missing space, capitals, a 73-character subject, a missing or bad sign-off, a commented-out sign-off, and an empty message; then the hook with a slow message check and a slow freeze check; stop `scripts/hooks/commit-msg.sh` with `INT`/`TERM`/`HUP` (`TestHookAndPinScriptsSignalCleanup`) | The good message passes; each bad one fails with a plain reason; each slow step fails naming its own limit (60 s, 70 s); `commit-msg.sh` exits `130`/`143`/`129` through `EXIT` cleanup (REQ-00-147) | 2 |
+| TC-250 | Check `uses:` values: local reusable workflows and composite actions; then a path with `..`, a ref, a variable, a capital letter, a nested action folder, a path outside `.github/`, and a remote workflow without a SHA | The local ones pass; the rest are refused (REQ-00-148) | 1 |
+| TC-251 | Run `scripts/heavy-scan.sh secrets` and `vulns` with stand-in tools that pass, then report a finding; `vulns` in a tree with no lockfile; an unknown kind; a run off GitHub Actions | Each installs its pinned version (gitleaks with `--redact`; osv-scanner on `go.mod`); a finding fails; no lockfile fails; exit 64; exit 2 (REQ-00-149, REQ-00-150) | 2 |
+| TC-252 | Check SBOMs component by component: allowed SPDX ids and expressions; a GPL or AGPL id or expression; a non-SPDX name; a `WITH` exception; one unlicensed component next to licensed ones; a blank id, name, or operator-only expression; a nested unlicensed component; tool entries; no component; bad JSON; a missing SBOM | Allowed ones pass and tool entries are not counted; each other case fails naming the licence, the component, or the gap (REQ-00-151) | 2 |
+| TC-253 | Run the link scan with a download that does not match the lychee pin, and with a pinned archive unpacked to run `lychee` | It fails before anything runs, naming the pin; the URL names v0.24.2 for x86-64 Linux; a pinned archive unpacks and runs `lychee` (REQ-00-152) | 2 |
+| TC-254 | Read `heavy.yml` and `heavy-scans.yml`, run `pre-commit.sh` and `pre-push.sh` refusal, timeout, and pass and exit code hook-mutation tests (`TestPreCommitPinAndTimeoutRefusals`, `TestPreCommitPassAndExitCode`, `TestPrePushRefusalsAndTimeouts`), stop `scripts/heavy-diff.sh` and `scripts/heavy-hookmut.sh` with `INT`/`TERM`/`HUP` (`TestHeavySignalCleanup`), run `scripts/heavy-diff.sh` when `go test` exits non-zero after some tests pass (`TestHeavyDiffPartialFailureFailsClosed`), and run `scripts/heavy-hookmut.sh` on equivalent no-op teardowns (fallback to `true` or `:`), inline fallback `exit 0`/`exit 1`, and non-Windows `cygpath` lines (`TestHookMutSkipsEquivalentMutants`) | `heavy.yml` calls the local scans workflow as its `scans` job and its report carries `scans`; the scans file is a hardened `workflow_call` workflow whose jobs run the secrets, vulns, SBOM, links, hook mutation, and diff scripts; `pre-commit.sh` and `pre-push.sh` refusal and timeout paths fail closed and pass and exit code paths hold under hook mutation; signals exit `130`/`143`/`129` with temporary folder cleanup, any non-zero `base_rc` or `head_rc` fails closed even when some tests passed, and `scripts/heavy-hookmut.sh` performs equivalent/OS-unreachable mutant filtering (fallback to `true` or `:`, inline fallback `exit` flip, and non-Windows `cygpath`) (`TestHookMutSkipsEquivalentMutants`) (REQ-00-153) | 2 |
+| TC-255 | Stage Markdown with stand-in pinned checkers that pass, report a `path:line` finding, print an unparsed line, and exit 2; then a missing and a changed binary, a change with no Markdown, and a change that deletes `.vale.ini`; run `scripts/docs-tools.sh` under `INT`/`TERM`/`HUP` (`TestDocsToolsSignalCleanup`) | A clean run passes and sees the staged text and configs; the finding names its file and line; the others fail closed; no Markdown runs nothing; the deleted config is refused; `scripts/docs-tools.sh` stages downloads via per-PID `.$$.part` files and cleans temporary files on `INT`/`TERM`/`HUP` (`130`/`143`/`129`) (REQ-00-154, REQ-00-155) | 2 |
+| TC-256 | Read GitHub settings through a stand-in `gh`: correct settings; force-push allowed; deletion allowed; no protection; auto-merge on; a self-hosted runner; an unreadable answer; a missing workflow; a CODEOWNERS file | Correct settings pass; each other case is named once; a failed read fails closed (REQ-00-156) | 2 |
+| TC-257 | Check trace tables: a clean set; a second row for one ID; a requirement with no test case; a cited test or edge case with no row; a requirement row missing columns; a test case no requirement names; ranges such as `TC-08 to TC-10`; then every committed spec | The clean set and every committed spec pass; each defect is refused at its line; ranges expand, and a reversed range names only its first ID (REQ-00-157) | 2 |
+| TC-258 | Run the report script with `KIND=push` and an unknown kind, simulate two concurrent failing runs that both pass the empty `gh issue list` check and call `gh issue create` (`TestHeavyReportConcurrentDuplicateIssueDedup` in `internal/gate/ci_report_test.go`, covering open lower winner, closed lower winner, and this run winning as lowest), and inject post-create list, close, and edit failures (`TestHeavyReportDedupFailures` in `internal/gate/ci_report_test.go`); read `push-checks.yml`, `ci.yml`, and `security.yml` | `push` names the push checks in the issue title and label and opens an issue only for the failed job; an unknown kind exits 2; on a concurrent create race (`create_issue_dedup`, `E-188`), the lowest-numbered issue wins, a higher-numbered duplicate is closed with `--comment "Duplicate of #$lowest (created concurrently)."` and has its `ci-failure` label removed with `gh issue edit`, the losing run falls through to view, reopen if closed and eligible under `E-88`, and comment on the lowest-numbered winner while the winning run leaves its issue open with no duplicate comment, and any post-create list, close, or edit failure exits non-zero fail-closed; `push-checks.yml` runs on push to `main` and weekly, calls both workflows, has no pull request trigger, and writes issues only in its report job; `ci.yml` and `security.yml` have no push trigger and no issue write | 2 |
+| TC-259 | Run `scripts/heavy-scan.sh secrets`, `vulns`, and `links` with the pinned `scripts/scan-*.toml` configs; then with a tracked or untracked suppression file (`.gitleaks.toml`, `.gitleaksignore`, `osv-scanner.toml`, `lychee.toml`, `.lycheeignore`) at the root or in a folder; then with a pinned config missing | Each scanner gets its pinned config and ignores inline allow markers; a suppression file fails the scan before any tool is installed; a missing pinned config fails closed (REQ-00-159) | 2 |
+| TC-260 | Stage each scanner suppression file at the root, in a folder, and in another case; delete one; stage a look-alike name and the pinned `scripts/scan-*.toml`; stage the gitleaks inline allow marker in Go, Bash, YAML, and TOML, and in Markdown, a rulebook, and a plain text file | Each staged suppression file and marker is refused at its path and line, once; the deletion, the look-alike, the pinned configs, and a plain mention pass (REQ-00-159) | 2 |
+| TC-261 | Run the commit gate in CI and locally on a Markdown file with a docs checker off comment; run a full sweep whose old tracked file holds one; delete `.vale.ini` or a Vale style; check a tree that holds the docs gate source with each config missing, in another case, or deleted, a tree without the docs gate source, and a CI full sweep with no staged change whose tree lacks `.vale.ini` | The comment is refused in both modes with its line; the full sweep finds the old file; each deletion is refused once; each missing or wrong-case config is refused at its path; a tree without the docs gate source is not checked; the CI sweep refuses the missing `.vale.ini` once (REQ-00-160) | 2 |
+| TC-262 | Check the owner pin rule for `.rumdl.toml`, `.Vale.ini`, `.vale/` files in any case, and the pinned scanner configs; then for `docs/.vale.ini`, `docs/.vale/x`, and `rumdl.toml` | The first set is owner pinned; the look-alikes are not (REQ-00-161) | 2 |
+| TC-263 | Read `ci.yml`, `security.yml`, `push-checks.yml`, `heavy.yml`, and `heavy-scans.yml`; check the concurrency key reader on a top-level, job-level, list-item, quoted, spaced, flow-mapping, and commented key | `ci.yml` has exactly one concurrency key, the approved top-level block, so only its pull request runs share a group and each push run gets its own; none of the other four sets a concurrency key at any level; the reader finds every real key, counts each one, and ignores a comment and a look-alike key (REQ-00-162) | 2 |
+| TC-264 | Read the `push-checks.yml` report job | The report step has an id, and a plain fallback step titled "[CI] Push job failed: report" runs when that step did not succeed (REQ-00-163) | 2 |
+| TC-265 | Commit a thin or truncated spec in `specs/`, then commit an unrelated code change while that spec stays committed; vary each mechanical floor: a missing, empty, reordered, or duplicated §10.1 section; §9 not "None"; a broken trace table; §3 Design under `max(40, 20 × the number of §8 REQ rows)` words outside fences; §7 clean-room notes under 10 words; no §8 REQ row; no TC row in §4 or a TC row with an empty test or expected cell; no E row in §5 or an E row with an empty case or handling cell; §6 without Given/When/Then; and a REQ, TC, or E row with a truncation placeholder named in §3.2 | Every commit is blocked, including the unrelated code change that stages no `specs/` file, because the commit gate loads and checks every tracked `specs/` file on every commit; the refusal names the file and the failed floor; a complete spec passes (REQ-00-164, E-175) | 1 |
+| TC-266 | In one staged change, add or change a §8 REQ row, or a §3 design line whose citation of a REQ ID is added or whose §3 words for that REQ ID grow, with no changed code, test, or contract path whose new content names that REQ ID as a whole token and with `docs/build-plan.md` naming no build step for it; then supply a matching code, test, or contract change, and once name the build step in `docs/build-plan.md`; then name the ID only inside a longer token or leave the matching file unchanged | The first two commits are blocked at commit and sign (not in CI), naming the REQ ID and the missing code, test, contract, or build-plan step; the matching change and the build-plan step pass; a substring such as `REQ-00-1640` or an unchanged file does not count (REQ-00-164, E-176) | 1 |
+| TC-267 | Sign a receipt for any change, and start a release, with no `spec-depth-review` `PASS` record, once with a change that touches no `specs/` file; run `lm-gate needed` on a change that touches no `specs/` file and once on a change that touches one | `spec-depth-review` is required on every change and every release whatever the changed paths, and the receipt is refused naming it; the missing record is never excused as not needed (REQ-00-164, E-177) | 1 |
+| TC-268 | Read `lm-gate needed --paths` for a change to a doc, a gate Go file, an unknown file, and a `specs/` file, and read the review pack built by `scripts/review-pack.sh` | `spec-depth-review` lists every tracked `specs/` file plus every changed path (or `*` when the change list is unknown); the other canaries list `*` for the whole change; the pack holds every tracked `specs/` file in full in its whole-tree `files/` export and `specs-files.txt` names them all (REQ-00-164, E-178) | 2 |
+| TC-269 | Stage a new code file that no spec code-map row names; then add a row naming it, a traced requirement, and six words | The first run blocks and names the file; the second passes (`TestCodeMapBlocksUnmapped`); code is read from the one source list in `names.go` in any letter case, so `k.cxx` and a `Buck` file are code, while markup and style sheets are not (`TestCodePathUsesSourceList`) | 1 |
+| TC-270 | Check code-map rows that name an untracked file, a file twice, an ID twice, an untraced requirement, no requirement, or five words | Each row is refused with its own finding (`TestCodeMapRowFaults`) | 1 |
+| TC-271 | Check a spec whose requirement has no source row; then one source row of each kind with a good identifier, own words, and the requirement | The first blocks naming the requirement; the second passes (`TestSpecSourcesNeedsSource`) | 1 |
+| TC-272 | Check source rows with an unknown kind, a bad patent, paper, doc, or decision identifier, an untracked decision file, a 5-cell row whose requirement cell names no `REQ-NN-NNN` token (such as `none`), an untraced requirement, seven words, or a reused ID | Each row is refused (the no-token row with "names no requirement") and the requirement it alone backed is unbacked (`TestSpecSourcesRowFaults`) | 1 |
+| TC-273 | Check a tracked spec and a tracked code file whose blob is Git's empty blob, plus an empty plain doc and a full code file | The empty spec and code file block as empty, also a spec named `.MD` (spec names ignore letter case); the doc and the full file pass (`TestEmptyTrackedBlocks`) | 1 |
+| TC-274 | Check changed files: a script of blank space, a Go file and a spec with no final newline, a finished Go file, and a doc with no newline | The first three block, also a spec named `.MD` with no final newline; the last two pass (`TestCutOffChangedFile`) | 1 |
+| TC-275 | Check specs that end mid-row, inside an open fence, mid-sentence, or on a bare heading; then ones ending in a sentence, a closed row, or after a closed ``` or ~~~ fence, and rows inside a ~~~ block or a ~~~ line inside a ``` block | The first four block with their own reason; the rest pass, and no walker reads a row inside a fence (`TestSpecCutOff`, `TestSpecWalkersShareFence`, `TestSpecWalkersMixedFence`) | 1 |
+| TC-276 | Mark a claimed task done with no tree, a malformed tree, or a tree with no stamp; then with a stamped tree; then on a board with no check set; and read signed, missing, junk, and forged stamps | Each bad done is refused and the task stays claimed; the stamped done is kept with a note naming the tree; the unset board refuses; only the signed stamp passes (`TestDoneNeedsFullTestRun`, `TestDoneFailsClosedWithoutProof`, `TestVerifyTier2Tree`, `TestServeDoneProofCustomVault`) | 1 |
+| TC-277 | Sign a receipt for a docs change that lacks a `PASS` from `consistency-review`, `worked-example-review`, or `unfinished-work-review`; then list the needed skills for an empty change | The receipt is refused naming the missing canary; all three are needed on the strong model for every change (`TestRequiredSkillsScoped`, `TestAddedCanariesRequired`) | 1 |
+| TC-278 | Add code-map rows to section 3 that cite a requirement whose design text did not change | No requirement counts as added or deepened, and design depth ignores the rows (`TestCodeMapRowsDoNotDeepen`) | 1 |
+| TC-279 | Prepare the docs check folder for a staged README that links to a tracked, unchanged `LICENSE` and ADR | The README keeps its body, every other tracked path gets an empty stand-in so the link resolves, and an untracked path gets none (`TestDocsTreeStandIns`) | 1 |
+| TC-280 | Run the real pre-push hook with a pinned stand-in Tier 2 that stops at a hard (124) or idle (125) watchdog limit then passes; that stops twice; that fails with 1; that hits an outer stop (124 or 137 after `TIER2_OUTER_SECONDS`); with bad `TIER2_OUTER_SECONDS` values; and with a watchdog that does not match its pin (`TestPrePushTier2RetriesOnce`, `TestPrePushTier2IdleStopRetries`, `TestPrePushTier2SecondStopFails`, `TestPrePushTier2OtherFailureNoRetry`, `TestPrePushTier2OuterStop`, `TestPrePushTier2BadOuterSeconds`, `TestPrePushWatchNotPinned`) | One retry with `LM_T2_SHARDS=2` and `WATCH_MAX=1740` on 124 or 125, then the push goes on; exit 1 after exactly two runs; exit 1 after one run with no retry note on exit 1 or an outer stop (124 or 137); exit 1 refusing bad `TIER2_OUTER_SECONDS` or an unpinned watchdog with Tier 2 never run (REQ-00-142) | 2 |
+| TC-281 | Run `scripts/review-sync.sh` under concurrent duplicate issue creation (open, closed, and lowest winners), existing-issue and update failure paths (`TestReviewSyncExistingAndUpdateFailures`), `status=verified` creation and close failure, malformed or empty `gh issue create` output, post-create list/close/edit failures, and `INT`/`TERM`/`HUP` signals (`TestReviewSyncConcurrentDuplicateIssueDedup`, `TestReviewSyncVerifiedAndBadURL`, `TestReviewSyncSignalCleanup`) | Lowest-numbered issue wins, higher duplicate is closed with its `review` label removed, verified issues close on creation, existing-issue and update failures plus malformed URLs and `gh` errors fail closed with exit 1, and signals exit `130`/`143`/`129` leaving no `.cache/tmp/review-sync.*` folder (E-189) | 2 |
 
 Tier 0 means a review-process rule that the gate cannot observe. The
 receipt records the review run and session IDs so a human can audit it.
@@ -2811,7 +3977,7 @@ receipt records the review run and session IDs so a human can audit it.
 | E-11 | Rebase or merge in progress | Skip auto-push, keep the gate |
 | E-12 | Tag push | Gate checks the tag chain and every commit back to the baseline |
 | E-13 | Fork PR | CI non-secret only; until slice 2 of the untrusted-input procedure exists (§3.2.1) it is closed with a note; after that, the maintainer reads it only as objects in a bare scratch repository, checks it with `--no-compile`, and re-runs the full gate locally before the owner yes and adopt |
-| E-14 | Dependabot PR | Same as a fork PR; no Dependabot is configured today |
+| E-14 | Dependabot PR | Untrusted input, the same as a fork PR (§3.2.1, ADR-0021, ADR-0022): refused until the matching slice is built, never run on the PC before review and the owner yes, and never merged with the GitHub button |
 | E-15 | Windows path | Normalize to forward slashes for checks |
 | E-16 | Linux path | Same checks, different root |
 | E-17 | Clock skew | Use the tree hash, not the time |
@@ -2860,7 +4026,7 @@ receipt records the review run and session IDs so a human can audit it.
 | E-60 | A Cargo file sets `--force-warn` in a flags key, `--test-args` or `--no-run` in `rustdocflags`, or `harness = false` outside `[[bench]]` | Refused with the banned flag, the test filter, or "switching the test harness off is not allowed" |
 | E-61 | `scripts/pin-gate.sh` re-pins with no change, or with a `PIN_ACTOR` that holds a newline | `changed=none` is journalled; the bad actor is refused and nothing is written |
 | E-62 | A Go test is skipped where no text rule can see it: `x.Skip()` with another receiver name, a method value (`s := t.SkipNow; s()`), a `TestMain` that never calls `m.Run()`, a build constraint on a `_test.go` file (except exactly `//go:build integration`), including one with odd white space such as `//\f+build`, which Go still honours and which the gate reads with `go/build/constraint`, or a test file named for an unused platform | The pinned official Go run refuses every skip event by test name (`lm-gate gotest`); the `TestMain`, build-line, and platform-name text rules refuse the forms that leave no skip event, as an early warning at commit |
-| E-63 | A Go package passes but runs no test: a `TestMain` that exits before `m.Run()` (or names `m.Run(` only in a comment), or a `_test.go` file with no `Test` function; a build failure whose event names only `ImportPath`; a test file whose platform word hides after a dot (`a_darwin.b_test.go`); a `TestMain` that prints forged result lines (`=== RUN`, `--- PASS`, the test2json framing byte) as plain text and exits; an integration test file named for Windows | The official run refuses a package that passed with zero tests run: "package <p> ran no tests in the official run"; a package with no test files fails the same way, and a stream that names no package fails with "the official run reported no Go package". A build failure is named after its package, never an empty name. File names are read the way `go/build` reads them (cut at the first dot, keep the text from the first `_`, drop a final `test`, check the last word or the last OS and architecture pair). A package with events but no package-level pass, fail, or skip fails with "package <p> has no final result in the official run". A `_test.go` file holding result-line text or the framing byte, raw or escaped, is refused with "a test file must not print go test result lines". An integration file named for Windows is refused with "integration tests run only on Linux". A test that builds the forged text at run time is a Known limit (§3.4.1), caught by review |
+| E-63 | A Go package passes but runs no test: a `TestMain` that exits before `m.Run()` (or names `m.Run(` only in a comment), or a `_test.go` file with no `Test` function; a build failure whose event names only `ImportPath`; a test file whose platform word hides after a dot (`a_darwin.b_test.go`); a `TestMain` that prints forged result lines (`=== RUN`, `--- PASS`, the test2json framing byte) as plain text and exits; an integration test file named for Windows | The official run refuses a package that passed with zero tests run: "package {p} ran no tests in the official run"; a package with no test files fails the same way, and a stream that names no package fails with "the official run reported no Go package". A build failure is named after its package, never an empty name. File names are read the way `go/build` reads them (cut at the first dot, keep the text from the first `_`, drop a final `test`, check the last word or the last OS and architecture pair). A package with events but no package-level pass, fail, or skip fails with "package {p} has no final result in the official run". A `_test.go` file holding result-line text or the framing byte, raw or escaped, is refused with "a test file must not print go test result lines". An integration file named for Windows is refused with "integration tests run only on Linux". A test that builds the forged text at run time is a Known limit (§3.4.1), caught by review |
 | E-64 | A Go file sits where `go test ./...` never looks: under `testdata/` or `vendor/`, in a folder or file whose name starts with `_` or `.`, or in a nested module with its own `go.mod` in any letter case (`sub/GO.MOD` on Windows); a test file whose name ends in `_Test.go` or another letter case of `_test.go`, which Go builds as plain code | Refused at commit: "go test ./... never builds a Go file here, so its tests never run in the official run", and for a nested `go.mod` "one Go module: a nested module's tests never run in the official run". A `go.mod` in any other letter case, root included, is refused too. The root `go.mod` passes. A wrong-case test file name is refused with "Go runs tests only from files ending in lower-case _test.go" |
 | E-65 | A Go test is hidden by any means the stream cannot show: a `go.mod` `ignore` line, a `package documentation` file, a folder `go test ./...` skips, a nested module, or a cgo file in a cgo-off run | `lm-gate gotest` reads every tracked `_test.go` file itself (`go/parser`, and `go/build` with cgo on and the run's tags) and lists every `Test` and `Fuzz` function the run should build on its platform. Each one without a run event is refused by name: "test <package> <Test> never ran in the official run". A build line or a platform file name also hides a file from the list, so the text rules refuse those (E-62, E-63). Deliberate forgery of run events stays a Known limit |
 | E-66 | The repository uses Git SHA-256 object names, which `actions/checkout` cannot fetch ("couldn't find remote ref") | Every workflow checks out with plain `git`: `git init --object-format=sha256`, fetch `$GITHUB_SHA`, detached checkout; the published Scorecard job reads through the GitHub API and has no checkout, since it allows no `run` step; a test refuses `actions/checkout` in any workflow |
@@ -2881,7 +4047,7 @@ receipt records the review run and session IDs so a human can audit it.
 | E-81 | The Cargo registry or target cache is cold after a fresh clone, a prune, or a toolchain change, or a fetch was killed, or the pinned Rust toolchain was pruned or its restore was killed | With the network up, fetch and one warm-up build run first under the Tier 2 limit, with Cargo's own 30 s network time-out and no retry; Cargo marks each unpacked crate complete, so a killed fetch is redone at the next run; a killed toolchain restore leaves only a temporary folder, deleted at the next run; offline with missing sources fails closed (a missing toolchain names `rustup toolchain install`), naming `cargo fetch --locked` |
 | E-82 | A change needs a new or updated third-party dependency before slice 3 of the untrusted-input procedure is built (§3.2.1) | Refused; the agent stops and tells the owner; nothing is fetched, built, or tested |
 | E-83 | The cache prune and a language check or advisory refresh could overlap | In one gate run the prune finishes first, in the same process, before any of them starts |
-| E-84 | The tag is moved, the working tree is edited (even an edit made and undone), or packaging is killed while a release is packaged | Packaging builds the recorded commit ID, not the tag or the tree; `lm-gate release --after` compares with the record and the tag; a failure leaves no partial output in the release folder (steps in spec 10) |
+| E-84 | The tag is moved, the working tree is edited (even an edit made and undone), or packaging is killed while a release is packaged | Packaging builds the recorded commit ID, not the tag or the tree; `lm-gate release --after` compares with the record and the tag; a failure leaves no partial output in the release folder (steps in spec 28) |
 | E-85 | The first release finds commits older than the receipt baseline or the receipt-format baseline | Those commits are exempt from what they could not carry and are named in the release report |
 | E-86 | The advisory refresh fails or times out while the network seems up | Counts as no network: a copy up to 7 days old is used with a warning; older fails closed; the next attempt waits 1 hour |
 | E-87 | The pinned Lean toolchain was pruned, is missing, or was left half-unpacked by a killed restore when a proof changes | Online: restored through a temporary folder after its SHA-256 check, then renamed into place; a stalled download or offline: fails closed, naming the restore command |
@@ -2890,17 +4056,17 @@ receipt records the review run and session IDs so a human can audit it.
 | E-90 | On Windows, a §3.1 native step (the Tier 1 language checks, the warm-up build, the Lean restore, the Tier 2 Rust tests, the local CUDA run, or release packaging) is needed, `engine_rust/`, `engine_cuda/`, or `proofs/` exists, and the Job Object supervisor does not exist yet | The step fails closed, naming the missing supervisor; it is never skipped or run unsupervised; today's `go build` and `go test` keep their inner limits |
 | E-91 | A fork adds a Git hook or a tool config that would run its code | Nothing of the fork is fetched into the working tree or run on the developer PC, so the hook never runs there. Once slice 2 exists, the fork lives only as objects in a bare scratch repository with no hooks folder, and `--no-compile` refuses a changed hook, `lefthook*` file, or tool config (TC-203), so it never reaches the working tree |
 | E-92 | A change adds `lakefile.lean`, which Lake would read before the pinned `lakefile.toml` | Refused at any depth; only the pinned `lakefile.toml` configures Lake |
-| E-93 | A CUDA kernel test, compute-sanitizer run, or kernel benchmark hangs on the developer PC | Killed at the hard stop spec 01 owns; the run fails and writes no evidence record; RAM and VRAM are released, and its temporary files are deleted at the next run |
+| E-93 | A CUDA kernel test, compute-sanitizer run, or kernel benchmark hangs on the developer PC | Killed at the hard stop spec 05 owns; the run fails and writes no evidence record; RAM and VRAM are released, and its temporary files are deleted at the next run |
 | E-94 | The local CUDA run starts while the working tree or index differs from HEAD | No record is written for HEAD unless the run shows it tested exactly HEAD's content; the release gate accepts only a record whose commit ID and tree hash match the release commit |
 | E-95 | A CUDA kernel gets slower, which the GitHub benchmark guard cannot see because GitHub has no GPU; or a kernel has no baseline yet | The local CUDA run compares each kernel's p50 and p95 with the last released commit's CUDA record (before the first release, the last passing CUDA record); more than 10% worse is a failure and writes no passing record; a kernel with no baseline number passes this check, its numbers become its first baseline, and the release report names it |
 | E-96 | A CPU benchmark has no number at the compared commit: no green heavy run yet, a last release made before it existed, or a benchmark added since | No comparison; its numbers become its first baseline; the recorded result and the release report name it; never a silent skip (planned, 4b) |
-| E-97 | A heavy job fails with no repository cause, as §3.9.1 defines it | One re-run of that job on the same commit; the agent tells the owner and waits for the re-run, because `main` is red until a nightly or hand-started heavy run on `main` passes; for a lost runner only, if the re-run loses its runner again, the same job lost its runner another time in the last 30 days (any opening of the issue), or the log points at memory, CPU, or disk exhaustion, the agent searches for a repository cause and fixes it with `Fixes #N` and a regression test when the change is more than documentation; with no cause found it tells the owner, and the failure stays one with no repository cause, so the owner closes the issue; a cancel or a GitHub service error is never re-counted; an agent never closes an issue for it, so an issue holding only such failures since it last opened stays open, and releases stay blocked, until the owner closes it; once the owner marks it `held-for-owner` after a nightly or hand-started heavy run on `main` has passed (the gate reads that label), it blocks only releases, not commits; a `Fixes #N` for another failure on the same issue still closes it, and so does the E-88 re-close that restores such a close, and §3.9.2 (every check job on the exact commit and the latest heavy run on `main`) still blocks a release; every other failure is a repository cause (§3.9.1) |
+| E-97 | A heavy job fails with no repository cause, as §3.9.1 defines it | One re-run of that job on the same commit; the agent tells the owner and waits for the re-run, because `main` is red until a nightly or hand-started heavy run on `main` passes; for a lost runner only, if the re-run loses its runner again, the same job lost its runner another time in the last 30 days (any opening of the issue), or the log points at memory, CPU, or disk exhaustion, the agent searches for a repository cause and fixes it with `Fixes #N` and a regression test when the change is more than documentation; with no cause found it records the search, and the failure stays one with no repository cause; a cancel or a GitHub service error is never re-counted; an issue holding only such failures since it last opened stays open, and releases stay blocked, until an agent closes it on the owner's behalf after a nightly or hand-started heavy run on `main` has passed, with a comment naming that run and the evidence; if the owner holds it open and marks it `held-for-owner` after a nightly or hand-started heavy run on `main` has passed (the gate reads that label), it blocks only releases, not commits; a `Fixes #N` for another failure on the same issue still closes it, and so does the E-88 re-close that restores such a close, and §3.9.2 (every check job on the exact commit and the latest heavy run on `main`) still blocks a release; every other failure is a repository cause (§3.9.1) |
 | E-98 | No heavy run exists on `main`, or a triggered nightly/manual heavy run is still missing 15 minutes after dispatch | The agent dispatches one run, once, and tells the owner; a run waiting behind another is not missing; if the dispatched run has not appeared 15 minutes later, nothing more is dispatched and the owner is told again; a run that exists but has not finished by the Tier 3 hard stop gets one owner alert naming it, and nothing is dispatched; `main` stays red meanwhile |
 | E-99 | An unpushed commit cannot be pushed: Tier 2 or the push check refuses it, or `main` turned red and it is not the fix | The pre-push hook refuses it (verify-push, the freeze step, or Tier 2), the agent makes no new commit, keeps the work, and tells the owner, who decides what happens to the commit |
 | E-100 | A changed path differs from `engine_cuda/` only in letter case, such as `Engine_CUDA/k.cu` | It needs the MISRA review too, because Windows reads both as one folder |
-| E-101 | A changed path cannot be trusted (for example `ENGINE~1/k.cu`, a Windows short name for `engine_cuda/`), a change has more than 20,000 paths, or its paths are not known | All 44 skills and the MISRA review are needed; past 20,000 the paths are not checked one by one, so the check stays bounded |
-| E-102 | A tag push re-checks every commit since the receipt baseline, and the older ones carry receipts from an older gate version | A commit at or before the receipt-format baseline is checked by its own older rule: A1A6 needs the records its frozen path rules need (`skill_scope_a1a6.go`), A1A5 needs all 43 records with tree and wave, A1A4 needs all 42 records with tree and wave, A1A3 needs all 42 records with the older need set and may omit both the tree and the wave or carry both, never only one, and A1A2 or earlier needs the 18; a later commit with such a receipt is stale and is signed again; a missing or bad baseline counts no commit as old |
-| E-103 | A local `info/grafts` or `shallow` file exists, or a commit-graph file claims other parents, so Git may read other or fewer parents for a commit | The pushed commit's change is treated as not known (all 44 skills and the MISRA review are needed), the receipt-format baseline counts no commit as old, and the commit and the push are refused until the file is removed; every Git call the gate makes runs with the commit-graph file off |
+| E-101 | A changed path cannot be trusted (for example `ENGINE~1/k.cu`, a Windows short name for `engine_cuda/`), a change has more than 20,000 paths, or its paths are not known | All 52 skills and the MISRA review are needed; past 20,000 the paths are not checked one by one, so the check stays bounded |
+| E-102 | A tag push re-checks every commit since the receipt baseline, and the older ones carry receipts from an older gate version | A commit at or before the receipt-format baseline is checked by its own older rule: A1A8 needs the records its frozen rules need (48 skills and 10 canaries), A1A7 needs the records its frozen domain rules need (44 skills and 6 canaries), A1A6 needs the records its frozen path rules need (`skill_scope_a1a6.go`), A1A5 needs all 43 records with tree and wave, A1A4 needs all 42 records with tree and wave, A1A3 needs all 42 records with the older need set and may omit both the tree and the wave or carry both, never only one, and A1A2 or earlier needs the 18; a later commit with such a receipt is stale and is signed again; a missing or bad baseline counts no commit as old |
+| E-103 | A local `info/grafts` or `shallow` file exists, or a commit-graph file claims other parents, so Git may read other or fewer parents for a commit | The pushed commit's change is treated as not known (all 52 skills and the MISRA review are needed), the receipt-format baseline counts no commit as old, and the commit and the push are refused until the file is removed; every Git call the gate makes runs with the commit-graph file off |
 | E-104 | `git commit --amend` adds a small edit to an unpushed commit that changed `engine_cuda/` | The commit check sees only the edit; the push check compares with the real parent, needs the MISRA review, and refuses a receipt without it |
 | E-105 | A local `diff.ignoreSubmodules` setting or a `.gitmodules` `ignore` line would hide a submodule pointer change | The gate asks Git to list every submodule change, so the path still counts |
 | E-106 | The owner approves a new version of a skill file after commits that used the old version were made | A later tag push re-checks those commits with the retired hash from the history list; a commit made after the re-pin with the old version is refused, even if a local tracking ref is moved onto it; a line whose `upto=` commit is gone counts for nothing and blocks no push |
@@ -2949,11 +4115,44 @@ receipt records the review run and session IDs so a human can audit it.
 | E-149 | A stray edit or untracked file sits in an agent's clone, inside or outside its claims, when it stages its commit | `lm-coord verify-staged` refuses the commit naming the file, because the gate run needs the tree to equal the index (REQ-00-139) |
 | E-150 | An agent sends requests under another agent's name, such as the coordinator's, to claim a protected path | The board cannot tell, because every agent shares one user and one token; the change is still refused at commit by the gate pins, the owner's written yes, and the reviews (REQ-00-137) |
 | E-151 | Two agents finish at the same time and both want to commit | Each works in its own clone, so neither has the other's edits in its tree; they commit one after the other under the commit lock, and the second rebases onto the first before its gate run (REQ-00-139) |
-| E-152 | A `.cache` link points somewhere other than the main checkout's `.cache`, or sits in a folder that is not a clone | The gate refuses it as today, so the one cache root and its 4,000,000,000-byte cap cannot be split or escaped (REQ-00-139, ADR-0003) |
+| E-152 | A `.cache` link points somewhere other than the main checkout's `.cache`, or sits in a folder that is not a clone; an accepted clone link is used by Tier 2 | The gate refuses a bad link, so the one cache root and its 4,000,000,000-byte cap cannot be split or escaped; Tier 2 resolves an accepted link once to its real folder for `TMPDIR`, `TMP`, `TEMP`, `GOTMPDIR`, and `GIT_CEILING_DIRECTORIES` (REQ-00-139, ADR-0003) |
 | E-153 | The acting coordinator's usage limit runs out mid-queue | After 20 minutes of silence the next listed live agent leads, adds tasks, and handles protected-path tasks (with the owner's yes); its unfinished claim frees after 15 minutes; when it returns it leads again (REQ-00-140) |
 | E-154 | An agent is set up with another board address or vault | It would start or reach a second, separate board and could claim paths another agent holds; the join instructions and `coord-clone.sh` never set an address or vault, so every agent uses the defaults and one board (REQ-00-140) |
 | E-155 | Several clones each build `buck-out/` or `ui/node_modules/` once those exist | Each gate run counts the shared `.cache` plus its own checkout's output folders against the 4,000,000,000-byte cap, so the shared cache stays under it; the per-clone output folders are bounded per clone, not together, until Baby Step 4b moves them under the shared root (REQ-00-013, REQ-00-139) |
 | E-156 | The board runs for months: hundreds of finished tasks, long notes, a full log | Finished tasks past the newest 64 and notes past their budgets drop by themselves; a save over 32 MiB is refused and undone with a fix; every reply fits the 33 MiB client cap, so `verify-staged` and the board view keep working (REQ-00-137) |
+| E-157 | A change touches only a plain document, so no domain reviewer wakes | All 14 canary reviewers (the six core canaries plus the eight mandatory canary skills) still run in the canary wave and must each `PASS`; a receipt without one is refused, naming it (REQ-00-141, REQ-00-164, TC-243) |
+| E-158 | A long step is still making progress when it reaches its hard limit | With `WATCH_MAX` set, it gets more time up to that cap only when its log was written in the last `WATCH_RECENT` seconds (60 by default, above the 30 s Tier 2 heartbeat), and the watchdog's own `WATCH EXTEND` line never counts as progress, so a step silent before its hard limit stops there (124); a stall still stops it at the idle limit, and a stopped step resumes from its checkpoint in smaller batches; a limit is never a pass; the pre-push Tier 2 run gets one retry with 2 shards after a watchdog stop, and a second stop fails the push (§3.1) (REQ-00-142, TC-244) |
+| E-159 | An edit script pastes a large block of a Markdown file twice, as in L-016 | The commit gate refuses a staged Markdown file that holds the same block of 40 lines, with at least 10 different non-blank lines, twice without overlap, and `CheckMarkdownDuplicates` scans the full tracked tree in `CheckCI` and `CheckFull` even when `idx.Entries` is empty (`TestMarkdownDuplicatesCIAndFull`) (REQ-00-143, TC-245) |
+| E-160 | A script or config names a machine-specific drive path such as `D:\data` | The commit gate refuses it in code, scripts, and configs; tests and Markdown may name drive paths; user paths stay refused everywhere (REQ-00-144, TC-246) |
+| E-161 | A test waits a fixed time for something to happen | The commit gate refuses a `time.Sleep` that no loop encloses in a Go test; a test waits for a condition in a loop with a deadline (REQ-00-145, TC-247) |
+| E-162 | A private name is hidden under an encoding the plain scan cannot see, or a file holds a huge encoded blob or an oversized or out-of-range punycode label | The commit gate scans tokens matching `[A-Za-z0-9+/=_%&#;.\\-]{8,}` (8-byte minimum) up to `maxDecodeLen = 4096` bytes, silently skipping tokens longer than 4096 bytes; decodes one layer (URL, HTML, JS escape, base64, punycode with lookalike folding, bounding punycode output at 4096 runes and `utf8.MaxRune`); and refuses a match without printing the name (REQ-00-146, TC-248) |
+| E-163 | A commit message is not Conventional Commits, is too long, or has no sign-off | The commit-msg hook refuses it before the freeze check, with a plain fix (REQ-00-147, TC-249) |
+| E-164 | A workflow calls a reusable workflow of this repository | A plain `./.github/...` path needs no SHA, because the same commit holds it and the owner pins it by hash; any other unpinned `uses:` is refused (REQ-00-148, TC-250) |
+| E-165 | A secret, a vulnerable dependency, a disallowed licence, or a dead link reaches `main` | The nightly heavy run's `scans` job fails, which opens a `ci-failure` issue and freezes work until a fix lands; the secret is never printed (REQ-00-149 to REQ-00-152, TC-251 to TC-253) |
+| E-166 | A docs checker binary is missing, swapped, or crashes | The commit gate fails closed and names `scripts/docs-tools.sh`; it never passes a doc it did not check (REQ-00-154, TC-255) |
+| E-167 | Branch protection on `main` is switched off, a self-hosted runner is added, or a CODEOWNERS file appears | `lm-gate github-settings` names each problem and exits 1; the release step runs it, and a read failure blocks the release (REQ-00-156, TC-256) |
+| E-168 | A spec cites a test case that was renamed or never written, or a requirement loses its test | The commit gate refuses the staged spec at the line of the broken row (REQ-00-157, TC-257) |
+| E-169 | A push run on `main`, or the weekly run, of `ci.yml` or `security.yml` fails | The `push-checks.yml` report job opens or updates one `ci-failure` issue per failed workflow, labelled `push`; `main` is red and frozen until the fix lands, as for a heavy job (§3.9.1); a pull request run never opens an issue |
+| E-170 | A change adds a `.gitleaksignore` in a folder, an `osv-scanner.toml`, or a gitleaks inline allow marker to hide a finding | The commit gate refuses it at its path and line; if one reaches `main` some other way, the nightly scan refuses a suppression file before it installs a tool and runs gitleaks with `--ignore-gitleaks-allow`, so the hidden finding still fails the run (REQ-00-159, TC-259, TC-260) |
+| E-171 | A fork pull request adds a comment that switches Vale off, or deletes a Vale style, where CI runs no docs checker | CI refuses the comment and the deletion without the binaries; a full sweep also finds an old comment already on `main` (REQ-00-160, TC-261) |
+| E-172 | A change edits `.vale.ini` or a Vale style to weaken the rules without the owner | The owner pin check refuses the file until the owner re-pins it with `scripts/pin-gate.sh` (REQ-00-161, TC-262) |
+| E-173 | A newer push lands while a push or heavy run is still queued | Each push run has its own concurrency group and heavy runs have none, so GitHub cancels nothing and no `ci-failure` issue opens with no repository cause (REQ-00-162, TC-263) |
+| E-174 | `scripts/heavy-report.sh` fails inside the `push-checks.yml` report job | The plain fallback step opens "[CI] Push job failed: report", so a failed push check never goes unreported (REQ-00-163, TC-264) |
+| E-175 | A thin, truncated, or one-line spec is committed (or was committed earlier), and a later commit touches only code or docs, not `specs/` | Every commit, push, and release is blocked until the spec is rewritten to full depth, because the commit gate loads and checks every tracked `specs/` file on every commit; the refusal names the file and the failed floor; a draft enters `specs/` only through a commit that passes in full (REQ-00-164, TC-265) |
+| E-176 | A change adds or deepens a requirement (a REQ row, or a §3 design line whose citation of a REQ ID is added or whose §3 words for that REQ ID grow) with no changed code, test, or contract path naming the ID as a whole token and no build step named in `docs/build-plan.md` | Blocked at commit and sign (not in CI), naming the REQ ID and the missing code, test, contract, or build-plan step; a matching change or a `docs/build-plan.md` step passes; the requirement cannot land ahead of its code without a named build step (REQ-00-164, TC-266) |
+| E-177 | A receipt or release has no `spec-depth-review` `PASS` record, including for a change that touches no `specs/` file | Refused, naming `spec-depth-review`; the skill is needed on every change and release whatever the paths, cannot be dropped as out of domain, and uses the strong model (REQ-00-164, TC-267) |
+| E-178 | The review pack or `lm-gate needed --paths` omits a tracked `specs/` file, or the change list is unknown | The pack holds every tracked `specs/` file in full in the whole-tree `files/` export, and `specs-files.txt` names them all; `spec-depth-review` lists every tracked `specs/` file plus every changed path, or `*` when the change list is unknown; the other canaries still read the whole change as `*` (REQ-00-164, TC-268) |
+| E-179 | Old code written before REQ-00-165, or a code file renamed without its row | Blocked like new code: the unmapped file and the stale row are both named; nothing is grandfathered |
+| E-180 | A code file is mapped by rows in two different specs | Blocked at the second row; one file has one owning row |
+| E-181 | A source row looks right but names a patent, paper, or page that does not exist or does not say what the row claims | The shape check passes it; `spec-depth-review` checks it against the research record or the official page and returns `BLOCK` when it cannot confirm it |
+| E-182 | A requirement about an algorithm or tool behaviour cites only an owner decision | `spec-depth-review` returns `BLOCK`: a method needs a `patent`, `paper`, or `doc` source as well |
+| E-183 | A spec or code file was committed empty long before this change | Blocked on the next commit by its empty blob ID, without reading the file (REQ-00-168) |
+| E-184 | A file is cut off but still looks finished (a section with no body, a stub) | The machine check may pass it; `unfinished-work-review` returns `BLOCK` (REQ-00-167, REQ-00-168) |
+| E-185 | An agent marks a task done after running only part of the tests, or gives another tree's hash | Refused: only a signed full Tier 2 stamp for the exact staged tree counts; the task stays claimed. The board cannot read another clone's index, so it checks that a signed stamp exists for the tree hash given; the commit gate checks the real staged tree again before any commit (REQ-00-169) |
+| E-186 | The board server starts without the stamp check, or the vault key is missing | Every done is refused with the plain reason; nothing is marked done (REQ-00-169) |
+| E-187 | A Tier 2 run is stopped by `INT`, `TERM`, or `HUP`, or killed by `SIGKILL` before its exit trap and leaves its run folder (with read-only `.git` objects) or is writing `.cache/go-shards/times.txt` | `INT`, `TERM`, and `HUP` exit `130`, `143`, and `129` through the `EXIT` cleanup, which stops `$HB` and `$SHARDS`, closes fd 9, and removes `$WORK` (`TestTier2SignalStopsHeartbeatAndCleansWork` in `internal/gate/tier2_run_test.go`); updated shard timings are staged to `.times.$$.part` and renamed atomically with `mv -f`; if `SIGKILL` skips the trap, the `.git` copy is made writable as soon as it is made so the cache prune can remove it, and the next Tier 2 run removes any `tier2.*` run folder older than one hour (REQ-00-114, TC-140) |
+| E-188 | Two concurrent failing CI or heavy runs race past the empty `gh issue list` check and both call `gh issue create` for the same job title | `create_issue_dedup` in `scripts/heavy-report.sh` extracts the created issue number from the returned URL (returning 0 without re-listing when empty or non-numeric), re-lists `ci-failure` issues with that exact title, picks the lowest issue number as the winner, closes any higher-numbered duplicate with `--comment "Duplicate of #$lowest (created concurrently)."`, removes its `ci-failure` label with `gh issue edit`, and falls through to view, reopen if eligible under `E-88`, and comment on the lowest-numbered winner (`TestHeavyReportConcurrentDuplicateIssueDedup` in `internal/gate/ci_report_test.go`, `TC-258`, `REQ-00-116`, `REQ-00-158`) |
+| E-189 | Two `scripts/review-sync.sh` runs create issues for the same `[$id]` concurrently, `gh issue create` prints empty or non-numeric output, or `INT`/`TERM`/`HUP` interrupts the run | The lowest issue number wins and is updated/closed/reopened while higher duplicates are closed with `review` removed; empty or non-numeric URLs and `gh` failures return exit 1; signals exit `130`/`143`/`129` and remove `.cache/tmp/review-sync.*` (TC-281) |
 
 ## 6. BDD scenarios
 
@@ -2981,7 +4180,7 @@ fallback runs.
 
 **BDD-05: A missing receipt.**
 Given a developer stages a code change without a receipt that has
-every needed skill (up to all 44 skills),
+every needed skill (up to all 52 skills),
 When the commit gate runs,
 Then the commit is blocked with "no review receipt for this tree".
 
@@ -3017,7 +4216,7 @@ button remains disabled.
 Given slice 2 of the untrusted-input procedure exists (§3.2.1), and a
 maintainer fetches a PR head into a bare scratch repository and checks
 it with `--no-compile`,
-When the local skill gate (all 44 skills) passes with the vault key
+When the local skill gate (all 52 skills) passes with the vault key
 and the owner gives a written yes,
 Then the tree is adopted, the gated content is committed to `main`,
 the PR is closed with the new commit, and no other branch exists.
@@ -3029,10 +4228,10 @@ Then every step works, the vault survives, and no child process remains
 after stop.
 
 **BDD-13: Reviewers start in two waves.**
-Given the 6 canary reviewer skills must run first,
+Given the 14 canary reviewer skills must run first,
 When the review starts,
-Then all 6 start at once, read only, and run no tests; the required
-follow-on reviewers (up to the other 32) start only after all six PASS
+Then all 14 start at once, read only, and run no tests; the required
+follow-on reviewers (up to the other 32) start only after all fourteen PASS
 on the same tree; each cites the Tier 1 and Tier 2 results as its test
 evidence.
 
@@ -3149,12 +4348,12 @@ Given a staged change to `docs/user-manual.md`,
 And a review file missing `documentation-review` at `PASS`,
 When the author signs the tree,
 Then signing is refused, naming `documentation-review` and why it is needed,
-And when all 14 needed skills (and up to all 44 skills on fail-closed
+And when all 22 needed skills (and up to all 52 skills on fail-closed
 changes) pass, the tree is signed, and the commit and the push are
 allowed.
 
 **BDD-30: A docs change scopes push mode while heavy runs stay nightly.**
-Given a change touching only `specs/03-corpus-and-index.md`,
+Given a change touching only `specs/07-corpus-ingest.md`,
 When `lm-gate heavy-scope push` runs,
 Then the scope is "scoped" with no package,
 And a change touching `scripts/tier2.sh` produces "full",
@@ -3222,8 +4421,9 @@ Given a change to `internal/gate/objects.go` and `docs/user-manual.md`,
 When `lm-gate needed` and `needed --paths` run,
 Then `security-review` reads the Go file, `documentation` reads the
 manual and the Go file's doc comments, `operator-ux-review` reads the
-manual, no UI, API, or database reviewer is woken, and the six canaries
-read the whole change.
+manual, no UI, API, or database reviewer is woken, and the fourteen
+canaries read the whole change, with `spec-depth-review` reading every
+tracked `specs/` file as well.
 
 **BDD-40: A hung background step is stopped with a plain reason.**
 Given an agent starts a long test run as
@@ -3275,6 +4475,175 @@ Then OpenCode becomes the acting coordinator with a board note, adds
 the next queue tasks, and keeps committing, and when Claude calls
 again the role returns to Claude (REQ-00-140, TC-240, E-153).
 
+**BDD-47: A thin committed spec blocks every change.**
+Given a one-line or truncated spec was committed in `specs/`, and a
+later change touches only `docs/other.md`,
+When the commit gate runs,
+Then the commit is blocked, naming the spec and its failed floor,
+because the gate loads and checks every tracked `specs/` file on every
+commit, until the spec is rewritten and passes in full (REQ-00-164,
+TC-265, E-175).
+
+**BDD-48: A spec change needs the code or a build-plan step.**
+Given a change adds or changes a REQ row, or adds §3 design words citing a REQ ID,
+When no code, test, or contract in the same change names that REQ ID
+as a whole token and `docs/build-plan.md` names no build step for it,
+Then the commit is blocked at commit and sign, naming the REQ; a
+matching code, test, or contract change or the build-plan step lets it
+pass (REQ-00-164, TC-266, E-176).
+
+**BDD-49: Code with no in-depth spec is blocked, however old.**
+Given a tracked code file that no spec code-map row names,
+When any commit, full check, or sign runs, even one that does not touch
+that file,
+Then the gate blocks and names the file; adding one row in the owning
+spec with the file, a traced requirement, and six or more words lets it
+pass (REQ-00-165, TC-269, E-179).
+
+**BDD-50: Every requirement cites a real source.**
+Given a spec requirement with no source row, or only a row whose
+identifier is badly shaped,
+When the gate checks the spec,
+Then it blocks and names the requirement; a row citing a valid patent,
+paper, documentation page, or owner decision with eight or more own
+words lets it pass, and `spec-depth-review` still blocks a source it
+cannot confirm (REQ-00-166, TC-271, E-181).
+
+**BDD-51: The quality canaries always run.**
+Given any change, even a one-word typo fix in a doc,
+When the needed skills are listed and the receipt is signed,
+Then `consistency-review`, `worked-example-review`, and
+`unfinished-work-review` are needed on the strong model, and a receipt
+without a `PASS` from each is refused, naming it (REQ-00-167, TC-277).
+
+**BDD-52: A cut-off file blocks.**
+Given a spec whose last line is `| E-08-041 | A page with`, or a code
+file committed empty a month ago,
+When the gate checks the tree,
+Then it blocks and names the file; a whole spec ending in a sentence
+passes (REQ-00-168, TC-273, TC-275, E-183).
+
+**BDD-53: Done needs a full test pass.**
+Given an agent whose claimed task has no full passing Tier 2 run on its
+staged tree,
+When it calls `coord_done`,
+Then the board refuses and the task stays claimed; after
+`scripts/tier2.sh` passes and signs a stamp for that tree, the same
+done is kept with a note naming the tree (REQ-00-169, TC-276, E-185).
+
+**BDD-54: Mandatory canary reviewers cannot be skipped.**
+Given a developer stages a plain documentation change and signs a
+receipt missing one of `best-practices-review`, `tech-debt-review`,
+`stability-review`, `reuse-before-build`, or `spec-depth-review`,
+When the commit gate checks the receipt,
+Then the commit is refused, naming the missing skill as a mandatory
+canary on every change (REQ-00-141, TC-243, TC-267, E-157, E-177).
+
+**BDD-55: Progressing jobs extend and pre-push Tier 2 retries once.**
+Given `scripts/watch-run.sh` runs with `WATCH_MAX` above its hard
+limit and a command keeps writing within `WATCH_RECENT` seconds,
+When the hard limit is reached,
+Then it prints `WATCH EXTEND` and lets the run finish up to
+`WATCH_MAX` while still stopping a silent stall at the idle limit, and
+the pre-push hook retries Tier 2 once with two shards after a watchdog
+stop (REQ-00-142, TC-244, TC-280, E-158).
+
+**BDD-56: Repeated Markdown blocks are refused.**
+Given a developer stages a Markdown file holding the same 40-line block
+with at least 10 different non-blank lines twice without overlap,
+When the commit gate runs,
+Then it refuses the commit and names the line where the copy starts and
+`L-016` (REQ-00-143, TC-245, E-159).
+
+**BDD-57: Drive paths in code and unenclosed test sleeps are refused.**
+Given a developer stages an absolute drive path in Go code, a Bash
+script, or a YAML config, or stages a Go test with a fixed `time.Sleep`
+outside any loop or inside a goroutine closure in a loop,
+When the commit gate runs,
+Then it refuses both with their line numbers, while drive paths in
+tests or Markdown and polling sleeps inside a loop pass (REQ-00-144,
+REQ-00-145, TC-246, TC-247, E-160, E-161).
+
+**BDD-58: Encoded private deny-list names are refused without printing them.**
+Given a developer stages text hiding a private deny-list name under one
+layer of URL percent-encoding, HTML entities, JS escapes, base64, or
+punycode lookalike folding up to 4096 bytes,
+When the commit gate runs,
+Then it decodes the token and refuses the commit without printing the
+private name (REQ-00-146, TC-248, E-162).
+
+**BDD-59: Bad or unsigned commit messages are refused.**
+Given a developer writes a commit message whose subject breaks
+Conventional Commits, is over 72 characters, starts with `#`, or lacks a
+`Signed-off-by` line,
+When `scripts/hooks/commit-msg.sh` runs,
+Then the commit is refused before the freeze check with a plain fix
+(REQ-00-147, TC-249, E-163).
+
+**BDD-60: Unpinned remote actions are refused while clean local ones pass.**
+Given a workflow uses `./.github/workflows/check.yml` with no SHA, and
+another workflow uses a remote action without a SHA or a local path with
+`..` or a variable,
+When the commit gate checks workflows,
+Then the clean local path passes and the unpinned remote or unsafe local
+path is refused (REQ-00-148, TC-250, E-164).
+
+**BDD-61: Heavy scans check secrets, lockfiles, licences, links, hooks, and test diffs.**
+Given `heavy.yml` calls its `scans` job on GitHub Actions,
+When `scripts/heavy-scan.sh`, `scripts/heavy-hookmut.sh`, and
+`scripts/heavy-diff.sh` run,
+Then pinned gitleaks, osv-scanner, CycloneDX SBOM licence checking,
+SHA-256-pinned lychee, 95% hook mutation, and base-versus-candidate test
+diffing all run and fail closed on any finding, missing lockfile,
+disallowed licence, pin mismatch, or failing test (REQ-00-149,
+REQ-00-150, REQ-00-151, REQ-00-152, REQ-00-153, TC-251, TC-252, TC-253,
+TC-254, E-165).
+
+**BDD-62: Pinned docs tools check staged Markdown with tracked stand-ins.**
+Given a developer stages a Markdown edit linking to a tracked unchanged
+file while the pinned `rumdl` and `Vale` binaries match their pins,
+When the commit gate checks docs,
+Then it builds empty stand-ins for tracked targets, runs both pinned
+checkers, and fails closed if either binary is missing or changed
+(REQ-00-154, REQ-00-155, TC-255, TC-279, E-166).
+
+**BDD-63: Repository settings and workflow concurrency rules are checked.**
+Given `main` allows force-push or lacks protection, a `CODEOWNERS` file
+appears, or a push or heavy workflow sets a concurrency group,
+When `lm-gate github-settings` and the workflow gate checks run,
+Then each problem is named and refused, while pull request runs of
+`ci.yml` keep their shared concurrency group (REQ-00-156, REQ-00-162,
+TC-256, TC-263, E-167, E-173).
+
+**BDD-64: Spec trace tables must be complete and consistent.**
+Given a staged spec has a requirement with no test case, a cited test or
+edge case with no row, or a duplicate ID row,
+When the commit gate checks trace tables,
+Then it refuses the staged spec at the line of the broken row
+(REQ-00-157, TC-257, E-168).
+
+**BDD-65: Failed push checks freeze main and have a fallback report step.**
+Given a push or weekly run of `ci.yml` or `security.yml` fails on
+`main`,
+When `push-checks.yml` runs its report job,
+Then `scripts/heavy-report.sh` opens or updates one `ci-failure` issue
+per failed workflow (keeping the lowest issue number on a race), and if
+that script fails, a plain fallback step opens
+`"[CI] Push job failed: report"` (REQ-00-158, REQ-00-163, TC-258,
+TC-264, E-169, E-174, E-188).
+
+**BDD-66: Scanner and docs suppressions and unpinned docs configs are refused.**
+Given a change adds a `.gitleaksignore` or other scanner suppression
+file, uses the case-insensitive `gitleaks` inline allow marker
+(`gitleaks` followed by `:allow`) in any text file, adds an HTML comment
+opening with `vale`, `rumdl-`, or `markdownlint-` (case ignored) in
+Markdown, or deletes or edits `.rumdl.toml`, `.vale.ini`, or `.vale/`
+without an owner pin,
+When the commit gate or `scripts/heavy-scan.sh` runs,
+Then the suppression, deletion, or unpinned config edit is refused at
+its path and line (REQ-00-159, REQ-00-160, REQ-00-161, TC-259, TC-260,
+TC-261, TC-262, E-170, E-171, E-172).
+
 ## 7. Clean-room implementation notes
 
 - The gate rules are derived from the owner's instructions and the old
@@ -3307,8 +4676,11 @@ again the role returns to Claude (REQ-00-140, TC-240, E-153).
   checked in-process with the standard library. The gate links only
   the Go standard library (BSD-3-Clause), including `go/format`,
   `go/parser`, `go/ast`, `go/build`, and `go/build/constraint`; no
-  third-party Go module is linked. The dependency-license
-  check is planned.
+  third-party Go module is linked. The Go CycloneDX SBOM and
+  allowed-licence check (`scripts/heavy-scan.sh sbom`,
+  `heavy-scans.yml`, `REQ-00-151`) is built and enforced at Tier 3,
+  while Rust (`cargo deny`), TypeScript licence checks, and full
+  release-gate blocking remain planned.
 - The Rust, CUDA, and build-tool rules come from the owner decisions
   in ADR-0001 to ADR-0011 and from the public documentation of each
   tool. No text was copied from another project's gate. The tools are
@@ -3357,15 +4729,417 @@ again the role returns to Claude (REQ-00-140, TC-240, E-153).
   names were taken; no SDK or server code was copied, and the server
   uses the Go standard library only.
 
+### Sources
+
+Every requirement cites at least one source (REQ-00-166). Each row says
+in our own words what the rule takes from the source; no source text
+is copied. Papers: Jia and Harman 2011 (mutation testing survey),
+Holzmann 2006 (Power of 10), Gotel and Finkelstein 1994 (requirements
+traceability), Saltzer and Schroeder 1975 (protection of information),
+Parnas 1972 (decomposing systems into modules), Sadowski et al. 2018
+(modern code review at Google), Fagan 1976 (design and code
+inspections), Graham 1969 (multiprocessing timing anomalies), Gray and
+Cheriton 1989 (leases), Baker 1995 (finding duplication), and Broder
+1997 (shingling resemblance).
+
+| ID | Kind | Identifier | Requirements | What we used |
+|---|---|---|---|---|
+| SRC-00-001 | decision | CLAUDE.md | REQ-00-001 | Hard law 7 and section 13 fix one long-lived upstream branch named main for trunk-based work |
+| SRC-00-002 | doc | `https://git-scm.com/docs/git-branch` | REQ-00-001 | Git branch documentation describes how branches are created and listed, which the one-branch rule restricts |
+| SRC-00-003 | decision | docs/adr/0020-nightly-heavy-ts-mutation-parallel-workers-and-v1-issues.md | REQ-00-002 | Owner decision for parallel disjoint workers on main, amended for the subagent cap and outside clones |
+| SRC-00-004 | decision | CLAUDE.md | REQ-00-002 | Sections 2 and 14 state the cap of 8, max 32, one writer per file, workflows, and locks |
+| SRC-00-005 | doc | `https://git-scm.com/docs/git-worktree` | REQ-00-002 | Git worktree documentation defines the linked worktree feature that this rule bans in favour of clones |
+| SRC-00-006 | decision | CLAUDE.md | REQ-00-003 | Section 13.1 says a pull request is input only and the GitHub merge button stays disabled |
+| SRC-00-007 | doc | `https://docs.github.com/en/pull-requests` | REQ-00-003 | GitHub pull request documentation describes the merge flow that the project chooses never to use |
+| SRC-00-008 | decision | CLAUDE.md | REQ-00-004 | Section 13.1 limits CI on pull requests to non-secret checks such as encoding, geometry, license, tests |
+| SRC-00-009 | doc | `https://docs.github.com/en/actions` | REQ-00-004 | GitHub Actions documentation covers workflow triggers and secret handling that keep fork runs secret-free |
+| SRC-00-010 | decision | docs/adr/0021-untrusted-input-procedure.md | REQ-00-005 | Owner procedure for untrusted input, built in slices, before a maintainer gates fork content locally |
+| SRC-00-011 | decision | CLAUDE.md | REQ-00-005 | Section 13.1 says the maintainer re-runs the full 52-skill gate locally with the vault key |
+| SRC-00-012 | decision | CLAUDE.md | REQ-00-006 | Section 13.1 closes each fork PR with a refusal note now and a main commit note later |
+| SRC-00-013 | decision | docs/adr/0021-untrusted-input-procedure.md | REQ-00-006 | Owner decision that fork pull requests stay refused until the slice for their kind is built |
+| SRC-00-014 | decision | CLAUDE.md | REQ-00-007 | Hard law 3 bans PowerShell files and commands and makes Bash the only shell language |
+| SRC-00-015 | decision | docs/adr/0010-wsl-is-banned.md | REQ-00-007 | Owner decision that Bash on Windows means Git Bash, supporting the single-shell policy |
+| SRC-00-016 | decision | CLAUDE.md | REQ-00-008 | Hard law 4 bans Python, Java, Gradle, Bazel, Dagger, and any container runtime from the repository |
+| SRC-00-017 | decision | docs/adr/0007-dagger-stays-banned.md | REQ-00-008 | Owner decision keeping Dagger and container-based pipelines out of the build |
+| SRC-00-018 | decision | CLAUDE.md | REQ-00-009 | Hard law 4 allows PHP only inside wp-plugin and xenforo-addon folders |
+| SRC-00-019 | decision | CLAUDE.md | REQ-00-010 | Hard law 2 requires UTF-8 without byte-order mark and Unix LF line endings |
+| SRC-00-020 | doc | `https://datatracker.ietf.org/doc/html/rfc3629` | REQ-00-010 | RFC 3629 defines UTF-8 encoding and notes the byte-order mark signature the gate rejects |
+| SRC-00-021 | doc | `https://git-scm.com/docs/gitattributes` | REQ-00-010 | Gitattributes documentation explains text eol handling used to keep LF line endings |
+| SRC-00-022 | decision | CLAUDE.md | REQ-00-011 | Hard law 1 caps code, scripts, configs at 400 lines, 60-line functions, 80-character lines |
+| SRC-00-023 | doc | `https://google.github.io/styleguide/` | REQ-00-011 | Google style guides motivate short functions and limited line length for readable code |
+| SRC-00-024 | decision | CLAUDE.md | REQ-00-012 | Hard law 1 exempts Markdown docs from line and length limits, keeping only the read guard |
+| SRC-00-025 | decision | docs/adr/0003-one-cache-root-4gb-7-day-prune.md | REQ-00-013 | Owner decision for one cache root with a hard cap of 4,000,000,000 bytes |
+| SRC-00-026 | decision | CLAUDE.md | REQ-00-013 | Hard law 8 makes agent clones link their cache to the main checkout so one root remains |
+| SRC-00-027 | doc | `https://pkg.go.dev/cmd/go` | REQ-00-013 | Go command documentation describes GOCACHE and related variables used to redirect tool caches |
+| SRC-00-028 | decision | docs/adr/0003-one-cache-root-4gb-7-day-prune.md | REQ-00-014 | Owner decision that files older than seven days are pruned automatically from the cache root |
+| SRC-00-029 | decision | CLAUDE.md | REQ-00-014 | Hard law 8 and section 11.3 repeat the seven-day prune and skip locked units |
+| SRC-00-030 | decision | CLAUDE.md | REQ-00-015 | Hard law 6 and section 12 forbid committing keys, tokens, account IDs, or machine paths |
+| SRC-00-031 | doc | `https://cwe.mitre.org/data/definitions/798.html` | REQ-00-015 | CWE-798 describes the weakness of hard-coded credentials that the secret check prevents |
+| SRC-00-032 | decision | CLAUDE.md | REQ-00-016 | Section 12 requires placeholders instead of real domains or site names, with one README exception |
+| SRC-00-033 | decision | docs/adr/0008-readme-badges-name-the-public-repo.md | REQ-00-016 | Owner decision allowing only README badge URLs to name the public repository |
+| SRC-00-034 | doc | `https://datatracker.ietf.org/doc/html/rfc2606` | REQ-00-016 | RFC 2606 reserves example domain names suitable as safe placeholders in documentation |
+| SRC-00-035 | decision | CLAUDE.md | REQ-00-017 | Hard law 5 sets Apache-2.0 for the whole repository including all three plugins |
+| SRC-00-036 | doc | `https://www.apache.org/licenses/LICENSE-2.0` | REQ-00-017 | Apache License 2.0 text and appendix give the header boilerplate applied to source files |
+| SRC-00-037 | decision | CLAUDE.md | REQ-00-018 | Hard law 5 keeps the project Apache-2.0, so copyleft and non-commercial licences are excluded |
+| SRC-00-038 | doc | `https://www.apache.org/legal/resolved.html` | REQ-00-018 | Apache third-party licence policy lists GPL, AGPL, SSPL, and non-commercial licences as incompatible |
+| SRC-00-039 | decision | CLAUDE.md | REQ-00-019 | Section 11.3 requires 100 percent of tests to pass at push time |
+| SRC-00-040 | doc | `https://pkg.go.dev/testing` | REQ-00-019 | Go testing package documentation defines how tests run, fail, and report results |
+| SRC-00-041 | decision | CLAUDE.md | REQ-00-020 | Section 11.3 sets at least 95 percent statement coverage at push time |
+| SRC-00-042 | doc | `https://go.dev/doc/build-cover` | REQ-00-020 | Go cover documentation explains statement coverage measurement used for the 95 percent threshold |
+| SRC-00-043 | decision | docs/adr/0020-nightly-heavy-ts-mutation-parallel-workers-and-v1-issues.md | REQ-00-021 | Owner decision for Tier 3 mutation testing nightly and on release across Go, Rust, TypeScript |
+| SRC-00-044 | paper | doi:10.1109/TSE.2010.62 | REQ-00-021 | Jia and Harman survey defines mutation analysis and mutation score that the 95 percent bar uses |
+| SRC-00-045 | doc | `https://mutants.rs/` | REQ-00-021 | cargo-mutants documentation describes Rust mutation runs and job parallelism control |
+| SRC-00-046 | decision | CLAUDE.md | REQ-00-022 | Hard law 10 and section 11.3 ban suppressions, skipped tests, and lowered gates outright |
+| SRC-00-047 | doc | `https://doc.rust-lang.org/rustc/lints/levels.html` | REQ-00-022 | Defines lint levels and allow attributes, the suppression mechanism the gate refuses to accept |
+| SRC-00-048 | decision | docs/adr/0005-lefthook-replaces-githooks.md | REQ-00-023 | Bypass guards refuse skip, only, LEFTHOOK switches, and stray core.hooksPath writes |
+| SRC-00-049 | doc | `https://git-scm.com/docs/githooks` | REQ-00-023 | Explains client hooks and core.hooksPath, which a bypass would disable or redirect |
+| SRC-00-050 | doc | `https://git-scm.com/docs/git-commit` | REQ-00-023 | Documents the no-verify option that skips pre-commit and commit-msg hooks, which is banned |
+| SRC-00-051 | decision | CLAUDE.md | REQ-00-024 | Section 11.1 sets the 52-skill gate with domain-scoped waking on every commit, push, release |
+| SRC-00-052 | doc | `https://csrc.nist.gov/pubs/sp/800/218/final` | REQ-00-024 | Secure development framework practice of reviewing code before release supports a mandatory review gate |
+| SRC-00-053 | decision | CLAUDE.md | REQ-00-025 | Section 11.1 names the six builder skills attested from locked skill hashes |
+| SRC-00-054 | decision | CLAUDE.md | REQ-00-026 | Section 11.1 lists twelve baseline, two process, 24 domain, and eight mandatory canary reviewer skills, 46 in all |
+| SRC-00-055 | decision | CLAUDE.md | REQ-00-027 | Owner gate A1A9 path scoping, always-on spec-depth-review, and all 52 skills for releases |
+| SRC-00-056 | doc | `https://git-scm.com/docs/git-diff` | REQ-00-027 | Changed-path lists that drive domain selection come from Git diff name output of staged trees |
+| SRC-00-057 | decision | CLAUDE.md | REQ-00-028 | Reviewer uses a separate session, did not write the change, never sees other verdicts |
+| SRC-00-058 | doc | `https://csrc.nist.gov/pubs/sp/800/218/final` | REQ-00-028 | Secure development guidance on independent code review backs separating author from adversarial reviewer |
+| SRC-00-059 | decision | CLAUDE.md | REQ-00-029 | Section 11.2 requires an HMAC-SHA256 receipt signed with the local vault key kept outside Git |
+| SRC-00-060 | doc | `https://datatracker.ietf.org/doc/html/rfc2104` | REQ-00-029 | HMAC construction for keyed message authentication used to sign the gate receipt |
+| SRC-00-061 | doc | `https://csrc.nist.gov/pubs/fips/180-4/upd1/final` | REQ-00-029 | SHA-256 hash function standard underlying the HMAC-SHA256 receipt signature |
+| SRC-00-062 | decision | CLAUDE.md | REQ-00-030 | Receipt covers the tree, so any edit after review invalidates the receipt |
+| SRC-00-063 | doc | `https://git-scm.com/docs/git-write-tree` | REQ-00-030 | Git tree object id names the exact staged content that the receipt binds to |
+| SRC-00-064 | doc | `https://git-scm.com/docs/hash-function-transition` | REQ-00-030 | Repository uses SHA-256 object names, so tree hashes are 64 hex characters |
+| SRC-00-065 | decision | CLAUDE.md | REQ-00-031 | Section 11.2 states the receipt is checked before commit and before push |
+| SRC-00-066 | doc | `https://git-scm.com/docs/githooks` | REQ-00-031 | Pre-commit and pre-push hooks are the points where receipt verification runs and can refuse |
+| SRC-00-067 | doc | `https://lefthook.dev/` | REQ-00-031 | Lefthook runs the hook scripts that carry out receipt checks at commit and push |
+| SRC-00-068 | decision | docs/adr/0018-move-fast-release-hard.md | REQ-00-032 | Move-fast model keeps commit-time checks fast on the developer PC |
+| SRC-00-069 | doc | `https://git-scm.com/docs/githooks` | REQ-00-032 | Tier 1 runs inside the pre-commit hook, so its budget bounds commit latency |
+| SRC-00-070 | decision | docs/adr/0020-nightly-heavy-ts-mutation-parallel-workers-and-v1-issues.md | REQ-00-033 | Push-time checks stay light while heavy work moves to nightly, keeping Tier 2 bounded |
+| SRC-00-071 | doc | `https://pkg.go.dev/testing` | REQ-00-033 | Go testing package with parallel tests and coverage underlies the time-bounded Tier 2 run |
+| SRC-00-072 | decision | docs/adr/0020-nightly-heavy-ts-mutation-parallel-workers-and-v1-issues.md | REQ-00-034 | Tier 3 heavy tests run on GitHub nightly and on demand rather than the developer PC |
+| SRC-00-073 | doc | `https://git-scm.com/docs/git-init` | REQ-00-034 | git init with a chosen object format starts each heavy job from an empty SHA-256 repository before it fetches the exact commit |
+| SRC-00-074 | doc | `https://docs.github.com/en/actions` | REQ-00-034 | GitHub Actions hosted runners provide fresh environments for scheduled and dispatched heavy runs |
+| SRC-00-075 | decision | docs/adr/0001-rust-cpu-hot-paths-and-cuda-only-cpp.md | REQ-00-035 | Owner decision that every CPU hot path is Rust and C++23 is for CUDA only |
+| SRC-00-076 | decision | CLAUDE.md | REQ-00-035 | Section 4 lists hot paths and assigns ownership to Rust, CUDA C++, and Go host |
+| SRC-00-077 | decision | docs/adr/0001-rust-cpu-hot-paths-and-cuda-only-cpp.md | REQ-00-036 | No fallback in any direction; a missing engine fails with a typed error |
+| SRC-00-078 | decision | CLAUDE.md | REQ-00-036 | Section 4 forbids silent fallback to Go or to Rust from CUDA, requiring a Repair action |
+| SRC-00-079 | decision | CLAUDE.md | REQ-00-037 | Section 4.1 Rust safety profile requires fmt, clippy deny warnings, test, deny, audit |
+| SRC-00-080 | doc | `https://doc.rust-lang.org/clippy/` | REQ-00-037 | Clippy lint tool run with warnings promoted to errors as a blocking check |
+| SRC-00-081 | doc | `https://embarkstudios.github.io/cargo-deny/` | REQ-00-037 | cargo-deny checks licences, bans, and sources of every dependency |
+| SRC-00-082 | decision | CLAUDE.md | REQ-00-038 | No unsafe without a SAFETY comment and named reviewer; Miri where aliasing is involved |
+| SRC-00-083 | doc | `https://doc.rust-lang.org/nomicon/` | REQ-00-038 | Rustonomicon explains unsafe obligations that the SAFETY comment must justify |
+| SRC-00-084 | doc | `https://github.com/rust-lang/miri` | REQ-00-038 | Miri interpreter detects undefined behaviour and aliasing violations in unsafe Rust |
+| SRC-00-085 | decision | CLAUDE.md | REQ-00-039 | Hot paths return typed errors; every extern C function catches panics and returns codes |
+| SRC-00-086 | doc | `https://doc.rust-lang.org/std/panic/fn.catch_unwind.html` | REQ-00-039 | catch_unwind stops a panic at the FFI boundary so it never unwinds into C callers |
+| SRC-00-087 | doc | `https://doc.rust-lang.org/nomicon/ffi.html` | REQ-00-039 | FFI chapter explains why unwinding across foreign boundaries is undefined and must be prevented |
+| SRC-00-088 | decision | CLAUDE.md | REQ-00-040 | Every parser gets a cargo fuzz target and mutation score must reach at least 95 percent |
+| SRC-00-089 | doc | `https://rust-fuzz.github.io/book/cargo-fuzz.html` | REQ-00-040 | cargo fuzz workflow for libFuzzer targets on parsers and external-data readers |
+| SRC-00-090 | doc | `https://mutants.rs/` | REQ-00-040 | cargo-mutants generates code mutations and reports which ones the tests fail to catch |
+| SRC-00-091 | decision | CLAUDE.md | REQ-00-041 | Section 4.2 names MISRA, Power of Ten, Google style, DO-178C evidence, sanitizer, MC/DC |
+| SRC-00-092 | paper | doi:10.1109/MC.2006.212 | REQ-00-041 | Holzmann Power of Ten rules: simple control flow, fixed loop bounds, no allocation after init |
+| SRC-00-093 | doc | `https://docs.nvidia.com/compute-sanitizer/` | REQ-00-041 | compute-sanitizer finds memory, race, and initialisation errors in every touched CUDA kernel |
+| SRC-00-094 | decision | CLAUDE.md | REQ-00-042 | Section 4.1 requires a benchmark per hot path recording p50, p95, worst case, input size |
+| SRC-00-095 | doc | `https://bheisler.github.io/criterion.rs/book/` | REQ-00-042 | Criterion statistical benchmarking harness used to measure Rust hot-path latency distributions |
+| SRC-00-096 | decision | CLAUDE.md | REQ-00-043 | Section 10.1 lists the nine exact spec headings every spec must carry in order |
+| SRC-00-097 | doc | `https://cucumber.io/docs/gherkin/reference/` | REQ-00-043 | Defines the Given When Then scenario form that one of the nine required sections uses |
+| SRC-00-098 | decision | CLAUDE.md | REQ-00-044 | Section 10.1 makes a Test cases section mandatory in every spec before approval |
+| SRC-00-099 | doc | `https://pkg.go.dev/testing` | REQ-00-044 | Go testing package shows how listed spec test cases become runnable automated tests |
+| SRC-00-100 | decision | CLAUDE.md | REQ-00-045 | Section 10.1 makes an Edge cases section mandatory in every spec template |
+| SRC-00-101 | doc | `https://pkg.go.dev/testing` | REQ-00-045 | Table driven and fuzz tests in Go cover boundary inputs that edge cases describe |
+| SRC-00-102 | decision | CLAUDE.md | REQ-00-046 | Section 10.1 requires BDD scenarios written in Given When Then form in each spec |
+| SRC-00-103 | doc | `https://cucumber.io/docs/gherkin/reference/` | REQ-00-046 | Gherkin reference defines the Given When Then keywords and scenario structure the gate checks |
+| SRC-00-104 | decision | CLAUDE.md | REQ-00-047 | Section 10.1 requires clean-room notes listing sources used, what was not copied, and why |
+| SRC-00-105 | decision | docs/adr/0004-claude-writer-plugin-cockpit.md | REQ-00-047 | Treats the owner source as untrusted data never copied, the clean-room stance notes record |
+| SRC-00-106 | decision | CLAUDE.md | REQ-00-048 | Section 10.1 says Open questions must read None before a spec can be approved |
+| SRC-00-107 | decision | CLAUDE.md | REQ-00-049 | Rust profile and spec template demand a trace from requirement ID to function to test |
+| SRC-00-108 | paper | doi:10.1109/ICRE.1994.292398 | REQ-00-049 | Gotel and Finkelstein analysis of requirements traceability motivates unique IDs linked forward and backward |
+| SRC-00-109 | decision | CLAUDE.md | REQ-00-050 | Section 10.2 says every value has exactly one owning spec and others cite its ID |
+| SRC-00-110 | decision | CLAUDE.md | REQ-00-051 | Section 10.2 forbids restating numbers across specs and copying specs verbatim from old repos |
+| SRC-00-111 | decision | CLAUDE.md | REQ-00-052 | Section 10.2 allows exactly one spec per baby step, reviewed, committed, and pushed before the next |
+| SRC-00-112 | decision | CLAUDE.md | REQ-00-053 | Section 11.5 says only the owner grants written time-limited waivers stored in docs/waivers |
+| SRC-00-113 | decision | CLAUDE.md | REQ-00-054 | Sections 4.1 and 4.2 state that a missing check tool fails closed and blocks the commit |
+| SRC-00-114 | paper | doi:10.1109/PROC.1975.9939 | REQ-00-054 | Saltzer and Schroeder fail-safe defaults principle: deny access when a protection check cannot decide |
+| SRC-00-115 | decision | docs/adr/0010-wsl-is-banned.md | REQ-00-055 | Gate must run natively in Git Bash on Windows and on Linux, never inside WSL |
+| SRC-00-116 | doc | `https://pkg.go.dev/runtime` | REQ-00-055 | Go runtime GOOS reporting lets one gate binary detect and run on Windows and Linux |
+| SRC-00-117 | decision | CLAUDE.md | REQ-00-056 | Section 12 says the gate reads the private deny-list and never prints it or real values |
+| SRC-00-118 | doc | `https://cheatsheetseries.owasp.org/cheatsheets/Logging_Cheat_Sheet.html` | REQ-00-056 | OWASP logging guidance to exclude secrets, tokens, and sensitive data from tool output and logs |
+| SRC-00-119 | decision | CLAUDE.md | REQ-00-057 | Section 9.1 requires a signed Windows installer with Start Menu and Add Remove Programs entries |
+| SRC-00-120 | doc | `https://learn.microsoft.com/en-us/windows/win32/msi/windows-installer-portal` | REQ-00-057 | Microsoft Windows Installer documentation covers install, registration, and uninstall behaviour the build must produce |
+| SRC-00-121 | decision | docs/adr/0006-goreleaser-packages-releases-under-buck2.md | REQ-00-058 | GoReleaser packages Linux deb and rpm archives with checksums after the Buck2 build |
+| SRC-00-122 | doc | `https://nfpm.goreleaser.com/` | REQ-00-058 | nFPM documents how GoReleaser produces deb and rpm packages without system packaging tools |
+| SRC-00-123 | decision | CLAUDE.md | REQ-00-059 | Section 9.1 says the installer never deletes the vault and uninstall asks first |
+| SRC-00-124 | doc | `https://www.debian.org/doc/debian-policy/` | REQ-00-059 | Debian policy separates remove from purge so user data survives a normal package removal |
+| SRC-00-125 | decision | CLAUDE.md | REQ-00-060 | Hard law 9 and section 9.1 say stop releases everything and uses zero CPU RAM VRAM |
+| SRC-00-126 | doc | `https://learn.microsoft.com/en-us/windows/win32/procthread/job-objects` | REQ-00-060 | Windows job objects let a parent end its whole child process tree when it stops |
+| SRC-00-127 | doc | `https://pkg.go.dev/os/exec` | REQ-00-060 | Go os exec controls child process start, wait, and kill used to leave no orphans |
+| SRC-00-128 | decision | docs/adr/0018-move-fast-release-hard.md | REQ-00-061 | Reviewers only read; 14 canaries start first and the needed other 32 follow after all pass |
+| SRC-00-129 | decision | CLAUDE.md | REQ-00-061 | Section 11.1 lists the 14 canaries started at once and forbids reviewers running tests |
+| SRC-00-130 | doc | `https://google.github.io/eng-practices/review/` | REQ-00-061 | Google code review practice of independent readers checking a change before it lands |
+| SRC-00-131 | decision | CLAUDE.md | REQ-00-062 | Section 11.1 runs canaries then the needed follow-on subset in two waves on the same tree |
+| SRC-00-132 | decision | docs/adr/0020-nightly-heavy-ts-mutation-parallel-workers-and-v1-issues.md | REQ-00-062 | Review waves must run through a scripted workflow so no reviewer is forgotten or doubled |
+| SRC-00-133 | decision | CLAUDE.md | REQ-00-063 | Sections 11.1 and 14 freeze the tree during review; any edit invalidates the receipt |
+| SRC-00-134 | doc | `https://git-scm.com/docs/git-write-tree` | REQ-00-063 | git write-tree gives a content hash of the index that pins the exact reviewed tree |
+| SRC-00-135 | decision | CLAUDE.md | REQ-00-064 | Owner rule that the Claude plugin check skills run in subagent waves of 4, 3, and 3 |
+| SRC-00-136 | decision | docs/adr/0004-claude-writer-plugin-cockpit.md | REQ-00-064 | Owner decision making the Claude plugin the writer cockpit that runs the check skills |
+| SRC-00-137 | decision | CLAUDE.md | REQ-00-065 | Hard law on allowed languages and banned file kinds that the single file type allowlist enforces |
+| SRC-00-138 | decision | docs/adr/0002-buck2-top-level-build-graph.md | REQ-00-065 | Buck2 is the one build graph, so Makefiles and other build files fall outside the allowlist |
+| SRC-00-139 | doc | `https://buck2.build/docs/` | REQ-00-065 | Official Buck2 documentation describing the build tool chosen as the only build graph |
+| SRC-00-140 | decision | CLAUDE.md | REQ-00-066 | Hard laws fix the 400 line and 80 character limits, the 50 MB read guard, and memory caps |
+| SRC-00-141 | doc | `https://docs.github.com/en/repositories/working-with-files/managing-large-files/about-large-files-on-github` | REQ-00-066 | GitHub file size limits that motivate fixed per file size caps on staged content |
+| SRC-00-142 | decision | CLAUDE.md | REQ-00-067 | Hard law that Bash is the only shell, so every script and hook must start as Bash |
+| SRC-00-143 | decision | docs/adr/0010-wsl-is-banned.md | REQ-00-067 | Scripts run under Git Bash and child scripts start with the BASH variable, not WSL |
+| SRC-00-144 | doc | `https://www.gnu.org/software/bash/manual/bash.html` | REQ-00-067 | Bash reference manual on running shell scripts with an interpreter line naming bash |
+| SRC-00-145 | doc | `https://learn.microsoft.com/en-us/windows/win32/fileio/naming-a-file` | REQ-00-068 | Windows reserved device names like NUL and forbidden characters that make paths unsafe |
+| SRC-00-146 | doc | `https://git-scm.com/docs/git-config` | REQ-00-068 | core.ignorecase and core.protectNTFS settings showing case and NTFS path hazards across systems |
+| SRC-00-147 | decision | CLAUDE.md | REQ-00-068 | Hard law that the app targets both Windows 11 and Ubuntu or Debian, so paths must work on both |
+| SRC-00-148 | doc | `https://git-scm.com/docs/git-ls-files` | REQ-00-069 | Reading staged blobs from the index rather than the working tree for the gate checks |
+| SRC-00-149 | doc | `https://git-scm.com/docs/git` | REQ-00-069 | Environment variables such as GIT_DIR and GIT_CONFIG_COUNT that redirect Git and must be stripped |
+| SRC-00-150 | decision | CLAUDE.md | REQ-00-070 | Section 10.2 rule that exactly one spec is written, reviewed, and committed per baby step |
+| SRC-00-151 | doc | `https://www.apache.org/licenses/LICENSE-2.0` | REQ-00-071 | Official Apache License 2.0 text the LICENSE file must match |
+| SRC-00-152 | decision | CLAUDE.md | REQ-00-071 | Hard law that the whole repository and all plugins are licensed Apache-2.0 |
+| SRC-00-153 | decision | CLAUDE.md | REQ-00-072 | Hard law allowing TypeScript and Angular for the UI with no first-party JavaScript |
+| SRC-00-154 | doc | `https://www.typescriptlang.org/docs/` | REQ-00-072 | Official TypeScript documentation for the typed language required in place of plain JavaScript |
+| SRC-00-155 | doc | `https://git-scm.com/docs/githooks` | REQ-00-073 | The pre-push hook that runs before a push and can refuse it when a receipt is missing |
+| SRC-00-156 | doc | `https://datatracker.ietf.org/doc/html/rfc2104` | REQ-00-073 | HMAC construction used to sign the receipt that the push check verifies for HEAD |
+| SRC-00-157 | decision | CLAUDE.md | REQ-00-073 | Section 11.2 rule that the signed receipt is checked before commit and before push |
+| SRC-00-158 | doc | `https://csrc.nist.gov/pubs/fips/180-4/upd1/final` | REQ-00-074 | SHA-256 hash standard used to pin gate source files against the vault records |
+| SRC-00-159 | decision | docs/adr/0024-google-parity-decisions.md | REQ-00-074 | Owner standing yes letting agents edit gate files only if they re-pin them and pass the gate |
+| SRC-00-160 | doc | `https://git-scm.com/docs/git-config` | REQ-00-075 | core.ignorecase behaviour showing case-only name clashes break on case-insensitive file systems |
+| SRC-00-161 | doc | `https://learn.microsoft.com/en-us/windows/win32/fileio/naming-a-file` | REQ-00-075 | Windows treats file names case-insensitively, so README.md and readme.md collide |
+| SRC-00-162 | doc | `https://cheatsheetseries.owasp.org/cheatsheets/Logging_Cheat_Sheet.html` | REQ-00-076 | Guidance to keep secrets and tokens out of log and error messages by redacting them |
+| SRC-00-163 | decision | CLAUDE.md | REQ-00-076 | Privacy rules that logs redact tokens and the gate never prints the private deny-list |
+| SRC-00-164 | doc | `https://git-scm.com/docs/gitattributes` | REQ-00-077 | The text and eol=lf attributes that force LF line endings in the repository |
+| SRC-00-165 | decision | CLAUDE.md | REQ-00-077 | Hard law requiring UTF-8 without BOM and Unix LF line endings everywhere |
+| SRC-00-166 | decision | CLAUDE.md | REQ-00-078 | Rule that AGENTS.md, CLAUDE.md, and GEMINI.md are exact copies changed together or not at all |
+| SRC-00-167 | doc | `https://pkg.go.dev/cmd/gofmt` | REQ-00-079 | Official gofmt tool whose list mode reports Go files that are not canonically formatted |
+| SRC-00-168 | decision | CLAUDE.md | REQ-00-079 | Google standards builder skill and Go host rules requiring clean formatted Go code |
+| SRC-00-169 | decision | CLAUDE.md | REQ-00-080 | Definition of done item requiring docs and the user manual to be updated with each change |
+| SRC-00-170 | paper | doi:10.1145/361598.361623 | REQ-00-081 | Parnas modular decomposition, where each module hides one design decision behind a clear interface |
+| SRC-00-171 | decision | CLAUDE.md | REQ-00-081 | Rule to run separation-of-concerns on every code change and keep modules talking through ports |
+| SRC-00-172 | doc | `https://pkg.go.dev/cmd/vet` | REQ-00-082 | Official go vet tool that reports suspicious Go constructs, required to report none |
+| SRC-00-173 | decision | CLAUDE.md | REQ-00-083 | Hard law of 60 lines per function, with Rust, CUDA, and TypeScript length planned for heavy job |
+| SRC-00-174 | paper | doi:10.1109/MC.2006.212 | REQ-00-083 | NASA Power of Ten rule keeping each function short enough to fit on one page |
+| SRC-00-175 | doc | `https://pkg.go.dev/cmd/test2json` | REQ-00-084 | JSON event stream from go test -json with skip and pass actions used as the skip authority |
+| SRC-00-176 | doc | `https://pkg.go.dev/testing` | REQ-00-084 | Go testing package Skip methods that mark a test skipped, which the gate refuses |
+| SRC-00-177 | decision | CLAUDE.md | REQ-00-084 | Mechanical gate rule banning suppressions and skipped tests and requiring all tests pass |
+| SRC-00-178 | doc | `https://git-scm.com/docs/git-update-index` | REQ-00-085 | The chmod option records the executable bit in the index, so hook scripts run after checkout |
+| SRC-00-179 | doc | `https://git-scm.com/docs/githooks` | REQ-00-085 | Git only runs hook files that are executable, so hooks must keep the execute bit |
+| SRC-00-180 | decision | docs/adr/0005-lefthook-replaces-githooks.md | REQ-00-085 | Owner decision that Lefthook runs the Bash hook scripts in scripts/hooks as fail-closed hooks |
+| SRC-00-181 | doc | `https://docs.github.com/en/actions/security-guides/security-hardening-for-github-actions` | REQ-00-086 | Pin actions to a full commit SHA and grant the workflow token only least privilege permissions |
+| SRC-00-182 | doc | `https://git-scm.com/docs/hash-function-transition` | REQ-00-086 | SHA-256 object format repositories need a Git that supports them, so plain git checks out |
+| SRC-00-183 | decision | CLAUDE.md | REQ-00-086 | Rulebook says the repo uses Git SHA-256 and workflows keep pinned uses lines |
+| SRC-00-184 | doc | `https://pkg.go.dev/io` | REQ-00-087 | LimitReader bounds how many bytes a read takes, the basis for a capped full-tree read |
+| SRC-00-185 | decision | CLAUDE.md | REQ-00-087 | Rulebook keeps a read guard on large reads so the gate never reads unbounded input |
+| SRC-00-186 | doc | `https://csrc.nist.gov/pubs/fips/180-4/upd1/final` | REQ-00-088 | SHA-256 is the standard digest used to pin each tool binary by its exact bytes |
+| SRC-00-187 | decision | docs/adr/0002-buck2-top-level-build-graph.md | REQ-00-088 | Owner decision that Buck2 is pinned by release tag and SHA-256 with local execution |
+| SRC-00-188 | decision | docs/adr/0005-lefthook-replaces-githooks.md | REQ-00-088 | Owner decision that the Lefthook binary is checked against its SHA-256 pin before install |
+| SRC-00-189 | decision | docs/adr/0002-buck2-top-level-build-graph.md | REQ-00-089 | Owner decision that Buck2 runs local execution only with no remote execution or cache |
+| SRC-00-190 | decision | docs/adr/0007-dagger-stays-banned.md | REQ-00-089 | Owner decision that Dagger and container based pipelines stay banned from the build |
+| SRC-00-191 | doc | `https://buck2.build/docs/` | REQ-00-089 | Buck2 documentation describes local and remote execution modes that the rule restricts to local |
+| SRC-00-192 | doc | `https://buck2.build/docs/` | REQ-00-090 | Buck2 keeps a background daemon per project that must be killed to release resources |
+| SRC-00-193 | decision | CLAUDE.md | REQ-00-090 | Rulebook says lm stop stops child processes and any Buck2 daemon so stopped means zero use |
+| SRC-00-194 | decision | CLAUDE.md | REQ-00-091 | Rulebook says plugin files are pinned in the vault and hooks stay blocked unless owner pins one |
+| SRC-00-195 | decision | docs/adr/0004-claude-writer-plugin-cockpit.md | REQ-00-091 | Owner decision on the Claude writer plugin cockpit and treating its source as untrusted |
+| SRC-00-196 | doc | `https://code.claude.com/docs/en/hooks` | REQ-00-091 | Claude Code hooks run shell commands automatically, which is why unpinned plugin hooks are blocked |
+| SRC-00-197 | decision | CLAUDE.md | REQ-00-092 | Rulebook says the plugin keeps no spreadsheet or local ledger and asks the engine over MCP |
+| SRC-00-198 | decision | docs/adr/0004-claude-writer-plugin-cockpit.md | REQ-00-092 | Owner decision that the engine stays the source of truth for the ledger behind the plugin |
+| SRC-00-199 | doc | `https://lefthook.dev/` | REQ-00-093 | Lefthook configuration supports skip and only keys and LEFTHOOK variables that can bypass hooks |
+| SRC-00-200 | decision | docs/adr/0005-lefthook-replaces-githooks.md | REQ-00-093 | Owner decision that Lefthook hooks are fail-closed and must not be bypassed |
+| SRC-00-201 | decision | CLAUDE.md | REQ-00-093 | Rulebook bans skip, only, and LEFTHOOK switches as hook bypasses like no-verify |
+| SRC-00-202 | decision | docs/adr/0008-readme-badges-name-the-public-repo.md | REQ-00-094 | Owner decision allowing the public owner and repo names only in README badge and link URLs |
+| SRC-00-203 | decision | CLAUDE.md | REQ-00-094 | Rulebook privacy section narrows the exception to README badges and nowhere else |
+| SRC-00-204 | decision | docs/adr/0020-nightly-heavy-ts-mutation-parallel-workers-and-v1-issues.md | REQ-00-095 | Owner decision that nightly heavy failures open one ci-failure issue per failed job |
+| SRC-00-205 | doc | `https://git-scm.com/docs/git-merge-base` | REQ-00-095 | The is-ancestor check tells whether a run commit contains the closing fix commit |
+| SRC-00-206 | doc | `https://docs.github.com/en/issues` | REQ-00-095 | GitHub issues can be opened, closed and reopened to track each failing heavy job |
+| SRC-00-207 | decision | docs/adr/0009-heavy-tests-on-github-and-red-main-freeze.md | REQ-00-096 | Owner decision creating the red main freeze where only the failure fix may be committed |
+| SRC-00-208 | decision | docs/adr/0020-nightly-heavy-ts-mutation-parallel-workers-and-v1-issues.md | REQ-00-096 | Owner decision that main is green only when the latest heavy run passed and no blocking issue |
+| SRC-00-209 | doc | `https://docs.github.com/en/issues/tracking-your-work-with-issues/linking-a-pull-request-to-an-issue` | REQ-00-096 | Closing keywords like Fixes followed by an issue number close that issue when pushed to main |
+| SRC-00-210 | decision | docs/adr/0018-move-fast-release-hard.md | REQ-00-097 | Owner decision that releases hard-block on every check and GitHub state must be confirmed green |
+| SRC-00-211 | doc | `https://cli.github.com/manual/` | REQ-00-097 | The gh CLI reads workflow runs and issues, and a failed read is treated as blocking |
+| SRC-00-212 | decision | docs/adr/0003-one-cache-root-4gb-7-day-prune.md | REQ-00-098 | Owner decision on one cache root with a 4 GB cap and 7-day prune shared by every tool |
+| SRC-00-213 | decision | CLAUDE.md | REQ-00-098 | Rulebook gives the same cache root and values for development and the installed app |
+| SRC-00-214 | decision | docs/adr/0010-wsl-is-banned.md | REQ-00-099 | Owner decision banning WSL and requiring child scripts to start with the BASH variable |
+| SRC-00-215 | doc | `https://www.gnu.org/software/bash/manual/bash.html` | REQ-00-099 | The BASH variable holds the full path of the running shell, so children reuse Git Bash |
+| SRC-00-216 | doc | `https://learn.microsoft.com/en-us/windows/wsl/` | REQ-00-099 | WSL installs its own bash on Windows, which a bare bash call can accidentally launch |
+| SRC-00-217 | decision | docs/adr/0003-one-cache-root-4gb-7-day-prune.md | REQ-00-100 | Owner decision that build outputs, test temp files and tool state live under the cache root |
+| SRC-00-218 | doc | `https://pkg.go.dev/cmd/go` | REQ-00-100 | GOCACHE and GOTMPDIR environment variables move Go build cache and temp files into the root |
+| SRC-00-219 | doc | `https://doc.rust-lang.org/cargo/reference/environment-variables.html` | REQ-00-100 | CARGO_HOME and CARGO_TARGET_DIR let Cargo outputs be redirected under the single cache root |
+| SRC-00-220 | decision | docs/adr/0003-one-cache-root-4gb-7-day-prune.md | REQ-00-101 | Owner decision on whole-unit pruning after 7 days and a warning past 80 percent of cap |
+| SRC-00-221 | doc | `https://pkg.go.dev/cmd/go` | REQ-00-101 | go clean with the cache flags is the tool's own clean run before whole units are pruned |
+| SRC-00-222 | doc | `https://doc.rust-lang.org/cargo/commands/cargo-clean.html` | REQ-00-101 | cargo clean is Cargo's own cleanup that runs before the prune removes whole folders |
+| SRC-00-223 | decision | docs/adr/0011-rust-engine-stack.md | REQ-00-102 | Owner decision listing the crate stack and named exceptions E1 to E3 for native code |
+| SRC-00-224 | doc | `https://doc.rust-lang.org/cargo/reference/build-scripts.html` | REQ-00-102 | Build scripts are how crates compile C, C++ or assembly, so they reveal native code |
+| SRC-00-225 | doc | `https://git-scm.com/docs/githooks` | REQ-00-103 | Pre-commit and pre-push hooks receive the commit and pushed refs that must be checked exactly |
+| SRC-00-226 | doc | `https://git-scm.com/docs/git-write-tree` | REQ-00-103 | write-tree turns the index into a tree object so the hook checks the staged tree |
+| SRC-00-227 | doc | `https://doc.rust-lang.org/rustc/lints/levels.html` | REQ-00-104 | The forbid lint level cannot be overridden by allow, making the official Rust run authoritative |
+| SRC-00-228 | doc | `https://doc.rust-lang.org/cargo/reference/manifest.html` | REQ-00-104 | Cargo manifest lints tables are TOML places where suppressions can hide and must be read |
+| SRC-00-229 | decision | CLAUDE.md | REQ-00-104 | Rulebook bans suppressions and hook bypasses and says gate failures are fixed never lowered |
+| SRC-00-230 | decision | docs/adr/0003-one-cache-root-4gb-7-day-prune.md | REQ-00-105 | Owner decision that old units are pruned and the 4 GB cap is judged across the root |
+| SRC-00-231 | doc | `https://pkg.go.dev/path/filepath` | REQ-00-105 | WalkDir visits every file in the tree so the prune reaches each old file first |
+| SRC-00-232 | decision | docs/adr/0024-google-parity-decisions.md | REQ-00-106 | Owner standing yes lets agents re-pin protected gate paths under the full gate |
+| SRC-00-233 | decision | CLAUDE.md | REQ-00-106 | Rulebook names protected scripts, hooks, workflows and agent re-pin with PIN_ACTOR set to agent |
+| SRC-00-234 | doc | `https://doc.rust-lang.org/cargo/reference/build-scripts.html` | REQ-00-106 | Shows build.rs runs arbitrary code at build time, so it must be pinned and checked |
+| SRC-00-235 | decision | docs/adr/0018-move-fast-release-hard.md | REQ-00-107 | Owner rule that releases hard-block on every skill, tier, heavy job and exact-commit run |
+| SRC-00-236 | decision | docs/adr/0020-nightly-heavy-ts-mutation-parallel-workers-and-v1-issues.md | REQ-00-107 | Heavy runs move to nightly and dispatch, so release needs a full run on that commit |
+| SRC-00-237 | doc | `https://docs.github.com/en/actions/writing-workflows/choosing-when-your-workflow-runs/events-that-trigger-workflows` | REQ-00-107 | Defines schedule, push and workflow_dispatch triggers that distinguish nightly, push and hand-started runs |
+| SRC-00-238 | decision | docs/adr/0026-proofs.md | REQ-00-108 | Owner asked that MISRA, Lean, Kani and every skill hard-block changes |
+| SRC-00-239 | doc | `https://clang.llvm.org/extra/clang-tidy/` | REQ-00-108 | clang-tidy is the machine linter whose enabled checks are mapped to MISRA rules |
+| SRC-00-240 | doc | `https://misra.org.uk/` | REQ-00-108 | MISRA publishes the C++ coding guideline set the CUDA profile follows |
+| SRC-00-241 | doc | `https://doc.rust-lang.org/clippy/` | REQ-00-109 | Clippy lint tool run with warnings as errors on every Rust change |
+| SRC-00-242 | doc | `https://embarkstudios.github.io/cargo-deny/` | REQ-00-109 | cargo-deny checks licences, bans and sources and reads a local advisory database |
+| SRC-00-243 | doc | `https://rustsec.org/` | REQ-00-109 | RustSec advisory database that cargo audit reads from a locally refreshed copy |
+| SRC-00-244 | decision | docs/adr/0026-proofs.md | REQ-00-110 | Owner decision that Lean 4 proves design math and must stay linked to Rust functions |
+| SRC-00-245 | doc | `https://lean-lang.org/` | REQ-00-110 | Lean 4 proof assistant whose lake build checks theorems with no sorry gaps |
+| SRC-00-246 | decision | docs/adr/0026-proofs.md | REQ-00-111 | Owner decision that Kani bounded-checks real Rust code and exclusions need approval |
+| SRC-00-247 | doc | `https://model-checking.github.io/kani/` | REQ-00-111 | Kani bounded model checker proves no panic, overflow or out-of-bounds for bounded inputs |
+| SRC-00-248 | decision | CLAUDE.md | REQ-00-112 | Rulebook section 11.1 says every needed skill hard-blocks and fail-closed changes need all 52 |
+| SRC-00-249 | decision | docs/adr/0018-move-fast-release-hard.md | REQ-00-112 | Amended item 9 sets path-scoped commit reviews and all 52 skills for fail-closed changes |
+| SRC-00-250 | doc | `https://git-scm.com/docs/gitsubmodules` | REQ-00-112 | Explains submodule entries whose changes are treated as doubtful and fail closed |
+| SRC-00-251 | decision | docs/adr/0020-nightly-heavy-ts-mutation-parallel-workers-and-v1-issues.md | REQ-00-113 | Heavy runs leave the developer PC except local CUDA evidence on the RTX 3050 |
+| SRC-00-252 | decision | CLAUDE.md | REQ-00-113 | Hard law 11 requires an owner alert before and a result report after each CUDA run |
+| SRC-00-253 | doc | `https://docs.nvidia.com/compute-sanitizer/` | REQ-00-113 | compute-sanitizer is the NVIDIA tool for local CUDA memory and race sanitizer runs |
+| SRC-00-254 | decision | docs/adr/0021-untrusted-input-procedure.md | REQ-00-114 | Owner procedure refusing fork pull requests and dependency changes until each slice is built |
+| SRC-00-255 | decision | CLAUDE.md | REQ-00-114 | Reviewers receive Tier 1 and Tier 2 results and tree hash, heavy evidence checked at release |
+| SRC-00-256 | doc | `https://git-scm.com/docs/git-write-tree` | REQ-00-114 | git write-tree prints the tree object hash identifying the frozen staged tree |
+| SRC-00-257 | decision | CLAUDE.md | REQ-00-115 | Rulebook requires hot-path benchmarks and a 10 percent regression guard in full runs |
+| SRC-00-258 | doc | `https://pkg.go.dev/testing` | REQ-00-115 | Go testing package benchmark facility that produces the numbers the guard compares |
+| SRC-00-259 | decision | docs/adr/0020-nightly-heavy-ts-mutation-parallel-workers-and-v1-issues.md | REQ-00-116 | Owner moved Tier 3 to schedule and workflow_dispatch triggers in full mode |
+| SRC-00-260 | decision | docs/adr/0019-heavy-on-every-push-red-main-freezes.md | REQ-00-116 | Each failed heavy job gets its own titled ci-failure issue and package scoping |
+| SRC-00-261 | doc | `https://docs.github.com/en/actions/writing-workflows/choosing-when-your-workflow-runs/events-that-trigger-workflows` | REQ-00-116 | Documents the schedule and workflow_dispatch events used for nightly and on-demand runs |
+| SRC-00-262 | decision | CLAUDE.md | REQ-00-117 | Rulebook fixes the 14 canaries run first then the needed follow-on subset on the same tree |
+| SRC-00-263 | paper | doi:10.1145/3183519.3183525 | REQ-00-117 | Google study of modern code review practice informing staged independent reviewer passes |
+| SRC-00-264 | decision | CLAUDE.md | REQ-00-118 | Rulebook defines BLOCK or NOTE findings with file, line, rule, evidence, fix and verdict |
+| SRC-00-265 | paper | doi:10.1147/sj.153.0182 | REQ-00-118 | Fagan inspections define structured defect logging and keeping inspected units small |
+| SRC-00-266 | decision | CLAUDE.md | REQ-00-119 | Rulebook sets one deduplicated findings table and re-specify or split after three canary rounds |
+| SRC-00-267 | paper | doi:10.1147/sj.153.0182 | REQ-00-119 | Inspection method records each defect once and reworks the product before re-inspection |
+| SRC-00-268 | decision | CLAUDE.md | REQ-00-120 | Reviewers read only the review pack, never another verdict, in separate sessions |
+| SRC-00-269 | paper | doi:10.1145/3183519.3183525 | REQ-00-120 | Code review research supports independent reviewers examining a fixed change |
+| SRC-00-270 | decision | docs/adr/0005-lefthook-replaces-githooks.md | REQ-00-121 | Owner chose lefthook.yml as sole owner of four hooks and retired the githooks folder |
+| SRC-00-271 | doc | `https://lefthook.dev/` | REQ-00-121 | Lefthook configuration format for hooks, commands and argument handling |
+| SRC-00-272 | doc | `https://git-scm.com/docs/githooks` | REQ-00-121 | Defines pre-commit, commit-msg, post-commit and pre-push hooks and their arguments |
+| SRC-00-273 | decision | docs/adr/0005-lefthook-replaces-githooks.md | REQ-00-122 | Owner decision bans Lefthook skip, only, local configs and environment bypass switches |
+| SRC-00-274 | doc | `https://lefthook.dev/` | REQ-00-122 | Documents skip, only, local config files and LEFTHOOK environment switches that can bypass hooks |
+| SRC-00-275 | decision | docs/adr/0005-lefthook-replaces-githooks.md | REQ-00-123 | Owner rule installing only the SHA-256 pinned Lefthook binary with no auto install |
+| SRC-00-276 | doc | `https://lefthook.dev/` | REQ-00-123 | Lefthook install behaviour and no_auto_install option that would otherwise rewrite hook files |
+| SRC-00-277 | doc | `https://csrc.nist.gov/pubs/fips/180-4/upd1/final` | REQ-00-123 | SHA-256 hash standard used to verify the pinned binary on every run |
+| SRC-00-278 | decision | CLAUDE.md | REQ-00-124 | Rulebook lists lefthook.yml and scripts/hooks as protected paths needing owner yes and pins |
+| SRC-00-279 | decision | docs/adr/0005-lefthook-replaces-githooks.md | REQ-00-124 | Owner decision makes the hook config and four scripts the gate-owned hook set |
+| SRC-00-280 | decision | CLAUDE.md | REQ-00-125 | Only scripts/hooks/install.sh may set core.hooksPath, reading it is fine |
+| SRC-00-281 | doc | `https://git-scm.com/docs/git-config` | REQ-00-125 | Documents core.hooksPath and the config forms and commands Git reads and writes |
+| SRC-00-282 | decision | docs/adr/0021-untrusted-input-procedure.md | REQ-00-126 | Owner rules that forks never change gate-pinned paths and untrusted code never runs locally |
+| SRC-00-283 | doc | `https://doc.rust-lang.org/cargo/reference/build-scripts.html` | REQ-00-126 | Build scripts execute arbitrary code, why no build or test of candidate code runs first |
+| SRC-00-284 | doc | `https://git-scm.com/docs/gitattributes` | REQ-00-126 | Attributes like filter and diff drivers can run commands, so risky attributes are refused |
+| SRC-00-285 | decision | docs/adr/0021-untrusted-input-procedure.md | REQ-00-127 | Owner procedure that untrusted fork or dependency input is read as data in a scratch repository, never trusted |
+| SRC-00-286 | doc | `https://git-scm.com/docs/git-cat-file` | REQ-00-127 | Reading blob contents straight from Git objects without checkout, so no working tree is touched |
+| SRC-00-287 | doc | `https://git-scm.com/docs/gitattributes` | REQ-00-127 | Clean, smudge and text filters can alter content, so reads deliberately bypass every filter |
+| SRC-00-288 | decision | CLAUDE.md | REQ-00-130 | Receipt rules say only a full gate run with signed skill records counts as a pass |
+| SRC-00-289 | doc | `https://pkg.go.dev/os` | REQ-00-130 | Process exit status semantics used to define what exit 0 does and does not mean |
+| SRC-00-290 | decision | docs/adr/0020-nightly-heavy-ts-mutation-parallel-workers-and-v1-issues.md | REQ-00-131 | Owner rule that full test scripts like go-shards share cores without overcommit |
+| SRC-00-291 | doc | `https://pkg.go.dev/cmd/go` | REQ-00-131 | go test flags such as -run, -p and -parallel used to split tests into shards |
+| SRC-00-292 | paper | doi:10.1137/0117039 | REQ-00-131 | Graham longest-processing-time scheduling bound behind balancing shards by recorded test times |
+| SRC-00-293 | decision | CLAUDE.md | REQ-00-132 | Only scripts/tier2.sh writes a stamp after a full Tier 2 pass; hand writes are bypasses |
+| SRC-00-294 | doc | `https://datatracker.ietf.org/doc/html/rfc2104` | REQ-00-132 | HMAC construction used to sign the stamp with the local vault key |
+| SRC-00-295 | doc | `https://csrc.nist.gov/pubs/fips/180-4/upd1/final` | REQ-00-132 | SHA-256 hash function underlying the HMAC over tree, coverage and context |
+| SRC-00-296 | decision | CLAUDE.md | REQ-00-133 | Owner gate A1A9 path scoping and spec-depth-review reading every specs file on every change |
+| SRC-00-297 | doc | `https://git-scm.com/docs/git-diff` | REQ-00-133 | Listing changed paths with name-only output to route each path to its reviewer domain |
+| SRC-00-298 | decision | CLAUDE.md | REQ-00-134 | Section 14.1 watchdog with 3, 6 and 10 minute steps and never cancelling heavy runs |
+| SRC-00-299 | decision | docs/adr/0020-nightly-heavy-ts-mutation-parallel-workers-and-v1-issues.md | REQ-00-134 | Owner extension of the watchdog to shell commands, workflow runs and CI watches via watch-run |
+| SRC-00-300 | doc | `https://www.gnu.org/software/coreutils/manual/html_node/timeout-invocation.html` | REQ-00-134 | Standard hard time limit tool pattern with distinct exit code 124 on timeout |
+| SRC-00-301 | decision | docs/adr/0026-proofs.md | REQ-00-135 | Owner decision that Lean theorems state scope and trusted assumptions and never overclaim |
+| SRC-00-302 | doc | `https://lean-lang.org/theorem_proving_in_lean4/` | REQ-00-135 | Lean 4 theorems, axioms and the print axioms command listing what a proof depends on |
+| SRC-00-303 | doc | `https://pkg.go.dev/os/exec` | REQ-00-136 | CommandContext kills a Git child process when its deadline expires, enabling hard limits |
+| SRC-00-304 | doc | `https://pkg.go.dev/context` | REQ-00-136 | WithTimeout deadlines and DeadlineExceeded used to tell a timeout from a normal exit |
+| SRC-00-305 | doc | `https://git-scm.com/docs/git-cat-file` | REQ-00-136 | Batch object reads that get the longer 100 second limit |
+| SRC-00-306 | doc | `https://a2a-protocol.org/` | REQ-00-137 | Agent2Agent protocol methods, Agent Card and error codes the board serves |
+| SRC-00-307 | doc | `https://www.jsonrpc.org/specification` | REQ-00-137 | JSON-RPC 2.0 request and error object format for the board endpoint |
+| SRC-00-308 | doc | `https://modelcontextprotocol.io/specification` | REQ-00-137 | MCP standard input server transport used by lm-coord mcp |
+| SRC-00-309 | decision | docs/adr/0020-nightly-heavy-ts-mutation-parallel-workers-and-v1-issues.md | REQ-00-138 | Owner rule of strictly disjoint path claims per agent on the lm-coord board |
+| SRC-00-310 | paper | doi:10.1145/74850.74870 | REQ-00-138 | Gray and Cheriton leases: time-limited claims renewed by heartbeat and reclaimed on expiry |
+| SRC-00-311 | decision | docs/adr/0020-nightly-heavy-ts-mutation-parallel-workers-and-v1-issues.md | REQ-00-139 | Owner decision on outside agent clones, commit and test locks, and verify-staged |
+| SRC-00-312 | decision | docs/adr/0003-one-cache-root-4gb-7-day-prune.md | REQ-00-139 | One cache root rule that makes each clone link its cache to the main checkout |
+| SRC-00-313 | doc | `https://git-scm.com/docs/git-pull` | REQ-00-139 | Pull with rebase behaviour done under the commit lock before pushing |
+| SRC-00-314 | decision | docs/adr/0020-nightly-heavy-ts-mutation-parallel-workers-and-v1-issues.md | REQ-00-140 | Owner order for passing the coordinator role and board idle and state rules |
+| SRC-00-315 | decision | docs/adr/0003-one-cache-root-4gb-7-day-prune.md | REQ-00-140 | Seven-day prune of the cache root that read-only board binary placement must survive |
+| SRC-00-316 | decision | CLAUDE.md | REQ-00-141 | Owner added mandatory strong-model canaries, eight now, that hard-block and must appear in receipts |
+| SRC-00-317 | decision | CLAUDE.md | REQ-00-142 | Owner rule that every job finishes, extends while progressing, and resumes from checkpoints |
+| SRC-00-318 | doc | `https://www.gnu.org/software/coreutils/manual/html_node/timeout-invocation.html` | REQ-00-142 | Hard timeout semantics that WATCH_MAX extends for runs still producing output |
+| SRC-00-319 | decision | CLAUDE.md | REQ-00-143 | Owner rule that specs and docs are never copied verbatim, enforced as duplicate block refusal |
+| SRC-00-320 | paper | doi:10.1109/WCRE.1995.514697 | REQ-00-143 | Baker line-based duplication detection method for finding repeated blocks of text |
+| SRC-00-321 | decision | CLAUDE.md | REQ-00-144 | Privacy law banning machine paths in Git, enforced by refusing absolute drive paths |
+| SRC-00-322 | doc | `https://pkg.go.dev/time` | REQ-00-145 | time.Sleep semantics; a fixed sleep in tests causes flaky timing-dependent results |
+| SRC-00-323 | doc | `https://pkg.go.dev/testing` | REQ-00-145 | Go test framework whose tests the check scans for unlooped fixed sleeps |
+| SRC-00-324 | decision | CLAUDE.md | REQ-00-146 | Gate reads the private deny-list, never prints it, and refuses private names |
+| SRC-00-325 | doc | `https://datatracker.ietf.org/doc/html/rfc4648` | REQ-00-146 | Base64 encoding that the check decodes one layer of before matching |
+| SRC-00-326 | doc | `https://datatracker.ietf.org/doc/html/rfc3492` | REQ-00-146 | Punycode encoding of domain labels that the check decodes before matching |
+| SRC-00-327 | doc | `https://www.conventionalcommits.org/en/v1.0.0/` | REQ-00-147 | Conventional Commits subject format the commit-msg hook enforces |
+| SRC-00-328 | doc | `https://git-scm.com/docs/githooks` | REQ-00-147 | commit-msg hook receives the message file and can refuse the commit |
+| SRC-00-329 | doc | `https://git-scm.com/docs/git-commit` | REQ-00-147 | The signoff option that adds the required Signed-off-by trailer |
+| SRC-00-330 | doc | `https://docs.github.com/en/actions/reference/security/secure-use` | REQ-00-148 | Pinning third-party actions to a full commit SHA as the only immutable reference |
+| SRC-00-331 | doc | `https://docs.github.com/en/actions/writing-workflows/workflow-syntax-for-github-actions` | REQ-00-148 | uses syntax for local action and reusable workflow paths in the same repository |
+| SRC-00-332 | doc | `https://github.com/gitleaks/gitleaks` | REQ-00-149 | Gitleaks tool scanning full Git history for secrets with a redact option |
+| SRC-00-333 | decision | docs/adr/0020-nightly-heavy-ts-mutation-parallel-workers-and-v1-issues.md | REQ-00-149 | Owner rule that heavy scans run in the nightly and release heavy job |
+| SRC-00-334 | doc | `https://google.github.io/osv-scanner/` | REQ-00-150 | OSV-Scanner scans lockfiles against the OSV vulnerability database and reports known vulnerable packages |
+| SRC-00-335 | decision | docs/adr/0020-nightly-heavy-ts-mutation-parallel-workers-and-v1-issues.md | REQ-00-150 | Heavy scans run nightly on GitHub and a failed heavy job freezes main |
+| SRC-00-336 | doc | `https://cyclonedx.org/specification/overview/` | REQ-00-151 | CycloneDX defines the SBOM format whose component licence fields the heavy run checks |
+| SRC-00-337 | doc | `https://github.com/CycloneDX/cyclonedx-gomod` | REQ-00-151 | cyclonedx-gomod is the tool that builds a CycloneDX SBOM from Go modules |
+| SRC-00-338 | decision | CLAUDE.md | REQ-00-151 | Apache-2.0 licence law sets which component licences the repository may accept |
+| SRC-00-339 | doc | `https://lychee.cli.rs/` | REQ-00-152 | lychee is the link checker that verifies every Markdown link in the heavy run |
+| SRC-00-340 | decision | CLAUDE.md | REQ-00-152 | Rulebook requires pinned tool binaries checked by SHA-256 and no unpinned build tool downloads |
+| SRC-00-341 | doc | `https://docs.github.com/en/actions/using-workflows/reusing-workflows` | REQ-00-153 | GitHub reusable workflows let heavy.yml call the scans job defined in another workflow file |
+| SRC-00-342 | paper | doi:10.1109/TSE.2010.62 | REQ-00-153 | Mutation testing survey explains mutation score used for the 95 percent hook mutation threshold |
+| SRC-00-343 | decision | docs/adr/0020-nightly-heavy-ts-mutation-parallel-workers-and-v1-issues.md | REQ-00-153 | Owner moved mutation and other heavy checks into the nightly heavy workflow on GitHub |
+| SRC-00-344 | doc | `https://github.com/rvben/rumdl` | REQ-00-154 | rumdl is the Markdown linter run on staged docs with markdownlint compatible rule names |
+| SRC-00-345 | doc | `https://github.com/DavidAnson/markdownlint/blob/main/doc/md013.md` | REQ-00-154 | MD013 is the line length rule switched off because docs have no line limit |
+| SRC-00-346 | decision | CLAUDE.md | REQ-00-154 | Hard law one says Markdown docs have no line or length limit, and missing tools fail closed |
+| SRC-00-347 | doc | `https://vale.sh/docs/` | REQ-00-155 | Vale is the prose linter that applies a custom house style to staged Markdown |
+| SRC-00-348 | decision | CLAUDE.md | REQ-00-155 | Rulebook section one demands simple plain English, which the house Vale style enforces |
+| SRC-00-349 | decision | docs/adr/0022-openssf-scorecard-decisions.md | REQ-00-156 | Owner chose basic branch protection on main blocking force push and deletion |
+| SRC-00-350 | doc | `https://docs.github.com/en/rest/branches/branch-protection` | REQ-00-156 | Branch protection REST API reports whether force pushes and deletions are allowed on main |
+| SRC-00-351 | doc | `https://docs.github.com/en/rest/actions/self-hosted-runners` | REQ-00-156 | Self-hosted runners REST API lists registered runners so the gate can require none |
+| SRC-00-352 | paper | doi:10.1109/ICRE.1994.292398 | REQ-00-157 | Requirements traceability research motivates linking every requirement to tests in both directions |
+| SRC-00-353 | decision | CLAUDE.md | REQ-00-157 | Spec template section 10.1 requires requirement IDs and trace plus test and edge case sections |
+| SRC-00-354 | decision | docs/adr/0020-nightly-heavy-ts-mutation-parallel-workers-and-v1-issues.md | REQ-00-158 | Owner rule that blocking ci-failure issues freeze main until a fix lands |
+| SRC-00-355 | decision | CLAUDE.md | REQ-00-158 | Section 14 says a failed run opens or reopens one ci-failure issue per failed job |
+| SRC-00-356 | doc | `https://docs.github.com/en/rest/issues/issues` | REQ-00-158 | GitHub issues REST API is how the report script opens or updates ci-failure issues |
+| SRC-00-357 | doc | `https://github.com/gitleaks/gitleaks` | REQ-00-159 | gitleaks reads a config and inline allow marker comments, which the gate must refuse |
+| SRC-00-358 | doc | `https://google.github.io/osv-scanner/` | REQ-00-159 | OSV-Scanner reads an osv-scanner.toml config that could ignore vulnerabilities, so only pinned configs count |
+| SRC-00-359 | decision | CLAUDE.md | REQ-00-159 | Hard law ten bans suppressions and hook bypasses, so scanner ignore files are refused |
+| SRC-00-360 | doc | `https://vale.sh/docs/` | REQ-00-160 | Vale supports Markdown comments that switch checks off, which the gate refuses as suppressions |
+| SRC-00-361 | doc | `https://github.com/DavidAnson/markdownlint` | REQ-00-160 | markdownlint inline disable comments are a suppression form the commit gate must block |
+| SRC-00-362 | decision | CLAUDE.md | REQ-00-160 | Hard law ten bans suppressions, so disabling or deleting doc linter configs is refused |
+| SRC-00-363 | decision | docs/adr/0024-google-parity-decisions.md | REQ-00-161 | C4 protected paths are edited only with owner yes and re-pinned like gate scripts |
+| SRC-00-364 | decision | CLAUDE.md | REQ-00-161 | Section 14 lists protected gate paths that need owner approval and re-pinning to change |
+| SRC-00-365 | doc | `https://docs.github.com/en/actions/using-jobs/using-concurrency` | REQ-00-162 | GitHub concurrency groups with cancel-in-progress cancel older runs in the same group |
+| SRC-00-366 | decision | CLAUDE.md | REQ-00-162 | Section 14 says never cancel a heavy run because cancels open causeless ci-failure issues |
+| SRC-00-367 | decision | docs/adr/0020-nightly-heavy-ts-mutation-parallel-workers-and-v1-issues.md | REQ-00-162 | Owner rule that agents let obsolete heavy runs finish instead of cancelling them |
+| SRC-00-368 | doc | `https://cli.github.com/manual/gh_issue_create` | REQ-00-163 | gh issue create is a plain way to open the fallback report issue from a step |
+| SRC-00-369 | decision | docs/adr/0020-nightly-heavy-ts-mutation-parallel-workers-and-v1-issues.md | REQ-00-163 | Every failed job must surface a ci-failure issue so main freezes, even when reporting fails |
+| SRC-00-370 | decision | CLAUDE.md | REQ-00-164 | Section 11.1 adds spec-depth-review as a canary that reads all specs and blocks thin ones |
+| SRC-00-371 | doc | `https://cucumber.io/docs/gherkin/reference/` | REQ-00-164 | Gherkin reference defines the Given When Then scenario form required in spec section six |
+| SRC-00-372 | paper | doi:10.1109/ICRE.1994.292398 | REQ-00-164 | Traceability research supports tying each requirement ID to code, tests, or a build plan |
+| SRC-00-373 | decision | CLAUDE.md | REQ-00-165 | Section 10 states no code without a spec, and section 11.1 requires code to follow specs |
+| SRC-00-374 | paper | doi:10.1109/ICRE.1994.292398 | REQ-00-165 | Requirements traceability research backs mapping every code file to the requirements it implements |
+| SRC-00-375 | decision | CLAUDE.md | REQ-00-166 | Spec template requires clean-room notes listing the sources used and what was not copied |
+| SRC-00-376 | doc | `https://info.arxiv.org/help/arxiv_identifier.html` | REQ-00-166 | arXiv identifier format defines the well-shaped paper identifiers the gate checks |
+| SRC-00-377 | doc | `https://www.doi.org/` | REQ-00-166 | DOI system defines persistent identifiers used to cite academic paper sources in specs |
+| SRC-00-378 | decision | CLAUDE.md | REQ-00-167 | Owner made three quality canaries mandatory, strong-model, hard-blocking reviewers for every change |
+| SRC-00-379 | paper | doi:10.1147/sj.153.0182 | REQ-00-167 | Fagan inspections use checklists read by people other than the author to find defects early |
+| SRC-00-380 | decision | CLAUDE.md | REQ-00-168 | Owner ordered that an empty or cut-off spec or code file must block the commit |
+| SRC-00-381 | doc | `https://git-scm.com/docs/git-hash-object` | REQ-00-168 | Git names each blob by the hash of its content so every empty file shares one ID |
+| SRC-00-382 | decision | CLAUDE.md | REQ-00-169 | Owner ordered that a board task is marked done only with a passing full test run attached |
+| SRC-00-383 | doc | `https://git-scm.com/docs/git-write-tree` | REQ-00-169 | Git write-tree prints the tree ID of the staged index which names the exact tested files |
+| SRC-00-384 | doc | `https://spec.commonmark.org/0.31.2/#fenced-code-blocks` | REQ-00-164, REQ-00-165, REQ-00-166, REQ-00-168 | CommonMark fenced code blocks: a run of three or more backticks or tildes opens a block, a backtick opener's info string holds no backtick, and only a run of the same character at least as long with nothing after it closes the block |
+| SRC-00-385 | paper | doi:10.1109/SEQUEN.1997.666900 | REQ-00-051 | Andrei Z. Broder (Compression and Complexity of Sequences 1997) defines shingling resemblance as the Jaccard overlap of k-gram sets, which backs our 5-gram overlap check with a chosen 0.9 policy cutoff |
+| SRC-00-386 | doc | `https://learn.microsoft.com/en-us/windows/win32/fileio/naming-a-file` | REQ-00-144 | Windows drive-letter, colon, and separator naming rules parsed by drivePath to reject absolute drive paths |
+
 ## 8. Requirement IDs and trace
 
 | ID | Requirement | Tests | Edge cases |
 |---|---|---|---|
 | REQ-00-001 | Upstream has one branch, `main` | TC-39 | E-10, E-13 |
-| REQ-00-002 | Trunk-based development, no worktrees; independent coding or file-editing tasks MUST run in parallel with up to 16 disjoint agents; outside agents each work in their own clone and commit their own work under the `lm-coord` commit and test locks (§3.14, REQ-00-139; owner decision 2026-12-15, replacing the single commit coordinator); only one full test script runs at a time, which each agent keeps by taking the test lock (the scripts do not read the board, so TC-39 and TC-236 cover the board side only), and an agent outside it caps its test threads at the core share the board reports; multi-agent work (review waves, parallel coding waves, and drafting with an adversarial check) MUST run through a workflow rather than hand-launched agents, except that the owner may start each outside agent by hand in its own clone and the coordinator fixes their work by the board (§3.14); only single-file or tightly coupled changes run sequentially (ADR-0020, amended 2026-12-15) | TC-39, TC-236 | E-10, E-11 |
+| REQ-00-002 | Trunk-based development, no worktrees; independent coding or file-editing tasks MUST use the harness's active subagent cap in parallel, 8 active subagents at once today and 32 when the harness supports 32, never more than 32, on strictly disjoint files or folders, one writer per file (when the work cannot split into the cap's writers, the other subagents research, review, or check read-only); outside agents each work in their own clone and commit their own work under the `lm-coord` commit and test locks (§3.14, REQ-00-139; owner decision 2026-12-15, replacing the single commit coordinator); only one full test script runs at a time, which each agent keeps by taking the test lock (the scripts do not read the board, so TC-39 and TC-236 cover the board side only), and an agent outside it caps its test threads at the core share the board reports; multi-agent work (review waves, parallel coding waves, and drafting with an adversarial check) MUST run through a workflow rather than hand-launched agents, except that the owner may start each outside agent by hand in its own clone and the coordinator fixes their work by the board (§3.14); only single-file or tightly coupled changes run sequentially (ADR-0020, amended 2026-12-15 and 2026-12-16; owner, 2026-12-16: harness's active subagent cap, 8 active today and 32 when supported, never more than 32) | TC-39, TC-236 | E-10, E-11 |
 | REQ-00-003 | PRs are advisory and never merged | TC-39 | E-13, E-14 |
 | REQ-00-004 | CI runs non-secret checks only | TC-40 | E-13 |
-| REQ-00-005 | Once slice 2 of the untrusted-input procedure exists (§3.2.1), the maintainer re-runs the full skill gate (all 44 skills) locally | TC-23 | E-13 |
+| REQ-00-005 | Once slice 2 of the untrusted-input procedure exists (§3.2.1), the maintainer re-runs the full skill gate (all 52 skills) locally | TC-23 | E-13 |
 | REQ-00-006 | A PR is closed with a note: until slice 2 of the untrusted-input procedure exists (§3.2.1), a refusal note; after that, the resulting `main` commit | TC-39 | E-13 |
 | REQ-00-007 | No PowerShell file or command | TC-01 | E-15 |
 | REQ-00-008 | No Python, Java, Gradle, or container file | TC-02, TC-03, TC-04 | E-01 |
@@ -3381,13 +5155,13 @@ again the role returns to Claude (REQ-00-140, TC-240, E-153).
 | REQ-00-018 | No GPL, AGPL, SSPL, or CC-BY-NC | TC-17 | E-01 |
 | REQ-00-019 | 100% of tests pass | TC-72 | E-01 |
 | REQ-00-020 | Coverage at least 95% | TC-19 | E-01 |
-| REQ-00-021 | Mutation at least 95% in Go (`gremlins`), Rust (`cargo-mutants`), and TypeScript (`@stryker-mutator/core`), never on more threads than the machine has (Tier 3 nightly/release) | TC-20, TC-87, TC-124, TC-227, TC-228 | E-01, E-68, E-140, E-141, E-142 |
+| REQ-00-021 | Mutation at least 95% in Go (`gremlins`), Rust (`cargo-mutants`), TypeScript (`@stryker-mutator/core`), PHP (Infection, planned once `wp-plugin/` and `xenforo-addon/` exist; owner 2026-12-15), and the hook and gate Bash scripts (`scripts/heavy-hookmut.sh`, REQ-00-153), never on more threads than the machine has (Tier 3 nightly/release) | TC-20, TC-87, TC-124, TC-227, TC-228 | E-01, E-68, E-140, E-141, E-142 |
 | REQ-00-022 | Zero suppressions | TC-21 | E-01, E-69 |
 | REQ-00-023 | No hook bypass | TC-22 | E-10 |
-| REQ-00-024 | The A1A7 domain-scoped skill gate (up to all 44 skills) on every commit, push, and release | TC-23, TC-165 | E-01 |
+| REQ-00-024 | The A1A9 domain-scoped skill gate (up to all 52 skills) on every commit, push, and release | TC-23, TC-165 | E-01 |
 | REQ-00-025 | 6 builder skills | TC-23 | E-01 |
-| REQ-00-026 | 38 reviewer skills (the 12 baseline, the two process skills, and the 24 domain skills) | TC-23 | E-01 |
-| REQ-00-027 | Domain-scoped A1A7 selection adds each reviewer only for changed paths in its domain (A1A6 Medium selection is kept frozen for old receipts); releases and fail-closed changes run all 44 skills (§3.2) | TC-133, TC-165, TC-166, TC-226 | E-01, E-137 |
+| REQ-00-026 | 46 reviewer skills (the 12 baseline, the two process skills, the 24 domain skills, and the eight mandatory canary skills) | TC-23 | E-01 |
+| REQ-00-027 | Domain-scoped A1A9 selection (the A1A8 rules plus the `spec-depth-review` canary and the three quality canaries, REQ-00-167) adds each reviewer only for changed paths in its domain (A1A8, A1A7, and A1A6 selections are kept frozen for old receipts); `spec-depth-review` always wakes, lists every tracked `specs/` file plus every changed path, and reads them in full; releases and fail-closed changes run all 52 skills (§3.2) | TC-133, TC-165, TC-166, TC-225, TC-226, TC-268 | E-01, E-137, E-178 |
 | REQ-00-028 | Adversarial reviewer is independent | TC-25 | E-01 |
 | REQ-00-029 | Receipt signed with the vault key | TC-24, TC-120 | E-08, E-67 |
 | REQ-00-030 | Receipt bound to the tree hash | TC-24 | E-17 |
@@ -3409,7 +5183,7 @@ again the role returns to Claude (REQ-00-140, TC-240, E-153).
 | REQ-00-046 | Spec has BDD scenarios | TC-33 | E-21 |
 | REQ-00-047 | Spec has clean-room notes | TC-34 | E-21 |
 | REQ-00-048 | Spec has no open questions | TC-35 | E-21 |
-| REQ-00-049 | Requirement IDs are unique and traced | TC-36, TC-49, TC-80 | E-21 |
+| REQ-00-049 | Requirement IDs are unique and traced | TC-36, TC-49, TC-80, TC-257 | E-21, E-168 |
 | REQ-00-050 | One owner per value | TC-37 | E-21 |
 | REQ-00-051 | No duplicate spec text without a note | TC-38 | E-21 |
 | REQ-00-052 | One spec at a time | TC-47 | E-21 |
@@ -3421,8 +5195,8 @@ again the role returns to Claude (REQ-00-140, TC-240, E-153).
 | REQ-00-058 | Packages build on Linux | TC-42 | E-16 |
 | REQ-00-059 | Uninstall preserves the vault | TC-43 | E-15, E-16 |
 | REQ-00-060 | Stop leaves no child process | TC-44 | E-15, E-16 |
-| REQ-00-061 | The 6 canary reviewers start at once; the required follow-on reviewers (up to the other 32) start only after all six PASS; reviewers read only and run no tests | TC-50, TC-51 | E-26, E-28 |
-| REQ-00-062 | All required reviewers (up to all 38) run in one review, in two waves | TC-52 | E-27 |
+| REQ-00-061 | The 14 canary reviewers start at once; the required follow-on reviewers (up to the other 32) start only after all fourteen PASS; reviewers read only and run no tests | TC-50, TC-51 | E-26, E-28 |
+| REQ-00-062 | All required reviewers (up to all 46) run in one review, in two waves | TC-52 | E-27 |
 | REQ-00-063 | Tree frozen during review | TC-53 | E-26 |
 | REQ-00-064 | Claude checks in waves of 4, 3, 3 | TC-54, TC-55 | E-71 |
 | REQ-00-065 | File types come from one allowlist | TC-56 | E-01 |
@@ -3466,39 +5240,68 @@ again the role returns to Claude (REQ-00-140, TC-240, E-153).
 | REQ-00-103 | The hooks check exactly the tree being committed or pushed | TC-112, TC-113, TC-114, TC-116, TC-158 | E-40 |
 | REQ-00-104 | Only owner-pinned official runs in a clean environment count; the forbid-level Rust official run is the authority for Rust; Rust source and TOML suppressions are blocked as an early warning, fail closed, with a bounded TOML reader; scripts and workflows may only clear flag variables (§3.4.1) | TC-115, TC-119 | E-41, E-45, E-46, E-47, E-48, E-49, E-50, E-51, E-52, E-53, E-54, E-55, E-56, E-57, E-58, E-59, E-60 |
 | REQ-00-105 | The cache prune reaches every old file before the caps are judged, and finishes before any commit-time cache writer starts | TC-117, TC-122 | E-42, E-04, E-83 |
-| REQ-00-106 | Every tracked script, hook, workflow, Rust tool config, `build.rs`, and executable file is pinned by the owner; an unpinned or changed one is refused; the owner, or any agent on the owner's standing instruction, re-pins; every re-pin is journalled | TC-118, TC-65 | E-43, E-44, E-61 |
+| REQ-00-106 | Every tracked script, hook, `.github/` file, Rust tool config, `build.rs`, docs checker config (`.rumdl.toml`, `.vale.ini`, and `.vale/`), and executable file is pinned by the owner; an unpinned or changed one is refused; the owner, or any agent on the owner's standing instruction, re-pins; every re-pin is journalled | TC-118, TC-65 | E-43, E-44, E-61 |
 | REQ-00-107 | An official release blocks until every skill, every tier, every Tier 3 job, and the CI and Security workflow jobs pass on the exact commit, with no open `ci-failure` issue, a full nightly or hand-started heavy run on that exact commit (a push run does not count), a finished, passing latest heavy run on `main` (alongside the exact-commit release run above), and packages only that commit's clean tree | TC-125, TC-160, TC-126, TC-127, TC-143, TC-144, TC-176 | E-32, E-84, E-85, E-109 |
 | REQ-00-108 | MISRA C++:2023 hard-blocks every commit that changes a CUDA file: the pinned, rule-mapped `clang-tidy` profile by machine, the rest by `misra-safety-rules` run as an independent read-only reviewer | TC-128 | E-72 |
 | REQ-00-109 | Rust fmt, clippy, deny, and audit hard-block every commit that changes Rust, against a local advisory copy refreshed when stale, within the language-check time limits | TC-129, TC-138, TC-141, TC-151 | E-72, E-79, E-81, E-86, E-90 |
 | REQ-00-110 | Lean 4 proofs build with no gaps and stay linked to their Rust functions, at commit and at release, and a pruned toolchain is restored or fails closed | TC-130, TC-131, TC-145, TC-147, TC-155 | E-72, E-75, E-87, E-92 |
 | REQ-00-111 | Kani checks every FFI entry point, parser, frame decoder, and supported first-party hot-path function in Tier 3; exclusions are listed in spec 01 with substitute evidence and owner approval; a failure blocks the release | TC-132 | E-73 |
-| REQ-00-112 | Commit, signing, and push refuse a receipt without a `PASS` from every needed skill (up to all 44 skills); a change to CUDA code (`engine_cuda`, a `.cu` or `.cuh` file), a changed link or submodule, a doubtful path, or an unknown change fails closed to all 44 skills plus `misra-safety-rules/review`; a record not needed is refused, naming it | TC-133, TC-165, TC-166, TC-167, TC-168, TC-169, TC-170, TC-171, TC-172, TC-183 | E-27, E-100, E-101, E-102, E-103, E-104, E-105, E-106 |
+| REQ-00-112 | Commit, signing, and push refuse a receipt without a `PASS` from every needed skill (up to all 52 skills, including `spec-depth-review` on every change and release); a change to CUDA code (`engine_cuda`, a `.cu` or `.cuh` file), a changed link or submodule, a doubtful path, or an unknown change fails closed to all 52 skills plus `misra-safety-rules/review`; a record not needed is refused, naming it | TC-133, TC-165, TC-166, TC-167, TC-168, TC-169, TC-170, TC-171, TC-172, TC-183, TC-267 | E-27, E-100, E-101, E-102, E-103, E-104, E-105, E-106, E-177 |
 | REQ-00-113 | Heavy runs never run on the developer PC; CUDA tests, sanitizer runs, and kernel benchmarks run locally with an alert before and after | TC-134, TC-135, TC-156, TC-157 | E-76, E-93, E-94 |
-| REQ-00-114 | Reviewers get the Tier 1 and Tier 2 results for the frozen, clean tree (with `scripts/tier2.sh` refusing a dirty tree or mid-run tree change and printing the `git write-tree` hash) before they start and record heavy evidence as checked at release; untrusted input (a fork pull request or a third-party dependency change) is refused until the slice of its review procedure is built (§3.2.1: slice 1, `--no-compile`, is built; slices 2 and 3 are planned, 4b) | TC-137, TC-139, TC-140, TC-142, TC-149, TC-150, TC-152, TC-153, TC-154 | E-77, E-80, E-82, E-89, E-91 |
+| REQ-00-114 | Reviewers get the Tier 1 and Tier 2 results for the frozen, clean tree (with `scripts/tier2.sh` refusing a dirty tree or mid-run tree change and printing the `git write-tree` hash) before they start and record heavy evidence as checked at release; untrusted input (a fork pull request or a third-party dependency change) is refused until the slice of its review procedure is built (§3.2.1: slice 1, `--no-compile`, is built; slices 2 and 3 are planned, 4b) | TC-137, TC-139, TC-140, TC-142, TC-149, TC-150, TC-152, TC-153, TC-154 | E-77, E-80, E-82, E-89, E-91, E-187 |
 | REQ-00-115 | The benchmark guard compares with its parent today; comparing with the last green heavy-run commit is planned (4b; TC-146), and the same job records a comparison with the last released commit for the release gate (planned, 4b; TC-146); the local CUDA run compares kernel benchmarks with the last released commit's CUDA record | TC-136, TC-146, TC-159 | E-78, E-95, E-96 |
-| REQ-00-116 | Tier 3 heavy checks run nightly (`schedule`), on demand (`workflow_dispatch`), and at release in full mode (ADR-0020); `lm-gate heavy-scope` still computes package scopes cleanly (an unreadable Git input runs everything, while an unreadable package input fails closed); each failed job opens its own `ci-failure` issue; a release needs a nightly or hand-started run on the release commit | TC-173, TC-174, TC-175, TC-176, TC-18 | E-107, E-108, E-109 |
-| REQ-00-117 | The 6 canary reviewers run first; if all pass, the required follow-on reviewers (up to the other 32) run at once on the same tree; any edit restarts the canary; the list is fixed | TC-177, TC-180 | E-110, E-112 |
+| REQ-00-116 | Tier 3 heavy checks run nightly (`schedule`), on demand (`workflow_dispatch`), and at release in full mode (ADR-0020); `lm-gate heavy-scope` still computes package scopes cleanly (an unreadable Git input runs everything, while an unreadable package input fails closed); each failed job opens its own `ci-failure` issue; a release needs a nightly or hand-started run on the release commit | TC-173, TC-174, TC-175, TC-176, TC-18 | E-107, E-108, E-109, E-188 |
+| REQ-00-117 | The 14 canary reviewers run first; if all pass, the required follow-on reviewers (up to the other 32) run at once on the same tree; any edit restarts the canary; the list is fixed | TC-177, TC-180 | E-110, E-112 |
 | REQ-00-118 | Every finding is BLOCK or NOTE with file and line, the rule, the evidence, and the fix, then a final `VERDICT`; a `VERDICT: PASS` names its checks and machine evidence; more than 20 BLOCK findings splits the change | TC-178 | E-113 |
-| REQ-00-119 | One findings table deduplicates by root cause; a fixed finding is not re-reported without new evidence; after 3 canary rounds on one area, re-specify or split | TC-179, TC-180 | E-113 |
+| REQ-00-119 | One findings table deduplicates by root cause; a fixed finding is not re-reported without new evidence; after 3 canary rounds on one area, re-specify or split | TC-179, TC-180, TC-281 | E-113, E-189 |
 | REQ-00-120 | Reviewers read the review pack, never the live repo, and never another reviewer's verdict; each has its own session | TC-181, TC-182 | E-110, E-111 |
 | REQ-00-121 | `lefthook.yml` is the one hook config: exactly the four hooks (`pre-commit`, `commit-msg`, `post-commit`, `pre-push`), each running its own `scripts/hooks/*.sh` (receiving Git args via `LM_HOOK_ARG*` instead of `{1}`/`{2}`), read by a strict reader; `.githooks/` is retired | TC-187, TC-190, TC-191, TC-200 | E-116, E-117 |
 | REQ-00-122 | No Lefthook bypass: no `skip` or `only` key, no second or local config tracked or on disk, no switch token, and no switch in the environment of a hook | TC-188, TC-189, TC-192, TC-193, TC-196 | E-114, E-115, E-121, E-126 |
 | REQ-00-123 | Lefthook is installed only from the pinned binary; a hash mismatch or an unpinned `lefthook` on `PATH` installs nothing; the four hook files run only the pinned binary, check it every time, fail closed, and are never rewritten by Lefthook; the read-only `.cache/tools/` unit survives the cache prune | TC-195, TC-196, TC-197 | E-118, E-120, E-123 |
 | REQ-00-124 | The hook config and the four hook scripts are protected gate files, owner-pinned and required | TC-194 | E-119, E-122 |
 | REQ-00-125 | No file but `scripts/hooks/install.sh` (and rule documents) sets `core.hooksPath`, in any form Git reads; a plain read, a list, or an unset passes | TC-198, TC-199 | E-124, E-125 |
-| REQ-00-126 | No candidate code runs on the developer PC before the 44-skill PASS and the owner's written yes: no build, test, resolver, hook, or tool config from it; `lm-gate check --no-compile` starts only Git plumbing; a fork may never change a gate-pinned path, and a changed agent or tool config, risky attribute, or hook token is refused | TC-152, TC-202, TC-203, TC-205, TC-218 | E-91, E-128, E-130 |
+| REQ-00-126 | No candidate code runs on the developer PC before the 52-skill PASS and the owner's written yes: no build, test, resolver, hook, or tool config from it; `lm-gate check --no-compile` starts only Git plumbing; a fork may never change a gate-pinned path, and a changed agent or tool config, risky attribute, or hook token is refused | TC-152, TC-202, TC-203, TC-205, TC-218 | E-91, E-128, E-130 |
 | REQ-00-127 | Before adopt, an untrusted candidate is read only from Git objects in a bare scratch repository under `{CACHE_ROOT}/untrusted/`, twice and byte-identical, without filters; it is never checked out or archived, the working tree is never used as a fallback, and an unsafe name, link, submodule, or tracked cache is refused | TC-204, TC-206, TC-207, TC-208 | E-128 |
 | REQ-00-130 | `lm-gate check --no-compile` exit 0 means "pre-review clean" and is never a receipt pass; its report lists every skipped and deferred check, and no receipt is read or written | TC-209 | E-77 |
 | REQ-00-131 | Tier 2 and the CI `test` job run the Go tests as balanced parallel shards (`scripts/go-shards.sh`), with no CPU overcommit; times only move tests between shards, and `lm-gate gotest` still refuses a failed, skipped, or missing test | TC-224, TC-221 | E-134, E-135, E-139 |
 | REQ-00-132 | A full Tier 2 pass writes a vault-key-signed stamp for the tree, the coverage, and the context of §3.1.1 (platform and Go, git, and Bash versions); a valid stamp ends a later Tier 2 on the same tree at once, and any other state runs it in full | TC-221, TC-222 | E-136 |
-| REQ-00-133 | Gate A1A7 wakes each reviewer only for changed paths in its own domain, gives each reviewer its own paths (`lm-gate needed --paths`, `needed-paths.txt`), sends a path in no domain to the security and defect reviewers, and keeps the frozen A1A6 rules for A1A6 receipts at or before the baseline | TC-223, TC-225, TC-226 | E-137, E-138 |
+| REQ-00-133 | Gate A1A9 wakes each reviewer only for changed paths in its own domain, gives each reviewer its own paths (`lm-gate needed --paths`, `needed-paths.txt`) except `spec-depth-review`, which always lists every tracked `specs/` file plus every changed path; sends a path in no domain to the security and defect reviewers; keeps the frozen A1A8, A1A7, and A1A6 rules for their receipts at or before the baseline; and the review pack always holds every tracked `specs/` file in the whole-tree `files/` export and `specs-files.txt` | TC-223, TC-225, TC-226, TC-268 | E-137, E-138, E-178 |
 | REQ-00-134 | Every long step, on the developer PC, on GitHub, and in an agent's background shell, can run under `scripts/watch-run.sh` with a hard limit under its outer stop and an idle limit above its longest normal silence; a hit limit stops the whole process tree and fails with a plain-English line, never silently; agents start every long background shell command through it, and the 3/6/10-minute watchdog of rulebook section 14.1 covers every background task (shell commands, workflow runs, and CI watches), not only subagents; and no agent cancels a heavy run by hand (§3.9.1, a Tier 0 review-process rule) | TC-229 | E-110, E-143 |
 | REQ-00-135 | Every Lean theorem's doc comment states its scope (what it covers and what it does not) and every assumption it takes on trust (each axiom it uses and each outside result it cites); no theorem name or comment claims more than its statement proves; `spec-compliance-review` checks this when a change touches `proofs/` or a Rust function a theorem names; a machine check that the `#print axioms` list equals the doc comment's list is planned with `proofs/` (§3.5.4) | TC-230, TC-231, TC-145 | E-144 |
 | REQ-00-136 | Every Git call the gate makes, except the freeze check's `git fetch` (which keeps its §3.9.1 limit), has a hard time limit (60 s for one call, below every hook's hard stop; up to 100 s for a `git cat-file --batch` read, below the Tier 1 stop, while in the 70 s freeze hook a large batch read may meet the hook's own stop first, which also fails closed); a call stopped by its limit fails closed with a plain message naming the call and the limit and keeping Git's first error line, and is never read as an answer, even where its exit status equals a normal one | TC-232 | E-145 |
-| REQ-00-137 | `lm-coord serve` runs only in the main checkout and listens only on a loopback IP literal (default `127.0.0.1:7790`, moved only by `--addr` or `LM_COORD_ADDR`), refuses a request with an `Origin` header or a non-loopback `Host`, serves A2A 1.0 JSON-RPC (`SendMessage`, `GetTask`, `ListTasks`, `CancelTask`; other A2A methods -32004; a wrong `A2A-Version` -32009), the board front `POST /coord`, and an MCP standard-input server (`lm-coord mcp`) whose client refuses a non-loopback address before it sends the token; needs the bearer token in `{VAULT}/coord/token` for every call except the Agent Card, never prints or logs the token, enforces the §3.14 limits, exits 0, 1, or 2, and keeps its state in `{VAULT}/coord/state.json`, written atomically and undone when a save fails (§3.14) | TC-233, TC-235, TC-242 | E-148, E-150, E-156 |
+| REQ-00-137 | `lm-coord serve` runs only in the main checkout and listens only on a loopback IP literal (default `127.0.0.1:7790`, moved only by `--addr` or `LM_COORD_ADDR`), refuses a request with an `Origin` header or a non-loopback `Host`, serves A2A 1.0 JSON-RPC (`SendMessage`, `GetTask`, `ListTasks`, `CancelTask`; other A2A methods -32004; a wrong `A2A-Version` -32009), the board front `POST /coord`, and an MCP standard-input server (`lm-coord mcp`) whose client refuses a non-loopback address before it sends the token; needs the bearer token in `{VAULT}/coord/token` for every call except the Agent Card, treats a missing file or `ENOTDIR` parent path as missing so first start reports the token folder, never prints or logs the token, enforces the §3.14 limits, exits 0, 1, or 2, and keeps its state in `{VAULT}/coord/state.json`, written atomically and undone when a save fails (§3.14) | TC-233, TC-235, TC-242 | E-148, E-150, E-156 |
 | REQ-00-138 | An agent edits only paths it claimed on the board; a claim is refused when it overlaps another agent's live claim (without case), is not a clean relative path (including Windows aliases), or is a protected path claimed or taken by a worker; a claimed task is a 15-minute lease renewed by heartbeat and reopened with a note naming the silent agent when it runs out, while a done or blocked task keeps its paths until it is released, taken, cancelled, or failed; locks are leases too (§3.14) | TC-234, TC-235 | E-146, E-147 |
 | REQ-00-139 | Each outside agent works in its own clone `leviathan-meanders-<agent>` on `main` (made by `scripts/coord-clone.sh`, its `.cache` linked to the main checkout's so one cache root remains), commits its own work under the same gate, holds the commit lock from its final `git pull --rebase` to its push, holds the test lock (which stretches its commit lock) for a full test script, stages only its claimed paths, and passes `lm-coord verify-staged` (no stray change, `HEAD` contains the remote `main`) before the gate run; an agent that cannot run separate read-only reviewer sessions hands its task to one that can (§3.14) | TC-236, TC-237, TC-238, TC-239 | E-147, E-149, E-151, E-152, E-155 |
 | REQ-00-140 | The coordinator role follows the `--coordinator` order (default `claude,opencode,codex,gemini,deepseek`) to the first agent seen in the last 20 minutes, passes and returns by itself with a board note, and every reply names it; `lm-coord mcp` and `verify-staged` start the board in the main checkout when none runs, and the board stops itself after `--idle` (default 2 hours) with no authenticated request; state lives in `{VAULT}/coord/state.json` and the read-only board program in `{CACHE_ROOT}/bin/`, so the 7-day prune removes neither; every agent uses the default address and vault (§3.14) | TC-240, TC-241 | E-153, E-154 |
+| REQ-00-141 | `best-practices-review`, `tech-debt-review`, `stability-review`, `reuse-before-build`, `spec-depth-review`, `consistency-review`, `worked-example-review`, `unfinished-work-review` are mandatory canary reviewers: each runs in the canary wave on every change, uses the strong model, and hard-blocks; a receipt missing any of them is refused, naming the skill (`spec-depth-review` always wakes on every commit, push, and release and reads every tracked `specs/` file in full; REQ-00-164) (§3.2) | TC-243, TC-267 | E-157, E-177 |
+| REQ-00-142 | Every job the dev tooling runs always finishes: `scripts/watch-run.sh` with `WATCH_MAX` extends a run that wrote within `WATCH_RECENT` seconds when it reaches its hard limit, up to a cap under the outer stop; the pre-push Tier 2 retries once with 2 shards after a watchdog stop; a stall still stops it at the idle limit; a stopped step resumes from its checkpoint in smaller batches; no check passes because it ran out of time | TC-244, TC-280 | E-158 |
+| REQ-00-143 | The commit gate refuses a staged Markdown file that holds the same block of 40 lines, with at least 10 different non-blank lines, twice without overlap, and names the line where the copy starts (owner, 2026-12-15; L-016) | TC-245 | E-159 |
+| REQ-00-144 | The commit gate refuses an absolute drive path in code, scripts, and configs (4d import, owner 2026-12-15) | TC-246 | E-160 |
+| REQ-00-145 | The commit gate refuses a fixed `time.Sleep` in a Go test, one no loop encloses (4d import, owner 2026-12-15) | TC-247 | E-161 |
+| REQ-00-146 | The commit gate decodes one layer of URL, HTML, JS-escape, base64, or punycode encoding and refuses a hidden private deny-list name without printing it (4d import, owner 2026-12-15) | TC-248 | E-162 |
+| REQ-00-147 | The commit-msg hook refuses a message whose subject is not Conventional Commits, is over 72 characters, or that has no Signed-off-by line (4d import, owner 2026-12-15) | TC-249 | E-163 |
+| REQ-00-148 | A `uses:` value may omit the SHA only for a local `./.github/workflows/[a-z0-9-]+.yml` or `.yaml` or `./.github/actions/[a-z0-9-]+` path (single folder, lowercase letters, digits, and hyphens only, with no `..`, ref, or variable) (4d, 2026-12-15) | TC-250 | E-164 |
+| REQ-00-149 | The heavy run scans the whole Git history with gitleaks v8.30.1, redacted (gate import row 18; owner 2026-12-15) | TC-251 | E-165 |
+| REQ-00-150 | The heavy run scans every tracked lockfile with osv-scanner v2.7.1 and fails on a known vulnerability (row 21; owner 2026-12-15) | TC-251 | E-165 |
+| REQ-00-151 | The heavy run writes a CycloneDX SBOM with cyclonedx-gomod v1.12.0 and fails on a licence outside the §3.12 allowed SPDX list, a disallowed expression, or a component with no licence (row 22; owner 2026-12-15) | TC-252 | E-165 |
+| REQ-00-152 | The heavy run checks every Markdown link with lychee v0.24.2, whose download must match its SHA-256 pin (row 50; owner 2026-12-15) | TC-253 | E-165 |
+| REQ-00-153 | `heavy.yml` runs the scans, shell-hook mutation at 95%, and the base-versus-candidate test diff through its `scans` job (rows 11 and 49) | TC-254 | E-165 |
+| REQ-00-154 | The commit gate runs the pinned rumdl v0.4.2 on staged Markdown, with MD013 off because docs have no line limit; a missing or changed binary fails closed (row 50; owner 2026-12-15); relative links are checked against every tracked path, each written as an empty stand-in beside the staged Markdown | TC-255, TC-279 | E-166 |
+| REQ-00-155 | The commit gate runs the pinned Vale v3.30.0 with the house plain-English style on staged Markdown (row 50; owner 2026-12-15) | TC-255 | E-166 |
+| REQ-00-156 | `lm-gate github-settings` reads GitHub read-only and fails unless `main` blocks force-push and deletion, auto-merge is off, no self-hosted runner is registered, the five workflows (`ci.yml`, `security.yml`, `heavy.yml`, `push-checks.yml`, `heavy-scans.yml`) are in the tree, and no CODEOWNERS file exists (ADR-0022; gate import row 30). A setting the answer leaves out (for example auto-merge, which GitHub returns only to an admin token) counts as unreadable and fails, like a failed read. GitHub cannot switch off every merge method, so the merge button stays a process rule (rulebook 13.1) | TC-256 | E-167 |
+| REQ-00-157 | The commit gate checks each staged spec's trace tables: one row per ID, a test case for every requirement, a row for every cited test and edge case, and a requirement for every test case (gate import row 4) | TC-257 | E-168 |
+| REQ-00-158 | A failed push or weekly run of `ci.yml` or `security.yml` on `main`, started by `push-checks.yml`, opens or updates one `ci-failure` issue per failed workflow through `scripts/heavy-report.sh` (`KIND=push`), and so freezes `main` (owner, 2026-12-15); pull request runs stay read-only and never report | TC-258 | E-169, E-188 |
+| REQ-00-159 | The scanners read only the owner-pinned `scripts/scan-gitleaks.toml`, `scripts/scan-osv.toml`, and `scripts/scan-lychee.toml` and ignore inline allow markers; the nightly scan and the commit gate refuse a `.gitleaks.toml`, `.gitleaksignore`, `osv-scanner.toml`, `lychee.toml`, or `.lycheeignore` at any depth, case ignored, and the commit gate refuses the gitleaks inline allow marker in every text file, Markdown and rulebooks included, because gitleaks scans every file (hard law 10) | TC-259, TC-260 | E-170 |
+| REQ-00-160 | Every commit gate run, including CI and no-compile, refuses a Markdown comment that switches Vale, rumdl, or markdownlint off, a change that deletes `.rumdl.toml`, `.vale.ini`, or a file under `.vale/`, and a tree that holds `internal/gate/docs_tools.go` but lacks `.rumdl.toml`, `.vale.ini`, or every file under `.vale/` (exact case), so a CI checkout with no staged change still refuses a deleted config; a deleted config is named once; a full sweep scans every tracked Markdown file (hard law 10) | TC-261 | E-171 |
+| REQ-00-161 | `.rumdl.toml`, `.vale.ini`, and every file under `.vale/`, case ignored, are owner pinned like the gate scripts (REQ-00-154) | TC-262 | E-172 |
+| REQ-00-162 | No push run of `ci.yml`, `security.yml`, or `push-checks.yml`, and no heavy run (`heavy.yml` and the `heavy-scans.yml` it calls), shares a concurrency group; only pull request runs of `ci.yml` share one and cancel older ones (§3.9.1, L-053) | TC-263 | E-173 |
+| REQ-00-163 | When `scripts/heavy-report.sh` fails in the `push-checks.yml` report job, a plain fallback step opens "[CI] Push job failed: report" (REQ-00-158) | TC-264 | E-174 |
+| REQ-00-164 | `spec-depth-review` is a mandatory canary reviewer, added as the 11th (now one of 14; 52 skills = 6 builders + 46 reviewers): it uses the strong model, wakes on every commit, push, and release whatever the change, reads every tracked `specs/` file in full each time, and blocks every commit, push, and release while any tracked spec is thin or invalid. The commit gate loads and checks every tracked `specs/` file on every commit, not only staged specs. A spec is thin or invalid when: a missing, empty, reordered, or duplicated §10.1 section; §9 not "None"; or its trace table fails; OR its §3 Design has fewer than `max(40, 20 × the number of §8 REQ rows)` words outside fences; OR §7 clean-room notes under 10 words; OR no §8 REQ row; OR no TC row in §4 or a TC row with an empty test or expected cell; OR no E row in §5 or an E row with an empty case or handling cell; OR §6 lacks Given/When/Then; OR a REQ, TC, or E row uses a truncation placeholder named in §3.2. A draft enters `specs/` only through a commit that passes in full. In the same staged change, a REQ row added or changed, or a §3 design line whose citation of a REQ ID is added or whose §3 words for that REQ ID grow, requires a changed code, test, or contract path whose new content names that REQ ID as a whole token, or the staged tree's `docs/build-plan.md` naming that REQ ID; otherwise the commit is blocked at commit and sign, not in CI. Its needed paths are every tracked `specs/` file plus every changed path (or `*` when the change list is unknown); the review pack always includes all tracked `specs/` files (the whole-tree `files/` export and the `specs-files.txt` manifest), while the other canaries keep `*` for the whole change | TC-265, TC-266, TC-267, TC-268 | E-175, E-176, E-177, E-178 |
+| REQ-00-165 | No code without an in-depth spec: every tracked code file (code endings, `BUCK`, and GitHub workflows), whenever written, is named by exactly one code-map row (`CODE-NN-###`, file, traced requirements, six or more words) in a tracked spec, a code-map row never counts as deepening or adding depth to a requirement, and an unmapped file, a stale or duplicate row, or an untraced requirement blocks every commit, full check, and sign | TC-269, TC-270, TC-278 | E-179, E-180 |
+| REQ-00-166 | No spec claim without a source: every requirement is backed by at least one valid source row (`SRC-NN-###`, kind `patent`, `paper`, `doc`, or `decision`, a well-shaped identifier, the requirements it backs, eight or more own words); the gate checks the shape and `spec-depth-review` confirms each source is real and fits | TC-271, TC-272 | E-181, E-182 |
+| REQ-00-167 | `consistency-review`, `worked-example-review`, and `unfinished-work-review` are mandatory canary reviewers (52 skills = 6 builders + 46 reviewers; 14 canaries): each wakes on every commit, push, and release, reads the whole change, uses the strong model, and hard-blocks; a receipt missing any of them is refused, naming it (§3.2) | TC-277 | E-184 |
+| REQ-00-168 | No empty or cut-off spec or code file: every tracked spec or code file of 0 bytes blocks whenever it was written (empty blob ID), and a changed one of blank space or with no final newline blocks, as does a spec with an unclosed fence, a table row not ending in a pipe, or a last line that ends mid-sentence (§3.8) | TC-273, TC-274, TC-275 | E-183, E-184 |
+| REQ-00-169 | The `lm-coord` board marks a task done only with the staged tree hash of a full passing `scripts/tier2.sh` run, proved by a valid signed Tier 2 stamp for that tree; any other done is refused and the task stays claimed, and a board with no check set refuses every done (§3.14) | TC-276 | E-185, E-186 |
 
 ## 9. Open questions
 

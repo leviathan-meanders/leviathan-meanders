@@ -40,7 +40,7 @@ func cloneLinkLayout(t *testing.T, tc cloneLinkCase) (string, string) {
 	if tc.name == "target is a link" {
 		writeAt(t, base, "real/keep", "x")
 		writeAt(t, base, "leviathan-meanders/keep", "x")
-		makeCloneLink(t, main, filepath.Join(base, "real"))
+		makeDirLink(t, main, filepath.Join(base, "real"))
 	} else {
 		writeAt(t, base, "leviathan-meanders/.cache/keep", "x")
 	}
@@ -48,7 +48,7 @@ func cloneLinkLayout(t *testing.T, tc cloneLinkCase) (string, string) {
 	if err := os.MkdirAll(root, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	makeCloneLink(t, filepath.Join(root, ".cache"),
+	makeDirLink(t, filepath.Join(root, ".cache"),
 		filepath.Join(base, filepath.FromSlash(tc.to)))
 	return root, main
 }

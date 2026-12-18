@@ -1,11 +1,11 @@
 name: CI
+# Push runs on main start from push-checks.yml, which reports a
+# failure as an issue (REQ-00-158); pull requests run here read-only.
 on:
-  push:
-    branches:
-      - main
   pull_request:
     branches:
       - main
+  workflow_call:
 permissions:
   contents: read
 # Clear inherited Go settings before any go command, as tier2.sh does.
@@ -16,8 +16,13 @@ env:
   GOENV: 'off'
   GOWORK: 'off'
   GO111MODULE: 'on'
+# Only pull requests share a group: GitHub cancels a pending run when a
+# newer one joins its group, and a cancelled push check opens an issue
+# with no repository cause (REQ-00-158), so each push run gets its own.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: >-
+    ci-${{ github.event_name == 'pull_request' && github.ref
+    || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   gate:

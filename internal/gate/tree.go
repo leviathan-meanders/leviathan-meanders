@@ -18,23 +18,23 @@ func FullIndex(root string, idx *Index) (*Index, error) {
 			NewMode: idx.Modes[p], NewSHA: idx.SHAs[p],
 		})
 	}
-	tmp := &Index{Entries: entries}
-	if err := loadSizes(root, tmp); err != nil {
+	fullIdx := &Index{Entries: entries}
+	if err := loadSizes(root, fullIdx); err != nil {
 		return nil, err
 	}
 	var total int64
-	for i := range tmp.Entries {
-		total += loadBytes(&tmp.Entries[i])
+	for i := range fullIdx.Entries {
+		total += loadBytes(&fullIdx.Entries[i])
 		if total > maxFullBytes {
 			return nil, fmt.Errorf(
 				"the full tree is over the 512 MB memory cap")
 		}
 	}
-	if err := loadContents(root, tmp, true); err != nil {
+	if err := loadContents(root, fullIdx, true); err != nil {
 		return nil, err
 	}
 	return &Index{
-		Entries:  tmp.Entries,
+		Entries:  fullIdx.Entries,
 		Paths:    idx.Paths,
 		Modes:    idx.Modes,
 		SHAs:     idx.SHAs,
@@ -170,12 +170,12 @@ func readBlobs(root string, idx *Index,
 		pos[i] = i
 		shas[i] = sha
 	}
-	tmp := &Index{Entries: entries}
-	if err := readBatch(root, shas, pos, 0, tmp); err != nil {
+	blobIdx := &Index{Entries: entries}
+	if err := readBatch(root, shas, pos, 0, blobIdx); err != nil {
 		return nil, err
 	}
 	for i, p := range paths {
-		out[p] = tmp.Entries[i].Content
+		out[p] = blobIdx.Entries[i].Content
 	}
 	return out, nil
 }

@@ -2,22 +2,13 @@
 package gate
 
 import (
+	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 )
-
-// workflowText reads the heavy workflow once for the text tests.
-func workflowText(t *testing.T) string {
-	t.Helper()
-	p := filepath.Join("..", "..", ".github", "workflows", "heavy.yml")
-	body, err := os.ReadFile(p)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return string(body)
-}
 
 // jobBlock returns the lines of one top-level job.
 func jobBlock(text, name string) string {
@@ -41,7 +32,7 @@ func jobBlock(text, name string) string {
 // cannot be read, and the plain issue runs only when the report failed.
 func TestHeavyWorkflowFallbacks(t *testing.T) {
 	t.Parallel()
-	text := workflowText(t)
+	text := string(readRepoFile(t, ".github/workflows/heavy.yml"))
 	for _, want := range []string{
 		"gh run list --repo \"$GITHUB_REPOSITORY\"",
 		"--workflow heavy.yml --branch main --status success",
@@ -51,7 +42,7 @@ func TestHeavyWorkflowFallbacks(t *testing.T) {
 		"Open a plain issue if the report failed\n        if: failure() " +
 			"&& steps.report.outcome != 'success'",
 		`gh issue create --repo "$r" --label ci-failure --title "$t"`,
-		"gh issue reopen \"$n\" --repo \"$r\" || true",
+		`[ "$st" = "OPEN" ] || gh issue reopen "$n" --repo "$r"`,
 		"gh issue list --repo \"$r\" --state all --limit 1000 \\\n" +
 			"            --label ci-failure",
 	} {
@@ -59,9 +50,27 @@ func TestHeavyWorkflowFallbacks(t *testing.T) {
 			t.Errorf("the heavy workflow lacks %q", want)
 		}
 	}
+	reportJob := jobBlock(text, "report")
+	for _, want := range []string{
+		"sort_by(.number)",
+		"--remove-label ci-failure",
+	} {
+		if !strings.Contains(reportJob, want) {
+			t.Errorf("report job lacks %q", want)
+		}
+	}
+	for _, bad := range []string{
+		`gh issue reopen "$n" --repo "$r" || true`,
+		`| head -1`,
+	} {
+		if strings.Contains(reportJob, bad) {
+			t.Errorf("report job still contains %q", bad)
+		}
+	}
 	if !strings.Contains(jobBlock(text, "scope"), "set -euo pipefail") {
 		t.Error("the scope step does not fail closed")
 	}
+	checkWorkflowFallback(t, ".github/workflows/heavy.yml")
 }
 
 // TC-175, E-140: each scope output feeds the job that reads it (the
@@ -69,7 +78,7 @@ func TestHeavyWorkflowFallbacks(t *testing.T) {
 // every line.
 func TestHeavyWorkflowWiring(t *testing.T) {
 	t.Parallel()
-	text := workflowText(t)
+	text := string(readRepoFile(t, ".github/workflows/heavy.yml"))
 	counts := map[string]int{
 		"steps.scope.outputs.mode":     1,
 		"steps.scope.outputs.packages": 1,
@@ -104,7 +113,8 @@ func TestHeavyWorkflowWiring(t *testing.T) {
 // and uploads one report artifact per shard.
 func TestHeavyWorkflowMutation(t *testing.T) {
 	t.Parallel()
-	mut := jobBlock(workflowText(t), "mutation")
+	text := string(readRepoFile(t, ".github/workflows/heavy.yml"))
+	mut := jobBlock(text, "mutation")
 	for _, want := range []string{
 		"    needs: scope\n",
 		"    timeout-minutes: 90\n",
@@ -136,7 +146,7 @@ func TestHeavyWorkflowMutation(t *testing.T) {
 // job no longer holds a mutation step (E-140).
 func TestHeavyWorkflowJobs(t *testing.T) {
 	t.Parallel()
-	text := workflowText(t)
+	text := string(readRepoFile(t, ".github/workflows/heavy.yml"))
 	heavy := jobBlock(text, "heavy")
 	for _, want := range []string{
 		"MODE: ${{ needs.scope.outputs.mode }}",
@@ -189,10 +199,10 @@ func TestHeavyWorkflowJobs(t *testing.T) {
 // and merges every shard's report artifact.
 func TestHeavyWorkflowReport(t *testing.T) {
 	t.Parallel()
-	text := workflowText(t)
+	text := string(readRepoFile(t, ".github/workflows/heavy.yml"))
 	report := jobBlock(text, "report")
 	for _, job := range []string{"scope", "heavy", "mutation", "fuzz",
-		"integration", "e2e", "windows"} {
+		"integration", "e2e", "windows", "scans"} {
 		if !strings.Contains(report,
 			job+"=${{ needs."+job+".result }}") {
 			t.Errorf("RESULTS does not carry %s", job)
@@ -243,7 +253,8 @@ func onBlock(text string) string {
 // without -race under a 25-minute job and 18-minute test timeout.
 func TestHeavyWorkflowTriggersAndCITimeout(t *testing.T) {
 	t.Parallel()
-	on := onBlock(workflowText(t))
+	text := string(readRepoFile(t, ".github/workflows/heavy.yml"))
+	on := onBlock(text)
 	for _, want := range []string{"schedule:", "workflow_dispatch:"} {
 		if !strings.Contains(on, want) {
 			t.Errorf("heavy.yml on: block lacks %q:\n%s", want, on)
@@ -252,12 +263,8 @@ func TestHeavyWorkflowTriggersAndCITimeout(t *testing.T) {
 	if strings.Contains(on, "\n  push:") {
 		t.Errorf("heavy.yml on: block must not trigger on push:\n%s", on)
 	}
-	p := filepath.Join("..", "..", ".github", "workflows", "ci.yml")
-	raw, err := os.ReadFile(p)
-	if err != nil {
-		t.Fatal(err)
-	}
-	testJob := jobBlock(string(raw), "test")
+	ci := string(readRepoFile(t, ".github/workflows/ci.yml"))
+	testJob := jobBlock(ci, "test")
 	for _, want := range []string{
 		"timeout-minutes: 25",
 		`"$BASH" scripts/go-shards.sh .cache/test.json "" 18m`,
@@ -268,5 +275,125 @@ func TestHeavyWorkflowTriggersAndCITimeout(t *testing.T) {
 	}
 	if strings.Contains(testJob, "-race") {
 		t.Error("ci.yml test job must not run -race on every push")
+	}
+}
+
+// extractFallbackScript returns the plain-issue fallback shell script
+// from a workflow's report step, with set -eo pipefail prepended.
+func extractFallbackScript(t *testing.T, wfPath string) string {
+	t.Helper()
+	lines := strings.Split(string(readRepoFile(t, wfPath)), "\n")
+	step := "- name: Open a plain issue if the report failed"
+	inStep, inRun := false, false
+	var body []string
+	for _, ln := range lines {
+		if !inStep {
+			inStep = strings.TrimSpace(ln) == step
+		} else if !inRun {
+			if strings.HasPrefix(ln, "      - ") {
+				break
+			}
+			inRun = strings.TrimSpace(ln) == "run: |"
+		} else if ln == "" {
+			body = append(body, "")
+		} else if strings.HasPrefix(ln, "          ") {
+			body = append(body, ln[10:])
+		} else {
+			break
+		}
+	}
+	if len(body) == 0 {
+		t.Fatalf("%s: fallback script not found", wfPath)
+	}
+	return "set -eo pipefail\n" + strings.Join(body, "\n") + "\n"
+}
+
+// runFallbackScript runs script against a fake gh binary and returns
+// combined output, recorded calls, and exit code.
+func runFallbackScript(t *testing.T, script, firstList,
+	secondList string, extraEnv ...string) (string, string, int) {
+	t.Helper()
+	dir := t.TempDir()
+	sp := filepath.Join(dir, "script.sh")
+	if err := os.WriteFile(sp, []byte(script), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	bin := filepath.Join(dir, "bin")
+	if err := os.MkdirAll(bin, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	gh := "#!/bin/bash\nprintf '%s\\n' \"$*\" >> \"$CALLS\"\n" +
+		"case \"${1:-} ${2:-}\" in\n" +
+		"  \"label create\") ;;\n" +
+		"  \"issue list\") if [ -f \"$LIST_SEEN\" ]; then\n" +
+		"    [ -n \"${SECOND_LIST:-}\" ] && printf '%s\\n' " +
+		"\"$SECOND_LIST\"\n" +
+		"  else : > \"$LIST_SEEN\"; [ -n \"${FIRST_LIST:-}\" ] && " +
+		"printf '%s\\n' \"$FIRST_LIST\"\n  fi ;;\n" +
+		"  \"issue create\") echo \"https://github.com/o/r/issues/42\" ;;\n" +
+		"  \"issue reopen\") [ -n \"${FAIL_REOPEN:-}\" ] && exit 1 ;;\n" +
+		"  \"issue close\") [ -n \"${FAIL_CLOSE:-}\" ] && exit 1 ;;\n" +
+		"  \"issue edit\") [ -n \"${FAIL_EDIT:-}\" ] && exit 1 ;;\n" +
+		"esac\nexit 0\n"
+	writeExec(t, filepath.Join(bin, "gh"), gh)
+	callsPath := filepath.Join(dir, "calls.txt")
+	cmd := exec.Command(gitBash(t), sp)
+	cmd.Dir = dir
+	cmd.WaitDelay = waitDelay
+	cmd.Env = append(append(heavyFreeEnv(),
+		"PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"),
+		"CALLS="+callsPath, "LIST_SEEN="+filepath.Join(dir, "seen"),
+		"FIRST_LIST="+firstList, "SECOND_LIST="+secondList,
+		"GITHUB_REPOSITORY=o/r", "GITHUB_SERVER_URL=https://github.com",
+		"GITHUB_RUN_ID=99", "GITHUB_SHA=deadbeef"), extraEnv...)
+	out, err := cmd.CombinedOutput()
+	code := 0
+	var exit *exec.ExitError
+	if errors.As(err, &exit) {
+		code = exit.ExitCode()
+	} else if err != nil {
+		t.Fatal(err)
+	}
+	calls, _ := os.ReadFile(callsPath)
+	return string(out), string(calls), code
+}
+
+// checkWorkflowFallback verifies all 6 fallback and dedup cases.
+func checkWorkflowFallback(t *testing.T, wfPath string) {
+	t.Helper()
+	s := extractFallbackScript(t, wfPath)
+	out, calls, code := runFallbackScript(t, s, "7 OPEN", "")
+	if code != 0 || !strings.Contains(calls, "issue comment 7") ||
+		strings.Contains(calls, "issue reopen") ||
+		strings.Contains(calls, "issue create") {
+		t.Fatalf("open: exit %d\n%s\n%s", code, calls, out)
+	}
+	out, calls, code = runFallbackScript(t, s, "7 CLOSED", "")
+	if code != 0 || !strings.Contains(calls, "issue reopen 7") ||
+		!strings.Contains(calls, "issue comment 7") {
+		t.Fatalf("closed: exit %d\n%s\n%s", code, calls, out)
+	}
+	out, calls, code = runFallbackScript(t, s, "", "42 OPEN")
+	if code != 0 || !strings.Contains(calls, "issue create") ||
+		strings.Contains(calls, "issue close") ||
+		strings.Contains(calls, "issue edit") {
+		t.Fatalf("race win: exit %d\n%s\n%s", code, calls, out)
+	}
+	rm := "issue edit 42 --repo o/r --remove-label ci-failure"
+	for _, st := range []string{"12 CLOSED", "12 OPEN"} {
+		out, calls, code = runFallbackScript(t, s, "", st)
+		re := strings.Contains(calls, "issue reopen 12")
+		if code != 0 || !strings.Contains(calls, "issue close 42") ||
+			!strings.Contains(calls, rm) || re != (st == "12 CLOSED") ||
+			!strings.Contains(calls, "issue comment 12") {
+			t.Fatalf("race lose %s: exit %d\n%s\n%s", st, code, calls, out)
+		}
+	}
+	for _, c := range [][3]string{{"7 CLOSED", "", "FAIL_REOPEN=1"},
+		{"", "12 CLOSED", "FAIL_REOPEN=1"}, {"", "12 CLOSED", "FAIL_CLOSE=1"},
+		{"", "12 CLOSED", "FAIL_EDIT=1"}} {
+		if out, _, code = runFallbackScript(t, s, c[0], c[1], c[2]); code == 0 {
+			t.Fatalf("%s: exit 0\n%s", c[2], out)
+		}
 	}
 }

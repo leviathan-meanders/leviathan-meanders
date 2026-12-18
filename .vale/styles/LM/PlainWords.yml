@@ -1,0 +1,23 @@
+# Plain English (rulebook section 1): use the everyday word.
+# Example: "utilize the cache" becomes "use the cache".
+extends: substitution
+message: "Plain English: use '%s' instead of '%s'."
+level: error
+ignorecase: true
+swap:
+  utilize: use
+  utilise: use
+  utilization: use
+  leverage: use
+  facilitate: help
+  in order to: to
+  prior to: before
+  subsequent to: after
+  commence: start
+  terminate: end
+  endeavor: try
+  ascertain: find out
+  approximately: about
+  in the event that: if
+  at this point in time: now
+  due to the fact that: because

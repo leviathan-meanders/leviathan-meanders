@@ -192,6 +192,10 @@ var suppressionAny = []*regexp.Regexp{
 	regexp.MustCompile(cat(`(?i)#pragma\s+gcc\s+diagnostic\s+`,
 		"ignored")),
 	regexp.MustCompile(cat(`(?i)golangci`, "-lint:disable")),
+	// The gitleaks inline allow marker hides a secret from the
+	// nightly scan; the pinned config also ignores it (REQ-00-159).
+	// CheckScanMarker refuses it in every other text file.
+	scanAllowMarker,
 	regexp.MustCompile(cat(`(?i)\blef`, `thook\s*[:=]`)),
 	regexp.MustCompile(cat(`(?i)(?:^|[^a-z0-9_])["']lef`,
 		`thook["']\s*=`)),

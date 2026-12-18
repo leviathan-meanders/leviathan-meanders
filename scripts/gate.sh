@@ -52,7 +52,17 @@ esac
 ACT=""
 EXP=""
 SNAP=""
-trap 'rm -rf "$SNAP" "$ACT" "$EXP"' EXIT
+cleaned=0
+cleanup() {
+  if [ "$cleaned" = 1 ]; then return 0; fi
+  cleaned=1
+  trap '' INT TERM HUP
+  rm -rf "$SNAP" "$ACT" "$EXP"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+trap 'exit 129' HUP
 ACT="$(mktemp "$CACHE/tmp/lm-act.XXXXXX")" || exit 1
 EXP="$(mktemp "$CACHE/tmp/lm-exp.XXXXXX")" || exit 1
 
@@ -66,7 +76,7 @@ if ! diff -q "$ACT" "$EXP" >/dev/null; then
 fi
 EXPECTED="$(awk '$2 == "scripts/gate.sh" { print $1 }' "$PINS")"
 ACTUAL="$(git -C "$ROOT" rev-parse :scripts/gate.sh)"
-[ "$EXPECTED" = "$ACTUAL" ] || fail \
+[ -n "$EXPECTED" ] && [ "$EXPECTED" = "$ACTUAL" ] || fail \
   "the gate launcher differs from the vault pins" \
   "owner review, then re-pin"
 
@@ -80,7 +90,6 @@ for old in "$CACHE"/gate-src.*; do
   [ "$age" -gt 3600 ] && rm -rf "$old"
 done
 SNAP="$(mktemp -d "$CACHE/gate-src.XXXXXX")" || exit 1
-trap 'rm -rf "$SNAP" "$ACT" "$EXP"' EXIT
 # Export exactly the pinned blobs that passed the check above, so a
 # second index write cannot swap the gate source in between. A
 # private temp index does it in two processes, not one per file.
@@ -116,5 +125,4 @@ if [ "$#" -eq 0 ]; then
 fi
 "$BIN" --root "$ROOT" "$@"
 status=$?
-rm -rf "$SNAP" "$ACT" "$EXP"
 exit "$status"

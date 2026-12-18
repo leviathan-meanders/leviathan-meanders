@@ -2,8 +2,6 @@
 package gate
 
 import (
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -28,11 +26,7 @@ func TestReviewerSkillsPointToProtocol(t *testing.T) {
 		}
 	}
 	for _, n := range names {
-		p := filepath.Join("..", "..", filepath.FromSlash(skillFile(n)))
-		body, err := os.ReadFile(p)
-		if err != nil {
-			t.Fatal(err)
-		}
+		body := readRepoFile(t, skillFile(n))
 		for _, want := range reviewerLines {
 			if !strings.Contains(string(body), want) {
 				t.Errorf("%s does not carry %q", n, want)

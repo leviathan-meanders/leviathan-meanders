@@ -52,11 +52,9 @@ func runHeavyScriptIn(t *testing.T, dir, name, fake string,
 		0o700); err != nil {
 		t.Fatal(err)
 	}
-	script, err := filepath.Abs(filepath.Join("..", "..", "scripts", name))
-	if err != nil {
-		t.Fatal(err)
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	script := repoScript(t, name)
+	// Parallel Windows Git Bash shards contend on forks; 3m bounds hung runs.
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, gitBash(t), append([]string{script},
 		args...)...)

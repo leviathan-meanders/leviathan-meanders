@@ -155,7 +155,12 @@ func (b *Board) opDone(req Request, now time.Time) (Reply, error) {
 	if err := checkText(req.Text, false); err != nil {
 		return Reply{}, err
 	}
+	if err := b.checkProof(req.Tree); err != nil {
+		return Reply{}, err
+	}
 	t.State = StateDone
+	addTaskNote(t, req.Agent, "full test run passed on tree "+
+		req.Tree, now)
 	if req.Text != "" {
 		addTaskNote(t, req.Agent, req.Text, now)
 	}

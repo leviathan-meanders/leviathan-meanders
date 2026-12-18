@@ -37,8 +37,8 @@ writes the ingredient list.
    build graph.
 3. It produces archives, `.deb` and `.rpm` packages, checksums, and an
    SBOM. The Windows installer is owned by
-   `specs/10-install-and-lifecycle.md`; GoReleaser only boxes its
-   output.
+   `specs/28-install-and-lifecycle.md` (old spec 10); GoReleaser only
+   boxes its output.
 4. These GoReleaser features are off: Docker images, Docker manifests,
    Ko, Snapcraft, publishers, announcers, blob uploads, and any cloud
    upload. Releases are local. Uploading a release is a separate human
@@ -77,7 +77,7 @@ the first pinned fetch and added here in the same commit.
   graph beside Buck2.
 - **nfpm alone plus Bash.** Smaller, but checksums, SBOM, and archives
   would be hand-written.
-- **No packager until spec 10.** Offered and not chosen.
+- **No packager until spec 28 (old 10).** Offered and not chosen.
 
 ## Consequences
 
@@ -85,9 +85,22 @@ the first pinned fetch and added here in the same commit.
 - Harder: one more config file to keep in step with Buck2 output paths.
 - The Tier 1 `CheckBuildTools` (`checkGoReleaserConfig`) packaging-only
   guard (`builder: prebuilt`, `release.disable: true`) is live today,
-  while no release is claimed until spec 10 and the release job exist.
+  while no release is claimed until spec 28 (old 10) and the release
+  job exist.
 
 ## Rollback
 
 Delete `.goreleaser.yaml` and the pin, and write the packaging steps in
 Bash. Buck2 output is unchanged.
+
+## Amendment 2026-12-15: automatic release upload
+
+The owner changed decision 4 on 2026-12-15. After `lm-gate release`
+passes on the exact release commit, the release files and their
+SHA-256 checksums upload to GitHub Releases automatically, with no
+separate human step. GoReleaser still never uploads: its publishers,
+announcers, and cloud uploads stay off. A separate step, written by
+spec 28 (old 10), uploads the boxed files with `gh release` after the
+gate passes, and refuses when the gate has not passed on that commit.
+Spec 28 (old 10) owns the step, its time limit, and its failure
+message; spec 00 §3.9.2 owns the gate it waits for.

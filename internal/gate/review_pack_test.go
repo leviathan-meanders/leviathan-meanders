@@ -14,45 +14,39 @@ import (
 const stubToken = "stub-receipt-tree"
 
 // reviewPackRepo builds a small staged repository with a stub
-// cmd/lm-gate, the Tier evidence files, and one tracked file.
+// cmd/lm-gate, the Tier evidence files, and two default specs.
 func reviewPackRepo(t *testing.T) (string, string) {
+	t.Helper()
+	return reviewPackRepoWithSpecs(t, map[string]string{
+		"specs/00-gates.md": "# Spec 00\n",
+		"specs/01-other.md": "# Spec 01\n",
+	})
+}
+
+// reviewPackRepoWithSpecs builds a staged repo with custom specs.
+func reviewPackRepoWithSpecs(t *testing.T,
+	specs map[string]string) (string, string) {
 	t.Helper()
 	dir := t.TempDir()
 	runGit(t, dir, "init", "-q")
 	writeAt(t, dir, "go.mod", "module a\n\ngo 1.27\n")
 	writeAt(t, dir, "a.go", "package a\n")
+	for rel, body := range specs {
+		writeAt(t, dir, rel, body)
+	}
 	writeAt(t, dir, ".gitignore", ".cache/\n")
 	writeAt(t, dir, "tier1.txt", "Mechanical checks passed.\n")
 	writeAt(t, dir, "tier2.txt", "Tier 2 passed.\n")
-	writeAt(t, dir, "cmd/lm-gate/main.go", "package main\n\n"+
-		"import (\n\t\"fmt\"\n\t\"os\"\n)\n\nfunc main() {\n"+
-		"\tif len(os.Args) > 1 && os.Args[len(os.Args)-1] == "+
-		"\"needed\" {\n\t\tfmt.Println(\"stub-needed-skills\")\n"+
-		"\t\treturn\n\t}\n"+
-		"\tif len(os.Args) > 1 && os.Args[len(os.Args)-1] == "+
-		"\"--paths\" {\n\t\tfmt.Println(\"stub-needed-paths\")\n"+
-		"\t\treturn\n\t}\n\tfmt.Println(\""+
-		stubToken+"\")\n}\n")
+	writeAt(t, dir, "cmd/lm-gate/main.go", stubGateMain)
 	runGit(t, dir, "add", "-A")
 	return dir, strings.TrimSpace(gitOut(t, dir, "write-tree"))
-}
-
-// packScript is the absolute path of scripts/review-pack.sh.
-func packScript(t *testing.T) string {
-	t.Helper()
-	p, err := filepath.Abs(filepath.Join("..", "..", "scripts",
-		"review-pack.sh"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	return p
 }
 
 // runPack builds the pack in dir and fails the test if it cannot.
 func runPack(t *testing.T, dir string) {
 	t.Helper()
-	cmd := exec.Command(gitBash(t), packScript(t), "tier1.txt",
-		"tier2.txt")
+	cmd := exec.Command(gitBash(t), repoScript(t, "review-pack.sh"),
+		"tier1.txt", "tier2.txt")
 	cmd.Dir = dir
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("review-pack: %v: %s", err, out)
@@ -70,8 +64,62 @@ func packDirs(t *testing.T, dir string) []string {
 	return packs
 }
 
-// The review pack holds the tree, the receipt tree, the files, the
-// diff, the index, both Tier evidence files, and the findings table.
+// checkPackFiles asserts that every expected pack file exists.
+func checkPackFiles(t *testing.T, pack string) {
+	t.Helper()
+	for _, p := range []string{"tree.txt", "review-tree.txt",
+		"needed-skills.txt", "needed-paths.txt", "diff.patch",
+		"index.txt", "specs-files.txt", "tier1.txt", "tier2.txt",
+		"findings.md", "files/go.mod", "files/a.go",
+		"files/specs/00-gates.md", "files/specs/01-other.md"} {
+		if _, err := os.Stat(filepath.Join(pack, p)); err != nil {
+			t.Errorf("the pack lacks %s: %v", p, err)
+		}
+	}
+}
+
+// packRead returns one pack file as text, or fails the test.
+func packRead(t *testing.T, pack, name string) string {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(pack, name))
+	if err != nil {
+		t.Fatalf("read %s: %v", name, err)
+	}
+	return string(data)
+}
+
+// checkPackIndexSpecs checks the index, the specs list, and the
+// extracted spec files.
+func checkPackIndexSpecs(t *testing.T, pack string) {
+	t.Helper()
+	index := packRead(t, pack, "index.txt")
+	for _, want := range []string{"100644", "a.go", "specs/00-gates.md",
+		"specs/01-other.md"} {
+		if !strings.Contains(index, want) {
+			t.Errorf("index.txt lacks %s", want)
+		}
+	}
+	if got := packRead(t, pack, "specs-files.txt"); got !=
+		"specs/00-gates.md\nspecs/01-other.md\n" {
+		t.Errorf("specs-files.txt = %q", got)
+	}
+	if got := strings.TrimSpace(packRead(t, pack, "files/a.go")); got !=
+		"package a" {
+		t.Errorf("files/a.go = %q", got)
+	}
+	if got := strings.TrimSpace(packRead(t, pack,
+		"files/specs/00-gates.md")); got != "# Spec 00" {
+		t.Errorf("files/specs/00-gates.md = %q", got)
+	}
+	if got := strings.TrimSpace(packRead(t, pack,
+		"files/specs/01-other.md")); got != "# Spec 01" {
+		t.Errorf("files/specs/01-other.md = %q", got)
+	}
+}
+
+// TC-268, REQ-00-164: the review pack holds the tree, the receipt
+// tree, the files, the diff, the index, every spec, both Tier evidence
+// files, and the findings table.
 func TestReviewPack(t *testing.T) {
 	t.Parallel()
 	dir, tree := reviewPackRepo(t)
@@ -83,54 +131,32 @@ func TestReviewPack(t *testing.T) {
 	if filepath.Base(pack) != "review-pack-"+tree[:8] {
 		t.Fatalf("folder %q, want review-pack-%s", pack, tree[:8])
 	}
-	for _, p := range []string{"tree.txt", "review-tree.txt",
-		"needed-skills.txt", "needed-paths.txt", "diff.patch",
-		"index.txt", "tier1.txt",
-		"tier2.txt", "findings.md", "files/go.mod", "files/a.go"} {
-		if _, err := os.Stat(filepath.Join(pack, p)); err != nil {
-			t.Errorf("the pack lacks %s: %v", p, err)
-		}
-	}
-	got, err := os.ReadFile(filepath.Join(pack, "tree.txt"))
-	if err != nil || strings.TrimSpace(string(got)) != tree {
+	checkPackFiles(t, pack)
+	if got := packRead(t, pack, "tree.txt"); strings.TrimSpace(got) != tree {
 		t.Fatalf("tree.txt = %q, want %q", got, tree)
 	}
-	receipt, err := os.ReadFile(filepath.Join(pack,
-		"review-tree.txt"))
-	if err != nil || strings.TrimSpace(string(receipt)) != stubToken {
-		t.Fatalf("review-tree.txt = %q, %v", receipt, err)
+	receipt := packRead(t, pack, "review-tree.txt")
+	if strings.TrimSpace(receipt) != stubToken {
+		t.Fatalf("review-tree.txt = %q", receipt)
 	}
-	needed, err := os.ReadFile(filepath.Join(pack,
-		"needed-skills.txt"))
-	if err != nil ||
-		strings.TrimSpace(string(needed)) != "stub-needed-skills" {
-		t.Fatalf("needed-skills.txt = %q, %v", needed, err)
-	}
-	scoped, err := os.ReadFile(filepath.Join(pack, "needed-paths.txt"))
-	if err != nil ||
-		strings.TrimSpace(string(scoped)) != "stub-needed-paths" {
-		t.Fatalf("needed-paths.txt = %q, %v", scoped, err)
-	}
-	if strings.TrimSpace(string(receipt)) == tree {
+	if strings.TrimSpace(receipt) == tree {
 		t.Fatal("the receipt tree must differ from the Git tree")
 	}
-	found, err := os.ReadFile(filepath.Join(pack, "findings.md"))
-	if err != nil || string(found) != body {
-		t.Fatalf("findings.md = %q, %v", found, err)
+	if got := packRead(t, pack, "needed-skills.txt"); strings.TrimSpace(got) !=
+		"stub-needed-skills" {
+		t.Fatalf("needed-skills.txt = %q", got)
 	}
-	diff, err := os.ReadFile(filepath.Join(pack, "diff.patch"))
-	if err != nil || !strings.Contains(string(diff), "a.go") {
-		t.Fatalf("diff.patch misses the staged file: %v", err)
+	if got := packRead(t, pack, "needed-paths.txt"); strings.TrimSpace(got) !=
+		"stub-needed-paths" {
+		t.Fatalf("needed-paths.txt = %q", got)
 	}
-	index, err := os.ReadFile(filepath.Join(pack, "index.txt"))
-	if err != nil || !strings.Contains(string(index), "100644") ||
-		!strings.Contains(string(index), "a.go") {
-		t.Fatalf("index.txt misses the staged mode or path: %v", err)
+	if got := packRead(t, pack, "findings.md"); got != body {
+		t.Fatalf("findings.md = %q", got)
 	}
-	file, err := os.ReadFile(filepath.Join(pack, "files", "a.go"))
-	if err != nil || strings.TrimSpace(string(file)) != "package a" {
-		t.Fatalf("files/a.go = %q, %v", file, err)
+	if diff := packRead(t, pack, "diff.patch"); !strings.Contains(diff, "a.go") {
+		t.Fatal("diff.patch misses the staged file")
 	}
+	checkPackIndexSpecs(t, pack)
 }
 
 // A second run on the same tree is refused, so one tree has one pack.
@@ -138,8 +164,8 @@ func TestReviewPackRefusesExisting(t *testing.T) {
 	t.Parallel()
 	dir, _ := reviewPackRepo(t)
 	runPack(t, dir)
-	cmd := exec.Command(gitBash(t), packScript(t), "tier1.txt",
-		"tier2.txt")
+	cmd := exec.Command(gitBash(t), repoScript(t, "review-pack.sh"),
+		"tier1.txt", "tier2.txt")
 	cmd.Dir = dir
 	out, err := cmd.CombinedOutput()
 	if err == nil || !strings.Contains(string(out), "already exists") {
@@ -153,11 +179,11 @@ func TestReviewPackRefuses(t *testing.T) {
 	dir := t.TempDir()
 	writeAt(t, dir, "tier1.txt", "t1\n")
 	writeAt(t, dir, "tier2.txt", "t2\n")
-	cmd := exec.Command(gitBash(t), packScript(t))
+	cmd := exec.Command(gitBash(t), repoScript(t, "review-pack.sh"))
 	if err := cmd.Run(); err == nil {
 		t.Fatal("a missing argument must fail")
 	}
-	cmd = exec.Command(gitBash(t), packScript(t),
+	cmd = exec.Command(gitBash(t), repoScript(t, "review-pack.sh"),
 		filepath.Join(dir, "tier1.txt"),
 		filepath.Join(dir, "tier2.txt"))
 	cmd.Dir = dir
@@ -171,7 +197,7 @@ func TestReviewPackRefusesDirty(t *testing.T) {
 	t.Parallel()
 	run := func(t *testing.T, dir string) error {
 		t.Helper()
-		cmd := exec.Command(gitBash(t), packScript(t),
+		cmd := exec.Command(gitBash(t), repoScript(t, "review-pack.sh"),
 			filepath.Join(dir, "tier1.txt"),
 			filepath.Join(dir, "tier2.txt"))
 		cmd.Dir = dir
@@ -192,5 +218,182 @@ func TestReviewPackRefusesDirty(t *testing.T) {
 	writeAt(t, dir, "z.go", "package z\n")
 	if err := run(t, dir); err == nil {
 		t.Fatal("an untracked file must be refused")
+	}
+}
+
+// assertNoPackDirs checks that .cache holds neither a published nor a
+// staged review-pack folder.
+func assertNoPackDirs(t *testing.T, label, dir string) {
+	t.Helper()
+	cacheDir := filepath.Join(dir, ".cache")
+	assertNoGlobMatches(t, label+" pack", cacheDir, "review-pack-*")
+	assertNoGlobMatches(t, label+" stage", cacheDir, ".review-pack-*")
+}
+
+func testReviewPackMissingTier(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name, t1, t2 string
+	}{
+		{"missing-tier1", "no-tier1.txt", "tier2.txt"},
+		{"missing-tier2", "tier1.txt", "no-tier2.txt"},
+	}
+	script := repoScript(t, "review-pack.sh")
+	for _, tc := range cases {
+		dir, _ := reviewPackRepo(t)
+		cacheDir := filepath.Join(dir, ".cache")
+		if err := os.MkdirAll(cacheDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		cmd := exec.Command(gitBash(t), script, tc.t1, tc.t2)
+		cmd.Dir = dir
+		if out, err := cmd.CombinedOutput(); err == nil {
+			t.Fatalf("%s must fail, got ok: %s", tc.name, out)
+		}
+		assertNoPackDirs(t, tc.name, dir)
+	}
+}
+
+func testReviewPackFailingGo(t *testing.T) {
+	t.Parallel()
+	dir, _ := reviewPackRepo(t)
+	cacheDir := filepath.Join(dir, ".cache")
+	if err := os.MkdirAll(cacheDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	binDir := filepath.Join(t.TempDir(), "bin")
+	writeExec(t, filepath.Join(binDir, "go"),
+		"#!/bin/bash\nexit 1\n")
+	cmd := exec.Command(gitBash(t), repoScript(t, "review-pack.sh"),
+		"tier1.txt", "tier2.txt")
+	cmd.Dir = dir
+	cmd.Env = append(heavyFreeEnv(),
+		"PATH="+binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	if out, err := cmd.CombinedOutput(); err == nil {
+		t.Fatalf("failing go must fail, got ok: %s", out)
+	}
+	assertNoPackDirs(t, "failing-go", dir)
+	runPack(t, dir)
+	_ = packDirs(t, dir)
+}
+
+func testReviewPackSignals(t *testing.T) {
+	t.Parallel()
+	script := repoScript(t, "review-pack.sh")
+	args := []string{"tier1.txt", "tier2.txt"}
+	for _, c := range signalExitCases {
+		dir, _ := reviewPackRepo(t)
+		cacheDir := filepath.Join(dir, ".cache")
+		if err := os.MkdirAll(cacheDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		parent := t.TempDir()
+		ready := filepath.Join(parent, "ready-"+c.sig)
+		env := []string{
+			fakeSleepBin(t, parent, "go"),
+			"READY=" + filepath.ToSlash(ready),
+		}
+		out, code := runSignalDriver(
+			t, dir, script, c.sig, ready, "", args, env,
+		)
+		if code != c.want {
+			t.Fatalf("review-pack %s exit=%d, want %d; out=%s",
+				c.sig, code, c.want, out)
+		}
+		assertNoPackDirs(t, "review-pack "+c.sig, dir)
+	}
+}
+
+// TC-181, REQ-00-120: a missing Tier file, a failing lm-gate run, or an
+// INT/TERM/HUP signal fails closed and leaves no review-pack folder.
+func TestReviewPackPartialFailureAndSignalCleanup(t *testing.T) {
+	t.Parallel()
+	t.Run("missing-tier", testReviewPackMissingTier)
+	t.Run("failing-go", testReviewPackFailingGo)
+	t.Run("signals", testReviewPackSignals)
+}
+
+// Existing regular file at the target pack path is refused without
+// overwriting it or leaving a staging folder behind.
+func TestReviewPackRefusesExistingFile(t *testing.T) {
+	t.Parallel()
+	dir, tree := reviewPackRepo(t)
+	cacheDir := filepath.Join(dir, ".cache")
+	packName := "review-pack-" + tree[:8]
+	sentinel := "existing-regular-file\n"
+	writeAt(t, cacheDir, packName, sentinel)
+	cmd := exec.Command(gitBash(t), repoScript(t, "review-pack.sh"),
+		"tier1.txt", "tier2.txt")
+	cmd.Dir = dir
+	if out, err := cmd.CombinedOutput(); err == nil {
+		t.Fatalf("existing file must fail, got ok: %s", out)
+	}
+	assertNoGlobMatches(t, "existing-file stage", cacheDir, ".review-pack-*")
+	got, err := os.ReadFile(filepath.Join(cacheDir, packName))
+	if err != nil || string(got) != sentinel {
+		t.Fatalf("existing file = %q (%v), want %q", got, err, sentinel)
+	}
+}
+
+// TC-181, REQ-00-120: a dangling link at the target pack path is refused
+// without removing it or leaving a staging folder behind.
+func TestReviewPackRefusesDanglingLink(t *testing.T) {
+	t.Parallel()
+	dir, tree := reviewPackRepo(t)
+	cacheDir := filepath.Join(dir, ".cache")
+	target := filepath.Join(t.TempDir(), "gone")
+	for _, p := range []string{cacheDir, target} {
+		if err := os.MkdirAll(p, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	link := filepath.Join(cacheDir, "review-pack-"+tree[:8])
+	makeDirLink(t, link, target)
+	if err := os.Remove(target); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(gitBash(t), repoScript(t, "review-pack.sh"),
+		"tier1.txt", "tier2.txt")
+	cmd.Dir = dir
+	out, err := cmd.CombinedOutput()
+	if err == nil || !strings.Contains(string(out), "already exists") {
+		t.Fatalf("dangling link must fail: %v: %s", err, out)
+	}
+	assertNoGlobMatches(t, "dangling-link stage", cacheDir, ".review-pack-*")
+	if _, err := os.Lstat(link); err != nil {
+		t.Fatalf("dangling link missing: %v", err)
+	}
+}
+
+// Concurrent creation of the target pack directory during lm-gate
+// fails closed without nesting the stage folder or clobbering files.
+func TestReviewPackConcurrentCreateRace(t *testing.T) {
+	t.Parallel()
+	dir, tree := reviewPackRepo(t)
+	cacheDir := filepath.Join(dir, ".cache")
+	packName := "review-pack-" + tree[:8]
+	packDir := filepath.Join(cacheDir, packName)
+	sentinel := "keep-existing\n"
+	binDir := filepath.Join(t.TempDir(), "bin")
+	fakeGo := "#!/bin/bash\n" +
+		"set -euo pipefail\n" +
+		"mkdir -p .cache/" + packName + "\n" +
+		"printf 'keep-existing\\n' > .cache/" + packName +
+		"/existing.txt\n" +
+		"printf 'stub\\n'\n"
+	writeExec(t, filepath.Join(binDir, "go"), fakeGo)
+	cmd := exec.Command(gitBash(t), repoScript(t, "review-pack.sh"),
+		"tier1.txt", "tier2.txt")
+	cmd.Dir = dir
+	cmd.Env = append(heavyFreeEnv(),
+		"PATH="+binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	if out, err := cmd.CombinedOutput(); err == nil {
+		t.Fatalf("concurrent race must fail, got ok: %s", out)
+	}
+	assertNoGlobMatches(t, "race stage", cacheDir, ".review-pack-*")
+	assertNoGlobMatches(t, "race nested", packDir, ".review-pack-*")
+	got, err := os.ReadFile(filepath.Join(packDir, "existing.txt"))
+	if err != nil || string(got) != sentinel {
+		t.Fatalf("existing.txt = %q (%v), want %q", got, err, sentinel)
 	}
 }

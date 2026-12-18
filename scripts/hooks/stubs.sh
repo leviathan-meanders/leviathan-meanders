@@ -67,12 +67,27 @@ exec "\$bin" run "$1" "\$@"
 EOF
 }
 
+hook_stage=""
+cleaned=0
+cleanup() {
+  if [ "$cleaned" = 1 ]; then return 0; fi
+  cleaned=1
+  trap '' INT TERM HUP
+  rm -f "$hook_stage"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+trap 'exit 129' HUP
+
 for hook in $HOOKS; do
-  tmp="$(mktemp "$DIR/.$hook.XXXXXX")" || fail "cannot write in $DIR"
-  if ! { hook_file "$hook" > "$tmp" && chmod 0755 "$tmp" &&
-    mv -f "$tmp" "$DIR/$hook"; }; then
-    rm -f "$tmp"
+  hook_stage="$(mktemp "$DIR/.$hook.XXXXXX")" ||
+    fail "cannot write in $DIR"
+  if ! { hook_file "$hook" > "$hook_stage" &&
+    chmod 0755 "$hook_stage" &&
+    mv -f "$hook_stage" "$DIR/$hook"; }; then
     fail "cannot write the $hook hook"
   fi
+  hook_stage=""
 done
 echo "Wrote the fail-closed $HOOKS hook files."

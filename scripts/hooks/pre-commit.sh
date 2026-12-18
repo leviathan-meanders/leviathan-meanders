@@ -28,7 +28,7 @@ export GIT_NO_REPLACE_OBJECTS=1
 ROOT="$(git rev-parse --show-toplevel)" || exit 1
 VAULT="$(cd "$ROOT/.." && pwd)/leviathan-meanders-vault"
 PINS="$VAULT/policy/gate-pins.txt"
-TMP="${TMPDIR:-$ROOT/.cache/tmp}"
+HOOK_TMP_DIR="${TMPDIR:-$ROOT/.cache/tmp}"
 
 [ -f "$PINS" ] || {
   echo "GATE FAIL: the gate pins are missing." >&2
@@ -37,11 +37,21 @@ TMP="${TMPDIR:-$ROOT/.cache/tmp}"
 ACT=""
 EXP=""
 SCRIPT=""
-trap 'rm -f "$ACT" "$EXP" "$SCRIPT"' EXIT
-mkdir -p "$TMP" || exit 1
-ACT="$(mktemp "$TMP/lm-act.XXXXXX")" || exit 1
-EXP="$(mktemp "$TMP/lm-exp.XXXXXX")" || exit 1
-SCRIPT="$(mktemp "$TMP/lm-gate.XXXXXX")" || exit 1
+cleaned=0
+cleanup() {
+  if [ "$cleaned" = 1 ]; then return 0; fi
+  cleaned=1
+  trap '' INT TERM HUP
+  rm -f "$ACT" "$EXP" "$SCRIPT"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+trap 'exit 129' HUP
+mkdir -p "$HOOK_TMP_DIR" || exit 1
+ACT="$(mktemp "$HOOK_TMP_DIR/lm-act.XXXXXX")" || exit 1
+EXP="$(mktemp "$HOOK_TMP_DIR/lm-exp.XXXXXX")" || exit 1
+SCRIPT="$(mktemp "$HOOK_TMP_DIR/lm-gate.XXXXXX")" || exit 1
 
 git -C "$ROOT" ls-files -s -- go.mod cmd/lm-gate internal/gate |
   awk '{ print $2 "  " $4 }' | sort > "$ACT" || exit 1
@@ -54,7 +64,7 @@ if ! diff -q "$ACT" "$EXP" >/dev/null; then
 fi
 EXPECTED="$(awk '$2 == "scripts/gate.sh" { print $1 }' "$PINS")"
 ACTUAL="$(git -C "$ROOT" rev-parse :scripts/gate.sh)"
-if [ "$EXPECTED" != "$ACTUAL" ]; then
+if [ -z "$EXPECTED" ] || [ "$EXPECTED" != "$ACTUAL" ]; then
   echo "GATE FAIL: the gate launcher differs from the pins." >&2
   echo "  fix: owner review, then re-pin." >&2
   exit 1

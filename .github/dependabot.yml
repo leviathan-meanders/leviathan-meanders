@@ -1,0 +1,19 @@
+# Dependabot checks for updates (ADR-0022).
+# Its pull requests are untrusted input under spec 00 section 3.2.1.
+# They are never merged with the GitHub button and have no auto-merge.
+version: 2
+updates:
+  - package-ecosystem: "gomod"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
+    labels:
+      - "dependencies"
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
+    labels:
+      - "dependencies"

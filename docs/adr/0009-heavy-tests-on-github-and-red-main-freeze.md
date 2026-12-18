@@ -3,7 +3,12 @@
 Status: Accepted; amended by ADR-0018 (2026-12-10): the heavy run is nightly, not on every push, and a red `main` blocks releases, not commits or pushes; and decision 4's green-run close condition is withdrawn: a pushed `Fixes #N` commit with a regression test closes the issue, and a later failing run whose commit contains the fix reopens it; and decision 4's only-with-a-commit close gains one exception: an issue whose failures since it last opened all have no repository cause, as spec 00 §3.9.1 defines it, is closed only by the owner (E-97); and ADR-0019 (2026-12-11) restores decision 1 (the heavy run on every push) and decision 5 (the freeze), makes every push wait for its own heavy run, and replaces decision 6 (an unreadable GitHub state means no commit, because every commit auto-pushes); ADR-0019's 2026-12-11 amendment makes a push scoped to the changed packages and their importers, and titles each job issue `[CI] Heavy job failed: JOB`; the 2026-12-12
 freeze refinement amends decisions 4 and 5: a documentation-only fix
 needs no regression test, and a fix for a failed run with no blocking
-issue carries a test path and no closing keyword
+issue carries a test path and no closing keyword; superseded in part by
+ADR-0020 (2026-12-13): Tier 3 heavy tests move to nightly and release
+while keeping the red-`main` freeze on the latest heavy run on `main`;
+amended 2026-12-15 (owner decision): an agent closes
+no-repository-cause issues on the owner's behalf after a passing heavy
+run on `main` (see `CLAUDE.md` §14 and `specs/00-gates.md` E-97).
 Date: 2026-12-10
 Decided by: Owner
 Replaces: the nightly-only heavy job with one combined failure issue

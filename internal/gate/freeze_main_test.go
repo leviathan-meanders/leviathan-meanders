@@ -110,7 +110,11 @@ func fakeGH() int {
 		return 2
 	}
 	if n, err := strconv.Atoi(os.Getenv("LM_FAKE_DELAY")); err == nil && n > 0 {
-		time.Sleep(time.Duration(n) * time.Second)
+		// A stand-in for a hung gh: it stays busy until the delay ends.
+		end := time.Now().Add(time.Duration(n) * time.Second)
+		for time.Now().Before(end) {
+			time.Sleep(100 * time.Millisecond)
+		}
 	}
 	fakePad()
 	return 0

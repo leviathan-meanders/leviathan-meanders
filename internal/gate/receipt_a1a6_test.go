@@ -8,22 +8,57 @@ import (
 	"testing"
 )
 
-// writeA1A6Receipt writes the receipt gate A1A6 wrote for idx: a
-// record for each skill its frozen path rules needed, minus drop.
-func writeA1A6Receipt(t *testing.T, dir string, idx *Index,
-	drop string) {
+// receiptSpec describes a signed gate receipt built for tests.
+type receiptSpec struct {
+	dir     string
+	idx     *Index
+	gateVer string
+	need    map[string]string
+	drop    string
+	add     string
+	edit    func([]SkillRecord)
+}
+
+// writeGateReceipt writes a receipt for spec.idx under spec.gateVer
+// covering spec.need minus spec.drop plus spec.add. When spec.edit is
+// set, it mutates the built records before signing.
+func writeGateReceipt(t *testing.T, spec receiptSpec) {
 	t.Helper()
 	var names []string
-	for n := range gateA1A6Need(idx) {
-		if n != misraReview && n != drop {
+	for n := range spec.need {
+		if n != misraReview && n != spec.drop {
 			names = append(names, n)
 		}
 	}
+	if spec.add != "" {
+		names = append(names, spec.add)
+	}
 	sort.Strings(names)
-	writeRawReceipt(t, dir, Receipt{Tree: TreeHash(idx),
-		Verdict: "PASS", Author: "author", Gate: gateA1A6,
-		Platform: "x", Waves: []string{"r"},
-		Skills: buildRecordsFor(t, dir, idx, names)})
+	recs := buildRecordsFor(t, spec.dir, spec.idx, names)
+	if spec.edit != nil {
+		spec.edit(recs)
+	}
+	writeRawReceipt(t, spec.dir, Receipt{Tree: TreeHash(spec.idx),
+		Verdict: "PASS", Author: "author", Gate: spec.gateVer,
+		Platform: "x", Waves: []string{"r"}, Skills: recs})
+}
+
+// legacyBaselineFixture commits a gate-code change and sets the
+// receipt-format baseline at it, placing legacy receipts in window.
+func legacyBaselineFixture(t *testing.T) (string, *Index) {
+	t.Helper()
+	dir := buildFixture(t)
+	commitAll(t, dir, "root")
+	writeAt(t, dir, "internal/gate/x.go", "package gate\n")
+	commitAll(t, dir, "old")
+	idx, err := LoadCommit(dir, "HEAD")
+	if err != nil {
+		t.Fatal(err)
+	}
+	head := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD"))
+	writeAt(t, vaultPath(dir), "policy/receipt-format-baseline.txt",
+		head+"\n")
+	return dir, idx
 }
 
 // TC-223: gate A1A6's frozen rules keep their old counts, and gate
@@ -41,7 +76,7 @@ func TestGateA1A6NeedFrozen(t *testing.T) {
 		}
 	}
 	old := gateA1A6Need(&Index{Changed: []string{"internal/gate/x.go"}})
-	now := requiredSkills([]string{"internal/gate/x.go"})
+	now := gateA1A7Need(&Index{Changed: []string{"internal/gate/x.go"}})
 	if len(now) >= len(old) {
 		t.Errorf("A1A7 must need fewer skills: %d vs %d", len(now),
 			len(old))
@@ -52,24 +87,18 @@ func TestGateA1A6NeedFrozen(t *testing.T) {
 // baseline, names a missing record there, and is stale after it.
 func TestVerifyRefGateA1A6Receipt(t *testing.T) {
 	t.Parallel()
-	dir := buildFixture(t)
-	commitAll(t, dir, "root")
-	writeAt(t, dir, "internal/gate/x.go", "package gate\n")
-	commitAll(t, dir, "old")
-	idx, err := LoadCommit(dir, "HEAD")
-	if err != nil {
-		t.Fatal(err)
-	}
-	head := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD"))
-	writeAt(t, vaultPath(dir), "policy/receipt-format-baseline.txt",
-		head+"\n")
-	writeA1A6Receipt(t, dir, idx, "policy-guardrail-review")
+	dir, idx := legacyBaselineFixture(t)
+	need := gateA1A6Need(idx)
+	writeGateReceipt(t, receiptSpec{dir: dir, idx: idx,
+		gateVer: gateA1A6, need: need,
+		drop: "policy-guardrail-review"})
 	if err := VerifyRef(dir, "HEAD"); err == nil ||
 		errors.Is(err, errStale) ||
 		!strings.Contains(err.Error(), "policy-guardrail-review") {
 		t.Fatalf("a missing A1A6 record must be named: %v", err)
 	}
-	writeA1A6Receipt(t, dir, idx, "")
+	writeGateReceipt(t, receiptSpec{dir: dir, idx: idx,
+		gateVer: gateA1A6, need: need})
 	if err := VerifyRef(dir, "HEAD"); err != nil {
 		t.Fatalf("an A1A6 receipt at the baseline must pass: %v", err)
 	}
@@ -79,7 +108,8 @@ func TestVerifyRefGateA1A6Receipt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	writeA1A6Receipt(t, dir, next, "")
+	writeGateReceipt(t, receiptSpec{dir: dir, idx: next,
+		gateVer: gateA1A6, need: gateA1A6Need(next)})
 	if err := VerifyRef(dir, "HEAD"); !errors.Is(err, errStale) {
 		t.Fatalf("an A1A6 receipt after the baseline is stale: %v", err)
 	}

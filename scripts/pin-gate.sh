@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # Rewrite the vault pins for the staged tree. Run by the
 # owner, or by any agent on the owner's standing instruction. A re-pin
-# approves nothing alone: the commit still needs the 44-skill
+# approves nothing alone: the commit still needs the 52-skill
 # receipt. Every run is journalled (spec 00 section 3.4.1).
 set -u
 set -o pipefail
@@ -43,8 +43,18 @@ OLDP=""
 OLDS=""
 OLDPL=""
 HTMP=""
-trap 'rm -f "$PTMP" "$STMP" "$PLTMP" "$JTMP" "$DTMP" \
-  "$OLDP" "$OLDS" "$OLDPL" "$HTMP"' EXIT
+cleaned=0
+cleanup() {
+  if [ "$cleaned" = 1 ]; then return 0; fi
+  cleaned=1
+  trap '' INT TERM HUP
+  rm -f "$PTMP" "$STMP" "$PLTMP" "$JTMP" "$DTMP" \
+    "$OLDP" "$OLDS" "$OLDPL" "$HTMP"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+trap 'exit 129' HUP
 PTMP="$(mktemp "$VAULT/policy/.gate-pins.XXXXXX")" || exit 1
 STMP="$(mktemp "$VAULT/policy/.skill-pins.XXXXXX")" || exit 1
 PLTMP="$(mktemp "$VAULT/policy/.plugin-pins.XXXXXX")" || exit 1
@@ -84,7 +94,8 @@ exec_records() {
   done
 }
 
-# Pin the scripts and .github folders, lefthook.yml, every *.sh or
+# Pin the scripts and .github folders, lefthook.yml, the docs checker
+# configs (.rumdl.toml, .vale.ini, .vale/), every *.sh or
 # *.bash file, every Rust tool config, every build.rs, and every
 # executable file anywhere. The gate refuses such a file when it is
 # not in this list (isOwnerPinned), so a new one needs owner review.
@@ -92,6 +103,7 @@ exec_records() {
 {
   "${GIT[@]}" ls-files -s -z -- LICENSE .gitattributes \
     ':(icase)lefthook.yml' ':(icase)scripts' ':(icase).github' \
+    ':(icase).rumdl.toml' ':(icase).vale.ini' ':(icase).vale' \
     ':(icase)*.sh' ':(icase)*.bash' \
     ':(icase)rust-toolchain' ':(icase)*/rust-toolchain' \
     ':(icase)rust-toolchain.toml' ':(icase)*/rust-toolchain.toml' \

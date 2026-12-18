@@ -126,3 +126,38 @@ func TestTier2StampFloorEdge(t *testing.T) {
 		}
 	}
 }
+
+// TC-276: the board's check accepts a signed stamp for the tree from
+// any machine context, and refuses a missing, junk, or forged stamp.
+func TestVerifyTier2Tree(t *testing.T) {
+	t.Parallel()
+	root := stampRoot(t)
+	tree := strings.Repeat("c", 64)
+	if err := WriteTier2Stamp(root, tree, "97.1",
+		"windows-amd64-go1.27.5"); err != nil {
+		t.Fatal(err)
+	}
+	if cov, err := VerifyTier2Tree(root, tree); err != nil ||
+		cov != "97.1" {
+		t.Fatalf("a signed stamp must pass: %q %v", cov, err)
+	}
+	refuse := func(name, tr, want string) {
+		t.Helper()
+		if _, err := VerifyTier2Tree(root, tr); err == nil ||
+			!strings.Contains(err.Error(), want) {
+			t.Errorf("%s: got %v, want %q", name, err, want)
+		}
+	}
+	refuse("bad tree", "../x", "64 lower-case hex")
+	refuse("no stamp", strings.Repeat("d", 64), "no Tier 2 stamp")
+	p := tier2StampPath(root, tree)
+	raw, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	forged := strings.Replace(string(raw), "windows", "linux", 1)
+	writeAt(t, filepath.Dir(p), filepath.Base(p), forged)
+	refuse("forged context", tree, "signature is wrong")
+	writeAt(t, filepath.Dir(p), filepath.Base(p), "junk\n")
+	refuse("junk stamp", tree, "does not match")
+}

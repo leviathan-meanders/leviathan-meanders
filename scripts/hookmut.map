@@ -1,0 +1,7 @@
+# Hook and shell mutation map (spec 00 §3.9.3, gate import row 11).
+# Each line is: <script path> <go test -run regex>
+scripts/hooks/commit-msg.sh ^TestCommitMsgHook
+scripts/hooks/pre-push.sh ^Test(PrePush|HookBarePrePush)
+scripts/hooks/pre-commit.sh ^Test(PreCommit|HookAndPinScriptsSignalCleanup)
+scripts/watch-run.sh ^TestWatchRun
+scripts/tier2.sh ^TestTier2

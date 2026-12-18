@@ -32,12 +32,11 @@ func TestIsPinnedUses(t *testing.T) {
 
 func TestIsOwnerPinned(t *testing.T) {
 	t.Parallel()
-	yes := []string{".github/workflows/ci.yml", "scripts/ci-check.sh",
-		"scripts/notes.txt", "scripts/hooks/pre-commit.sh", "a/b/x.sh",
-		"tools/run.BASH", ".github/actions/a/action.yml",
-		"Scripts/x.txt"}
-	no := []string{"README.md", ".github/dependabot.yml", "x.shx",
-		"internal/gate/checks.go"}
+	yes := []string{".github/workflows/ci.yml", ".github/dependabot.yml",
+		"scripts/ci-check.sh", "scripts/notes.txt",
+		"scripts/hooks/pre-commit.sh", "a/b/x.sh", "tools/run.BASH",
+		".github/actions/a/action.yml", "Scripts/x.txt"}
+	no := []string{"README.md", "x.shx", "internal/gate/checks.go"}
 	for _, p := range yes {
 		if !isOwnerPinned(p) {
 			t.Errorf("%s must be owner-pinned", p)

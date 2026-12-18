@@ -4,7 +4,6 @@ package gate
 import (
 	"bytes"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -147,18 +146,7 @@ func TestCacheCountsBuckOutAndNodeModules(t *testing.T) {
 	writeAt(t, root, "buck-out/obj.bin", "123456")
 	pkg := writeAt(t, root, "ui/node_modules/pkg/index.js", "12345")
 	nm := filepath.Join(root, "ui", "node_modules")
-	if runtime.GOOS == "windows" {
-		junc := filepath.Join(nm, "junc")
-		if err := exec.Command("cmd", "/c", "mklink", "/J", junc,
-			filepath.Dir(pkg)).Run(); err != nil {
-			t.Fatalf("mklink /J failed: %v", err)
-		}
-	} else {
-		if err := os.Symlink(filepath.Dir(pkg),
-			filepath.Join(nm, "link")); err != nil {
-			t.Fatal(err)
-		}
-	}
+	makeDirLink(t, filepath.Join(nm, "link"), filepath.Dir(pkg))
 	r := &Report{}
 	checkCache(root, r, 10, maxCacheEntries)
 	if r.OK() {

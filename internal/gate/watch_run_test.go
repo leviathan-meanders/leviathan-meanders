@@ -39,9 +39,17 @@ func TestWatchRunHardLimitStopsTree(t *testing.T) {
 		t.Fatalf("got exit %d, want 124 for the hard limit", code)
 	}
 	log := watchLog(t, dir)
-	if !strings.Contains(log, "hard limit of 3 seconds") ||
-		!strings.Contains(log, "Last log line: tick") {
+	// On Windows the Git Bash runtime may log a signal note after the
+	// last tick; the last line is then that note, not the tick.
+	last := strings.Contains(log, "Last log line: tick") ||
+		strings.Contains(log, "Last log line: ") &&
+			strings.Contains(log, "sigpacket::process")
+	if !strings.Contains(log, "hard limit of 3 seconds") || !last {
 		t.Errorf("log does not name the hard limit: %q", log)
+	}
+	if strings.Contains(log, "did not stop, even after KILL") ||
+		strings.Contains(log, "also got") {
+		t.Errorf("unexpected stuck or signal note in log: %q", log)
 	}
 	watchPidGone(t, dir, "gpid")
 }
@@ -185,7 +193,7 @@ func TestWatchRunRefusesMissingAwk(t *testing.T) {
 }
 
 // TC-229: the watchdog refuses a log that is also its own standard
-// output (the copy would feed the idle rule forever) and a closed
+// output or error (it would feed the idle rule forever) and a closed
 // standard input, with exit 64 and without running the command.
 func TestWatchRunRefusesSelfFeedAndClosedInput(t *testing.T) {
 	t.Parallel()
@@ -194,10 +202,12 @@ func TestWatchRunRefusesSelfFeedAndClosedInput(t *testing.T) {
 	out, code := runWatchDriver(t, dir,
 		"\"$BASH\" \"$1\" 5 5 run.log -- \"$BASH\" stub.sh >> run.log\n"+
 			"a=$?\n"+
+			"\"$BASH\" \"$1\" 5 5 err.log -- \"$BASH\" stub.sh 2>> err.log\n"+
+			"b=$?\n"+
 			"\"$BASH\" \"$1\" 5 5 in.log -- \"$BASH\" stub.sh <&-\n"+
-			"echo \"$a $?\"\n")
-	if code != 0 || out != "64 64" {
-		t.Errorf("got %q exit %d, want \"64 64\"", out, code)
+			"echo \"$a $b $?\"\n")
+	if code != 0 || out != "64 64 64" {
+		t.Errorf("got %q exit %d, want \"64 64 64\"", out, code)
 	}
 	if watchFileExists(dir, "ran") {
 		t.Error("a refused call ran the command")
@@ -257,6 +267,7 @@ func watchSignalCase(t *testing.T, sig, want string) {
 		t.Errorf("stderr %q does not name %s: %v", b, sig, err)
 	}
 	watchPidGone(t, dir, "gpid")
+	watchNoTemp(t, dir)
 }
 
 // TC-229: a reader that stops reading cannot stall the limit checks:
@@ -266,18 +277,31 @@ func watchSignalCase(t *testing.T, sig, want string) {
 func TestWatchRunStuckReaderKeepsLimits(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
+	bin := filepath.Join(dir, "bin")
+	writeExec(t, filepath.Join(bin, "tail"), "#!/bin/bash\n"+
+		"case \" $* \" in *\" -f \"*) echo $$ > tpid.tmp; "+
+		"mv tpid.tmp tpid ;; esac\n"+
+		"for r in /usr/bin/tail /bin/tail; do "+
+		"[ -x \"$r\" ] && break; done\n"+
+		"exec \"$r\" \"$@\"\n")
+	path := "PATH=" + filepath.ToSlash(bin) +
+		string(os.PathListSeparator) + os.Getenv("PATH")
 	watchStub(t, dir, "big.sh", "yes | head -c 5000000\nsleep 30\n")
 	out, code := runWatchDriver(t, dir,
 		"{ \"$BASH\" \"$1\" 2 60 run.log -- \"$BASH\" big.sh 2>/dev/null\n"+
 			"  echo $? > code; } | sleep 40 >/dev/null 2>&1 &\n"+
 			"r=$!\n"+
-			"for i in $(seq 1 200); do\n"+
+			"for i in $(seq 1 300); do\n"+
 			"  [ -s code ] && break\n  sleep 0.1\ndone\n"+
-			"kill \"$r\" 2>/dev/null\n"+
-			"cat code 2>/dev/null || echo none\n")
-	if code != 0 || out != "124" {
-		t.Errorf("got %q exit %d, want 124 before the reader wakes",
-			out, code)
+			"al=1\nif [ -s tpid ]; then\n"+
+			"  tp=$(cat tpid 2>/dev/null || true)\n"+
+			"  if [ -n \"$tp\" ] && ! kill -0 \"$tp\" 2>/dev/null; then "+
+			"al=0; fi\nfi\n"+
+			"kill \"$r\" 2>/dev/null || true\n"+
+			"printf '%s %s\\n' \"$(cat code 2>/dev/null || echo none)\" "+
+			"\"$al\"\n", path)
+	if code != 0 || out != "124 0" {
+		t.Errorf("got %q exit %d, want \"124 0\"", out, code)
 	}
 }
 

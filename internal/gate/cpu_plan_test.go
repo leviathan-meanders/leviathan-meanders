@@ -29,7 +29,7 @@ func runCPUPlan(t *testing.T, arg string, env ...string) (string, int) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, gitBash(t),
-		filepath.Join("..", "..", "scripts", "cpu-plan.sh"), arg)
+		repoScript(t, "cpu-plan.sh"), arg)
 	cmd.Env = append(os.Environ(), env...)
 	cmd.WaitDelay = waitDelay
 	out, err := cmd.Output()

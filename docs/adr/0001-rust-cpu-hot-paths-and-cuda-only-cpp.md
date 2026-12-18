@@ -14,6 +14,7 @@ Amended by: ADR-0011, exceptions E1 (Tract's assembly) and E3
 The owner wrote, in chat on 2026-12-10:
 
 > RUST IS THE CPU HOT-PATH LANGUAGE.
+>
 > - Rust owns every hot path, kernel, engine, scoring function, math
 >   routine, and algorithm that runs on the CPU.
 > - Go owns the host only: HTTP, MCP, settings, jobs, database access,

@@ -37,6 +37,7 @@ func newE2E(t *testing.T) *e2eRig {
 	}
 	r.board = NewBoard(State{}, "boss", 8,
 		func() time.Time { return clock }, save)
+	r.board.SetTestProof(passedTree)
 	r.ts = httptest.NewUnstartedServer(nil)
 	addr := r.ts.Listener.Addr().String()
 	r.ts.Config.Handler = NewHandler(r.board, httpTok, addr)
@@ -188,7 +189,7 @@ func e2eFinish(t *testing.T, r *e2eRig, c *Client) {
 	t.Helper()
 	res := mcpCalls(t, c, "w1",
 		`{"name":"coord_done","arguments":{"task":"T1",`+
-			`"text":"ready"}}`,
+			`"text":"ready","tree":"`+okTree+`"}}`,
 		`{"name":"coord_unlock","arguments":{"lock":"test"}}`,
 		`{"name":"coord_unlock","arguments":{"lock":"commit"}}`,
 		`{"name":"coord_release","arguments":{"task":"T1"}}`)

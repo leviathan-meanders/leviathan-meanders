@@ -150,6 +150,7 @@ type toolArgs struct {
 	Text  string   `json:"text"`
 	Title string   `json:"title"`
 	Queue string   `json:"queue"`
+	Tree  string   `json:"tree"`
 }
 
 // callTool runs tools/call: one coord_ tool as one board Request.
@@ -177,7 +178,7 @@ func callTool(m rpcIn, d Doer, agent string) rpcOut {
 	}
 	req := Request{Op: spec.op, Agent: agent, Tool: a.Tool,
 		Task: a.Task, Paths: a.Paths, Lock: a.Lock, Hard: a.Hard,
-		Text: a.Text, Title: a.Title, Queue: a.Queue}
+		Text: a.Text, Title: a.Title, Queue: a.Queue, Tree: a.Tree}
 	rep, err := d.Do(req)
 	if err != nil {
 		return okOut(m.ID, toolText(err.Error(), true))
@@ -233,8 +234,9 @@ func makeToolSpecs() []toolSpec {
 		{"coord_unlock", "unlock", "Free a lock you hold.",
 			[]string{"lock"}, []string{"lock"}},
 		{"coord_done", "done", "Mark your claimed task done and " +
-			"waiting for the commit, with an optional note.",
-			[]string{"task", "text"}, []string{"task"}},
+			"waiting for the commit, with an optional note. Give the " +
+			"staged tree that scripts/tier2.sh passed in full.",
+			[]string{"task", "text", "tree"}, []string{"task", "tree"}},
 		{"coord_release", "release", "Mark your task committed and " +
 			"free its paths.", []string{"task"}, []string{"task"}},
 		{"coord_note", "note", "Add a note to a task, or to the " +
@@ -279,6 +281,9 @@ func makeArgSchemas() map[string]map[string]any {
 			"description": "Plain-English text."},
 		"title": {"type": "string", "maxLength": maxTitle,
 			"description": "The task title."},
+		"tree": {"type": "string", "pattern": "^[0-9a-f]{64}$",
+			"description": "The staged tree hash (git write-tree) " +
+				"that scripts/tier2.sh passed."},
 		"queue": {"type": "string", "maxLength": maxQueue,
 			"description": "The queue item the task belongs to."},
 	}

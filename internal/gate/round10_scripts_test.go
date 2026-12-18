@@ -79,11 +79,7 @@ func TestRound10GoEnvCleared(t *testing.T) {
 func TestRound10PinGateIgnoresCase(t *testing.T) {
 	t.Parallel()
 	bash := gitBash(t)
-	src, err := os.ReadFile(filepath.Join("..", "..", "scripts",
-		"pin-gate.sh"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	src := readRepoFile(t, "scripts/pin-gate.sh")
 	parent := t.TempDir()
 	dir := filepath.Join(parent, "repo")
 	files := map[string]string{

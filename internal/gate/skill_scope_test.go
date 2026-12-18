@@ -7,8 +7,9 @@ import (
 )
 
 // TestEverySkillReachable verifies that non-fail-closed concrete paths
-// reach all 44 skills, CUDA triggers all 45, and NeededSkills --full covers
-// every skill.
+// reach all 52 skills, CUDA triggers all 52 skills plus the MISRA
+// review (53), and NeededSkills --full
+// covers every skill.
 func TestEverySkillReachable(t *testing.T) {
 	t.Parallel()
 	samples := []string{
@@ -35,18 +36,18 @@ func TestEverySkillReachable(t *testing.T) {
 		}
 	}
 	cuda := requiredSkills([]string{"engine_cuda/kernel.cu"})
-	if len(cuda) != 45 || cuda[misraReview] == "" {
-		t.Errorf("CUDA fail-closed need = %d, want 45 with %s",
+	if len(cuda) != 53 || cuda[misraReview] == "" {
+		t.Errorf("CUDA fail-closed need = %d, want 53 with %s",
 			len(cuda), misraReview)
 	}
 	full := NeededSkills(&Index{Changed: []string{"docs/a.md"}}, true)
-	if len(full) != 44 {
-		t.Fatalf("full docs sweep = %d skills, want 44", len(full))
+	if len(full) != 52 {
+		t.Fatalf("full docs sweep = %d skills, want 52", len(full))
 	}
 	fullCuda := NeededSkills(
 		&Index{Changed: []string{"engine_cuda/k.cu"}}, true)
-	if len(fullCuda) != 45 {
-		t.Fatalf("full CUDA sweep = %d skills, want 45", len(fullCuda))
+	if len(fullCuda) != 53 {
+		t.Fatalf("full CUDA sweep = %d skills, want 53", len(fullCuda))
 	}
 }
 
@@ -72,6 +73,7 @@ func TestNeededSkillsOrderingAndTiers(t *testing.T) {
 		"security-review":            {"all", "strong"},
 		"wordpress-connector-review": {"all", "fast"},
 		"google-standards":           {"pin", "pin"},
+		"spec-depth-review":          {"canary", "strong"},
 	}
 	for name, want := range checks {
 		got, ok := seen[name]
@@ -106,8 +108,8 @@ func TestRequiredSkillsSubmoduleAndBadPathFailClosed(t *testing.T) {
 	sub := &Index{Changed: []string{"sub"},
 		Modes: map[string]string{"sub": "160000"}}
 	need := requiredFor(sub)
-	if len(need) != 45 {
-		t.Fatalf("submodule must fail closed to 45 skills, got %d",
+	if len(need) != 53 {
+		t.Fatalf("submodule must fail closed to 53 skills, got %d",
 			len(need))
 	}
 }
@@ -138,12 +140,12 @@ func TestDocAndExcludedPathScopes(t *testing.T) {
 		path, wantExtra string
 		count           int
 	}{
-		{"docs/a.adoc", "documentation", 13},
-		{"docs/notes.txt", "documentation", 13},
-		{"docs/performance.md", "performance-review", 14},
-		{"docs/evolution/run-1.md", "candidate-evolution", 14},
-		{"docs/wordpress.md", "wordpress-connector-review", 14},
-		{"docs/privacy.md", "privacy-redaction-review", 14},
+		{"docs/a.adoc", "documentation", 21},
+		{"docs/notes.txt", "documentation", 21},
+		{"docs/performance.md", "performance-review", 22},
+		{"docs/evolution/run-1.md", "candidate-evolution", 22},
+		{"docs/wordpress.md", "wordpress-connector-review", 22},
+		{"docs/privacy.md", "privacy-redaction-review", 22},
 	}
 	for _, c := range docCases {
 		got := requiredSkills([]string{c.path})
@@ -285,9 +287,9 @@ func TestSkillScopeHardenedGaps(t *testing.T) {
 		path string
 		want int
 	}{
-		{"docs/user-manual.md", 14},
-		{"README.md", 13},
-		{"internal/gate/text.go", 17},
+		{"docs/user-manual.md", 22},
+		{"README.md", 21},
+		{"internal/gate/text.go", 25},
 	}
 	for _, b := range baselines {
 		if got := len(requiredSkills([]string{b.path})); got != b.want {

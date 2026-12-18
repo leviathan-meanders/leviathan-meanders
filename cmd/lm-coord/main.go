@@ -255,6 +255,7 @@ func serve(o opts, stderr io.Writer) error {
 		return coord.SaveState(sp, s)
 	}
 	b := coord.NewBoard(st, o.name, runtime.NumCPU(), time.Now, save)
+	b.SetTestProof(stampProof(o.root, o.vault))
 	ctx, stop := signalCtx(context.Background(), os.Interrupt)
 	defer stop()
 	if o.idle == 0 {

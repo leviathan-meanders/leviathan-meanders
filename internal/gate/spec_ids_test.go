@@ -13,6 +13,11 @@ import (
 // specIDRef finds a test case, edge case, or requirement ID.
 var specIDRef = regexp.MustCompile(`\b(?:TC|E|REQ)-[0-9]+(?:-[0-9]+)?\b`)
 
+// specZeroID keeps only spec 00 shapes: REQ-00-NNN and the unprefixed
+// TC-N and E-N. A prefixed ID such as TC-01-142 or REQ-01-001 belongs to
+// another spec and is cited only as a parser example.
+var specZeroID = regexp.MustCompile(`^(REQ-00-[0-9]{3}|(TC|E)-[0-9]+)$`)
+
 // specIDRow finds the ID that starts a table row in a spec.
 var specIDRow = regexp.MustCompile(
 	`(?m)^\| *((?:TC|E|REQ)-[0-9]+(?:-[0-9]+)?) *\|`)
@@ -46,6 +51,9 @@ func citedIDs(t *testing.T, globs ...string) map[string]string {
 				t.Fatalf("read %s: %v", f, err)
 			}
 			for _, id := range specIDRef.FindAll(b, -1) {
+				if !specZeroID.Match(id) {
+					continue
+				}
 				if _, ok := cited[string(id)]; !ok {
 					cited[string(id)] = f
 				}

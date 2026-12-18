@@ -23,9 +23,9 @@ func e88Commit(t *testing.T, dir, file, body, msg string) string {
 
 func makeE88Repo(t *testing.T) e88Repo {
 	t.Helper()
-	tmp := t.TempDir()
-	origin := filepath.Join(tmp, "origin.git")
-	clone := filepath.Join(tmp, "clone")
+	sandboxDir := t.TempDir()
+	origin := filepath.Join(sandboxDir, "origin.git")
+	clone := filepath.Join(sandboxDir, "clone")
 	runBareGit(t, "", "init", "--bare", "-q",
 		"--object-format=sha256", "-b", "main", origin)
 	runBareGit(t, "", "clone", "-q", origin, clone)
@@ -49,10 +49,10 @@ func makeE88Repo(t *testing.T) e88Repo {
 func makeStaleE88Repo(t *testing.T,
 	byName bool) (string, string, string) {
 	t.Helper()
-	tmp := t.TempDir()
-	origin := filepath.Join(tmp, "origin.git")
-	writer := filepath.Join(tmp, "writer")
-	stale := filepath.Join(tmp, "stale")
+	sandboxDir := t.TempDir()
+	origin := filepath.Join(sandboxDir, "origin.git")
+	writer := filepath.Join(sandboxDir, "writer")
+	stale := filepath.Join(sandboxDir, "stale")
 	runBareGit(t, "", "init", "--bare", "-q",
 		"--object-format=sha256", "-b", "main", origin)
 	runBareGit(t, "", "clone", "-q", origin, writer)
@@ -296,12 +296,7 @@ func TestHeavyReportE88FailClosed(t *testing.T) {
 // --depth=1) for $GITHUB_SHA and main before running heavy-report.sh.
 func TestHeavyReportCheckoutFullHistory(t *testing.T) {
 	t.Parallel()
-	p := filepath.Join("..", "..", ".github", "workflows", "heavy.yml")
-	raw, err := os.ReadFile(p)
-	if err != nil {
-		t.Fatal(err)
-	}
-	s := string(raw)
+	s := string(readRepoFile(t, ".github/workflows/heavy.yml"))
 	if !workflowOK(s) {
 		t.Fatal("heavy.yml failed workflowOK")
 	}

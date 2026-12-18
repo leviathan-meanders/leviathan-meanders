@@ -191,9 +191,11 @@ func freeAddr(t *testing.T) string {
 	return addr
 }
 
-// TestServeRefusesAddr passes a context that has already ended, so a
-// broken loopback check fails at once in Listen instead of serving on
-// all addresses until the mutation run times out (issue #20).
+// TestServeRefusesAddr passes a context that has already ended. With
+// a broken loopback check, Serve then returns at once (a Listen error,
+// or a clean shutdown right after it starts) without the loopback
+// refusal, so the test fails fast instead of serving on all addresses
+// until the mutation run times out (issue #20).
 func TestServeRefusesAddr(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()

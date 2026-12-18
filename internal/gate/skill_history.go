@@ -77,16 +77,7 @@ func loadPinHistory(root string) []retiredPin {
 
 // isSkillHash reports a lower-case SHA-256 hex string.
 func isSkillHash(h string) bool {
-	if len(h) != 64 {
-		return false
-	}
-	for i := range len(h) {
-		c := h[i]
-		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
-			return false
-		}
-	}
-	return true
+	return isHex64(h)
 }
 
 // retiredPinsFor returns the retired hashes, by skill file, that still

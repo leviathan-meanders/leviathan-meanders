@@ -110,10 +110,11 @@ func isAgentConfig(p string) bool {
 	return false
 }
 
-// ownerPinnedDirs hold the files an official run executes. Every
-// tracked file under them must be in the owner's pin list.
+// ownerPinnedDirs hold the files an official run or GitHub executes or
+// reads. Every tracked file under them must be in the owner's pin list
+// (spec 00 REQ-00-106).
 var ownerPinnedDirs = []string{
-	"scripts/", ".github/workflows/", ".github/actions/",
+	"scripts/", ".github/",
 }
 
 // rustToolFiles are the Rust tool configs and build scripts an
@@ -136,14 +137,15 @@ var cargoDirFiles = map[string]bool{
 }
 
 // isOwnerPinned reports a file the owner must approve by hash:
-// lefthook.yml at the root, any file under ownerPinnedDirs, any .sh
+// lefthook.yml at the root, the docs checker configs and Vale styles
+// (isDocsConfig), any file under ownerPinnedDirs, any .sh
 // or .bash file, any Rust tool config or build.rs (rustToolFiles),
 // and any file in a .cargo folder that Cargo reads (cargoDirFiles),
 // at any depth. Case is ignored, so Scripts/x, Lefthook.yml, and
 // Build.rs cannot slip past on Windows.
 func isOwnerPinned(p string) bool {
 	low := strings.ToLower(p)
-	if low == lefthookPath {
+	if low == lefthookPath || isDocsConfig(low) {
 		return true
 	}
 	for _, dir := range ownerPinnedDirs {
@@ -156,8 +158,7 @@ func isOwnerPinned(p string) bool {
 		(cargoDirFiles[base] && path.Base(path.Dir(low)) == ".cargo") {
 		return true
 	}
-	ext := extOf(p)
-	return ext == "sh" || ext == "bash"
+	return IsShell(p)
 }
 
 // needsOwnerPin reports a tracked file the owner must approve by hash:
@@ -171,9 +172,7 @@ func needsOwnerPin(p, mode string) bool {
 func CheckWorkflows(root string, idx *Index, r *Report) {
 	paths := make([]string, 0, len(idx.SHAs))
 	for p := range idx.SHAs {
-		if strings.HasPrefix(p, ".github/workflows/") &&
-			(strings.HasSuffix(p, ".yml") ||
-				strings.HasSuffix(p, ".yaml")) {
+		if isWorkflowPath(p) {
 			paths = append(paths, p)
 		}
 	}

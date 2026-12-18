@@ -97,13 +97,13 @@ func SaveState(path string, st State) error {
 		return fmt.Errorf("cannot make a temp file in %s: %w; fix: "+
 			"check the folder permissions and free disk", dir, err)
 	}
-	tmp := f.Name()
+	stagePath := f.Name()
 	err = writeAndClose(f, data)
 	if err == nil {
-		err = os.Rename(tmp, path)
+		err = os.Rename(stagePath, path)
 	}
 	if err != nil {
-		if rerr := removeFile(tmp); rerr != nil &&
+		if rerr := removeFile(stagePath); rerr != nil &&
 			!errors.Is(rerr, fs.ErrNotExist) {
 			err = errors.Join(err, rerr)
 		}

@@ -2,9 +2,11 @@
 package gate
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -203,6 +205,7 @@ func fixtureFiles(spdx, sh string) map[string]string {
 		"GEMINI.md":                    "# Rules\n",
 		"go.mod":                       "module x\n\ngo 1.27.0\n",
 		"specs/00-gates.md":            goodSpec,
+		"docs/build-plan.md":           "REQ-00-001\n",
 		"scripts/hooks/pre-commit.sh":  sh + "exit 0\n",
 		"scripts/hooks/commit-msg.sh":  sh + "exit 0\n",
 		"scripts/hooks/post-commit.sh": sh + "exit 0\n",
@@ -210,14 +213,42 @@ func fixtureFiles(spdx, sh string) map[string]string {
 		"scripts/hooks/install.sh":     sh + "exit 0\n",
 		"scripts/hooks/stubs.sh":       sh + "exit 0\n",
 		"scripts/gate.sh":              sh + "exit 0\n",
-		"cmd/lm-gate/main.go":          spdx + "package main\n",
+		"cmd/lm-gate/main.go":          spdx + "package main\n\n// REQ-00-001\n",
+		"modules/mod_x/a.go":           spdx + "package x\n",
 	}
 	for _, p := range requiredFiles {
 		if strings.HasPrefix(p, "internal/gate/") {
 			files[p] = spdx + "package gate\n"
 		}
 	}
+	files["specs/00-gates.md"] = withCodeMap(goodSpec, files)
 	return files
+}
+
+// fixtureSpec returns spec with the code map of the fixture files, so
+// a test that stages its own spec keeps every fixture file mapped.
+func fixtureSpec(spec string) string {
+	spdx := "// SPDX-License-Identifier: Apache-2.0\n"
+	return withCodeMap(spec, fixtureFiles(spdx, "#!/usr/bin/env bash\n"+spdx))
+}
+
+// withCodeMap adds one code-map row per code file in files to the
+// design section of spec, so the fixture passes REQ-00-165.
+func withCodeMap(spec string, files map[string]string) string {
+	var code []string
+	for p := range files {
+		if IsCodePath(p) {
+			code = append(code, p)
+		}
+	}
+	sort.Strings(code)
+	var b strings.Builder
+	for i, p := range code {
+		fmt.Fprintf(&b, "| CODE-00-%03d | `%s` | REQ-00-001 | "+
+			"A stand-in file for the gate tests |\n", i+1, p)
+	}
+	return strings.Replace(spec, "\n## 4. Test cases",
+		"\n"+b.String()+"\n## 4. Test cases", 1)
 }
 
 // writeAt writes body at dir/rel. A file under a top bin/ folder is a
@@ -325,5 +356,45 @@ func TestUseVaultForPerRootIsolation(t *testing.T) {
 	wantC := filepath.Join(rootC, "..", "leviathan-meanders-vault")
 	if got := vaultPath(rootC); got != wantC {
 		t.Fatalf("cleaned rootC = %q, want %q", got, wantC)
+	}
+}
+
+func TestGatePinsGitHub(t *testing.T) {
+	t.Parallel()
+	dir := buildFixture(t)
+	dep, extra := ".github/dependabot.yml", ".github/extra.yml"
+	var idx *Index
+	run := func() (r Report) {
+		runGit(t, dir, "add", "-A")
+		var err error
+		if idx, err = LoadIndex(dir); err != nil {
+			t.Fatal(err)
+		}
+		CheckGatePins(dir, idx, &r)
+		return r
+	}
+	writeAt(t, dir, dep, "version: 2\n")
+	run()
+	pf := filepath.Join(vaultPath(dir), "policy", "gate-pins.txt")
+	raw, err := os.ReadFile(pf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, pf, string(raw)+"\n"+idx.SHAs[dep]+"  "+dep+"\n")
+	if r := run(); !r.OK() {
+		t.Fatalf("pinned dependabot should pass: %v", r.Findings)
+	}
+	writeAt(t, dir, dep, "version: 2\nupdates: []\n")
+	if r := run(); r.OK() || r.Findings[0].Path != dep {
+		t.Fatalf("edited %s must fail: %v", dep, r.Findings)
+	}
+	writeAt(t, dir, dep, "version: 2\n")
+	writeAt(t, dir, extra, "k: v\n")
+	if r := run(); r.OK() || r.Findings[0].Path != extra {
+		t.Fatalf("unpinned %s must fail: %v", extra, r.Findings)
+	}
+	if rule, fix := pinFinding("a.txt", "b", "",
+		map[string]string{"a.txt": "a"}); rule == "" || fix == "" {
+		t.Fatal("drift on any pinned file must fail")
 	}
 }

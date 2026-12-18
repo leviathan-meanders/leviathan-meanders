@@ -195,9 +195,14 @@ func TestSpawnReal(t *testing.T) {
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
-	// Give the helper time to exit, so the temp folder can be
-	// removed on Windows.
-	time.Sleep(50 * time.Millisecond)
+	// Wait until the helper has let go of its log (Windows keeps an
+	// open file), so the temp folder can be removed.
+	for os.Remove(log) != nil {
+		if time.Now().After(deadline) {
+			t.Fatalf("the helper still holds %s", log)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
 }
 
 func TestSpawnErrors(t *testing.T) {

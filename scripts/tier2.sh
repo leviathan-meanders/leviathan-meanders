@@ -17,12 +17,17 @@ fi
 
 ROOT="$(git rev-parse --show-toplevel)" || exit 1
 cd "$ROOT" || exit 1
-mkdir -p "$ROOT/.cache/tmp" || exit 1
-# An agent clone links .cache to the main checkout with a Windows
-# junction, and Go cannot resolve test temp paths through one. Test temp
-# and the Git ceiling use the real folder; the other paths only need
-# plain file reads and writes, which work through the junction.
-CACHE_REAL="$(cd "$ROOT/.cache" && pwd -P)" || exit 1
+mkdir -p "$ROOT/.cache" || exit 1
+# Resolve a clone's .cache link once, so Go temp and Git see the real folder.
+# A failed resolve stops here, before any Go test, and never falls
+# back to the system temp folder (TC-140).
+if ! CACHE_REAL="$(realpath "$ROOT/.cache")" || [ -z "$CACHE_REAL" ]
+then
+  echo "TIER2 FAIL: cannot resolve the real path of .cache." >&2
+  echo "  fix: repair the .cache folder or link, then retry." >&2
+  exit 1
+fi
+mkdir -p "$CACHE_REAL/tmp" || exit 1
 export TMPDIR="$CACHE_REAL/tmp"
 WTMP="$TMPDIR"
 if command -v cygpath >/dev/null 2>&1; then
@@ -35,8 +40,8 @@ if command -v cygpath >/dev/null 2>&1; then
 fi
 export GIT_CEILING_DIRECTORIES="$CEIL"
 
-export GOCACHE="$ROOT/.cache/go-build"
-export GOMODCACHE="$ROOT/.cache/go-mod"
+export GOCACHE="$CACHE_REAL/go-build"
+export GOMODCACHE="$CACHE_REAL/go-mod"
 export GOTOOLCHAIN=auto
 export GOPROXY=off
 export GOFLAGS=
@@ -46,13 +51,39 @@ export GO111MODULE=on
 export GOEXPERIMENT=
 export CGO_ENABLED=0
 
-# Temp files made below. One EXIT trap, set before the first mktemp,
-# removes them all, so an early exit leaves no stray file behind.
-# rm -f on an empty name does nothing.
-CHKERR=""
-COV=""
-EVENTS=""
-trap 'rm -f "$CHKERR" "$COV" "$EVENTS"' EXIT
+# One private run directory holds the exported tree, a private copy
+# of .git, and temp files. Signals exit via EXIT so cleanup stops the
+# heartbeat and shards, closes fd 9, and removes the run directory.
+WORK=""
+HB=""
+SHARDS=""
+TSTAGE=""
+cleanup() {
+  trap '' INT TERM HUP
+  if [ -n "$HB" ]; then
+    kill "$HB" 2>/dev/null || true
+    wait "$HB" 2>/dev/null || true
+    HB=""
+  fi
+  if [ -n "$SHARDS" ]; then
+    kill "$SHARDS" 2>/dev/null || true
+    wait "$SHARDS" 2>/dev/null || true
+    SHARDS=""
+  fi
+  exec 9>&- 2>/dev/null || true
+  if [ -n "$TSTAGE" ]; then
+    rm -f "$TSTAGE" 2>/dev/null || true
+  fi
+  if [ -n "$WORK" ]; then
+    cd "$ROOT" 2>/dev/null || true
+    chmod -R u+w "$WORK" 2>/dev/null || true
+    rm -rf "$WORK"
+  fi
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+trap 'exit 129' HUP
 
 # Refuse unstaged edits, untracked files, and hidden index flags so
 # Tier 2 always tests the exact index tree (TC-140, REQ-00-114).
@@ -94,7 +125,43 @@ GOCTX="$(go env GOOS)-$(go env GOARCH)-$(go env GOVERSION)" || exit 1
 GITV="$(git --version)" || exit 1
 CTX="$(ctx_part "$GOCTX-$GITV-$BASH_VERSION")" || exit 1
 CTX="${CTX:0:200}"
-CHKERR="$(mktemp "$ROOT/.cache/stamp-err.XXXXXX")" || exit 1
+# A run killed by SIGKILL skips its EXIT trap. Remove run folders such
+# runs left more than an hour ago; make them writable first, since the
+# .git copy holds read-only objects. Keep in sync with gate.sh and
+# ci-check.sh.
+now="$(date +%s)" || exit 1
+for old in "$CACHE_REAL"/tier2.*; do
+  [ -d "$old" ] || continue
+  age=$(( now - $(stat -c %Y "$old" 2>/dev/null || echo "$now") ))
+  if [ "$age" -gt 3600 ]; then
+    chmod -R u+w "$old" 2>/dev/null || true
+    rm -rf "$old"
+  fi
+done
+WORK="$(mktemp -d "$CACHE_REAL/tier2.XXXXXX")" || exit 1
+mkdir -p "$WORK/src" || exit 1
+git archive "$TREE" > "$WORK/tree.tar" || exit 1
+(cd "$WORK" && tar -xf tree.tar -C src) || exit 1
+rm -f "$WORK/tree.tar"
+# Tests that read the Git index need a repo here, never a parent one.
+cp -a "$ROOT/.git" "$WORK/src/.git" || exit 1
+# Git objects are read-only, and the cache prune keeps a unit that
+# holds a read-only file, so make the copy writable at once.
+chmod -R u+w "$WORK/src/.git" || exit 1
+COPY_TREE="$(git -C "$WORK/src" write-tree)" || COPY_TREE=""
+if [ "$COPY_TREE" != "$TREE" ]; then
+  echo "TIER2 FAIL: the private .git copy is not at tree $TREE" \
+    "(got ${COPY_TREE:-nothing})." >&2
+  echo "  fix: stop other Git writes in this checkout, then retry." >&2
+  exit 1
+fi
+cd "$WORK/src" || exit 1
+mkdir -p "$WORK/src/.cache/go-shards" || exit 1
+if [ -f "$CACHE_REAL/go-shards/times.txt" ]; then
+  cp "$CACHE_REAL/go-shards/times.txt" \
+    "$WORK/src/.cache/go-shards/times.txt" || exit 1
+fi
+CHKERR="$WORK/stamp-err"
 cov=""
 chk_status=0
 cov="$(go run ./cmd/lm-gate --root "$ROOT" tier2-stamp check \
@@ -111,18 +178,10 @@ if [ "$chk_status" -eq 0 ] && printf "%s\n" "$cov" |
   echo "Tier 2 runs in full: the stamped coverage is below the floor."
 fi
 
-# Remove coverage profiles that SIGKILLed runs left more than an hour
-# ago. Keep in sync with gate.sh and ci-check.sh.
-now="$(date +%s)"
-for old in "$ROOT"/.cache/cover.*; do
-  [ -f "$old" ] || continue
-  age=$(( now - $(stat -c %Y "$old" 2>/dev/null || echo "$now") ))
-  [ "$age" -gt 3600 ] && rm -f "$old"
-done
 # One test run gives both the pass/fail result and the coverage of the
 # gate and coord packages. The profile is private to this run.
-COV="$(mktemp "$ROOT/.cache/cover.XXXXXX")" || exit 1
-EVENTS="$(mktemp "$ROOT/.cache/cover.json.XXXXXX")" || exit 1
+COV="$WORK/cover.out"
+EVENTS="$WORK/cover.json"
 go vet ./... || exit 1
 # -timeout stays below the 1800 s hard stop in
 # scripts/hooks/pre-push.sh, so a hung test binary ends on its own
@@ -135,8 +194,45 @@ go vet ./... || exit 1
 # that never ran.
 # The tests run as parallel shards (scripts/go-shards.sh); gotest
 # below still checks every declared test ran (REQ-00-131).
+# The shards collect output in EVENTS, so the log is quiet for minutes.
+# Print a heartbeat to keep a watchdog log growing (E-143, REQ-00-134).
+# TIER2_HEARTBEAT_SECONDS overrides the 30 s gap for tests; it must be
+# a whole number from 1 to 3600.
+HB_SECS="${TIER2_HEARTBEAT_SECONDS:-30}"
+case "$HB_SECS" in
+  "" | *[!0-9]* | 0* | ?????*)
+    echo "TIER2 FAIL: bad heartbeat seconds." >&2
+    exit 1
+    ;;
+esac
+if [ "$HB_SECS" -gt 3600 ]; then
+  echo "TIER2 FAIL: bad heartbeat seconds." >&2
+  exit 1
+fi
+mkfifo "$WORK/hb.fifo" || exit 1
+exec 9<>"$WORK/hb.fifo" || exit 1
+heartbeat() {
+  while :; do
+    read -r -t "$HB_SECS" -u 9 _
+    rc=$?
+    [ "$rc" -gt 128 ] || break
+    echo "Tier 2: test shards still running..."
+  done
+}
+heartbeat &
+HB=$!
 status=0
-"$BASH" "$ROOT/scripts/go-shards.sh" "$EVENTS" "$COV" 20m || status=$?
+# LM_T2_SHARDS (digits, or empty for automatic) is set only by the
+# pre-push retry, which runs a stopped Tier 2 in smaller batches.
+"$BASH" "$WORK/src/scripts/go-shards.sh" "$EVENTS" "$COV" 20m \
+  ${LM_T2_SHARDS:+"$LM_T2_SHARDS"} 9>&- &
+SHARDS=$!
+wait "$SHARDS" || status=$?
+SHARDS=""
+kill "$HB" 2>/dev/null || true
+wait "$HB" 2>/dev/null || true
+HB=""
+exec 9>&-
 if ! go run ./cmd/lm-gate --root "$ROOT" gotest "$EVENTS"; then
   echo "TIER2 FAIL: the official Go run failed or skipped a test." >&2
   echo "  fix: make every test run and pass; never skip one." >&2
@@ -146,6 +242,17 @@ if [ "$status" -ne 0 ]; then
   echo "TIER2 FAIL: go test exited with status $status." >&2
   echo "  fix: read the output above and fix the build or test." >&2
   exit 1
+fi
+if [ -f "$WORK/src/.cache/go-shards/times.txt" ]; then
+  mkdir -p "$CACHE_REAL/go-shards" || exit 1
+  TSTAGE="$CACHE_REAL/go-shards/.times.$$.part"
+  if ! cp "$WORK/src/.cache/go-shards/times.txt" "$TSTAGE" ||
+    ! mv -f "$TSTAGE" "$CACHE_REAL/go-shards/times.txt"; then
+    rm -f "$TSTAGE"
+    TSTAGE=""
+    exit 1
+  fi
+  TSTAGE=""
 fi
 
 cov="$(go tool cover -func="$COV" | tail -1 |
@@ -160,12 +267,14 @@ if ! awk -v c="$cov" 'BEGIN { exit !(c + 0 >= 95) }'; then
   exit 1
 fi
 
+cd "$ROOT" || exit 1
 check_clean
 NOW_TREE="$(git write-tree)" || exit 1
 if [ "$NOW_TREE" != "$TREE" ]; then
   echo "TIER2 FAIL: tree changed during Tier 2 ($TREE -> $NOW_TREE)" >&2
   exit 1
 fi
+cd "$WORK/src" || exit 1
 if ! go run ./cmd/lm-gate --root "$ROOT" tier2-stamp write "$TREE" \
   "$cov" "$CTX"; then
   echo "TIER2 NOTE: Tier 2 passed, but no stamp was written;" \

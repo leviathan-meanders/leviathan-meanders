@@ -10,8 +10,8 @@
 # installs the Git hooks in the clone. It then builds the board
 # program (main checkout .cache/bin/lm-coord, read-only so the 7-day
 # prune keeps it) when it is missing or older than its sources, only
-# from committed sources (a dirty internal/coord, cmd/lm-coord,
-# go.mod, or go.sum is refused), and
+# from committed sources (a dirty internal/coord, internal/gate,
+# cmd/lm-coord, go.mod, or go.sum is refused), and
 # prints the MCP line for the agent tool; the board starts and stops
 # by itself. No Git worktree is made.
 # coord-clone.sh --build only (re)builds the board program, with no
@@ -33,6 +33,21 @@ export GO111MODULE=on
 export GOPROXY=off
 
 readonly MAIN_NAME="leviathan-meanders"
+
+staged_bin=""
+cleaned=0
+cleanup() {
+  trap '' INT TERM HUP
+  if [ "$cleaned" = 1 ]; then return 0; fi
+  cleaned=1
+  case "$staged_bin" in
+    ?*) rm -f "$staged_bin" ;;
+  esac
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+trap 'exit 129' HUP
 
 fail() {
   echo "COORD-CLONE FAIL: $1" >&2
@@ -123,11 +138,12 @@ install_hooks() {
 }
 
 # board_stale succeeds when BIN is missing or older than any file
-# under internal/coord/ or cmd/lm-coord/ (the board's sources).
+# under internal/coord/, internal/gate/, or cmd/lm-coord/, or older
+# than go.mod or go.sum (the board's sources).
 board_stale() {
   [ -f "$BIN" ] || return 0
-  local d newer
-  for d in internal/coord cmd/lm-coord; do
+  local d f newer
+  for d in internal/coord internal/gate cmd/lm-coord; do
     [ -d "$ROOT/$d" ] || continue
     # /usr/bin/find, never the Windows find.exe that PATH may hold.
     newer="$(/usr/bin/find "$ROOT/$d" -type f -newer "$BIN" \
@@ -136,16 +152,24 @@ board_stale() {
         "check the folder permissions, then retry"
     [ -z "$newer" ] || return 0
   done
+  for f in go.mod go.sum; do
+    [ -f "$ROOT/$f" ] || continue
+    newer="$(/usr/bin/find "$ROOT/$f" -maxdepth 0 -type f -newer "$BIN" \
+      -print -quit)" ||
+      fail "cannot scan $ROOT/$f for changed sources" \
+        "check the folder permissions, then retry"
+    [ -z "$newer" ] || return 0
+  done
   return 1
 }
 
-# check_committed refuses a build while the board's sources (or
-# go.mod and go.sum) have staged, unstaged, or untracked changes, so
-# the board program is built only from committed source.
+# check_committed refuses a build while internal/coord, internal/gate,
+# cmd/lm-coord, go.mod, or go.sum have staged, unstaged, or untracked
+# changes, so the board program is built only from committed source.
 check_committed() {
   local dirty
   dirty="$(git -C "$ROOT" status --porcelain -- internal/coord \
-    cmd/lm-coord go.mod go.sum)" ||
+    internal/gate cmd/lm-coord go.mod go.sum)" ||
     fail "cannot read git status in $ROOT" \
       "run git status there by hand to see why, then retry"
   [ -z "$dirty" ] ||
@@ -157,45 +181,46 @@ check_committed() {
 # build_board builds the board program into the main checkout's
 # .cache/bin (the clone's .cache is the same folder) when it is
 # missing or older than its sources. Go's settings are cleared first
-# (TC-118). It builds to a temporary name and then moves it over the
-# old program, so a failed build never leaves a broken one.
+# (TC-118). It builds to a per-PID temporary name and then moves it
+# over the old program, so concurrent or failed builds stay safe.
 build_board() {
-  local exe="" tmp
+  local exe=""
   case "$(uname -s)" in
     MINGW*|MSYS*) exe=".exe" ;;
   esac
   BIN="$ROOT/.cache/bin/lm-coord$exe"
   board_stale || return 0
   check_committed
-  tmp="$ROOT/.cache/bin/lm-coord-new$exe"
+  staged_bin="$ROOT/.cache/bin/lm-coord-new.$$$exe"
   (
     cd "$ROOT" &&
       GOCACHE="$ROOT/.cache/go-build" GOMODCACHE="$ROOT/.cache/go-mod" \
-        go build -o "$tmp" ./cmd/lm-coord
+        go build -o "$staged_bin" ./cmd/lm-coord
   ) || fail "cannot build the board program $BIN" \
     "read the go build error above, fix it, then run" \
     "\"\$BASH\" scripts/coord-clone.sh --build in $ROOT"
-  replace_board "$tmp"
+  replace_board "$staged_bin"
 }
 
 # replace_board moves the new program over BIN and makes it read-only
 # and executable: the 7-day cache prune keeps a read-only file
 # (ADR-0003), like the pinned Lefthook in scripts/hooks/install.sh.
 replace_board() {
-  local tmp="$1"
+  staged_bin="$1"
   if [ -e "$BIN" ]; then
     chmod 0755 "$BIN" ||
       fail "cannot make $BIN writable for the rebuild" \
         "check the folder permissions, then retry"
   fi
-  if ! mv -f "$tmp" "$BIN"; then
+  if ! mv -f "$staged_bin" "$BIN"; then
     # Best effort only: the run fails below either way.
-    rm -f "$tmp" || :
+    rm -f "$staged_bin" || :
     chmod 0555 "$BIN" 2>/dev/null || :
     fail "cannot replace the board program $BIN (is it running?)" \
       "close the agent tools that use lm-coord, then run" \
       "\"\$BASH\" scripts/coord-clone.sh --build"
   fi
+  staged_bin=""
   chmod 0555 "$BIN" ||
     fail "cannot make $BIN read-only" \
       "check the folder permissions, then retry"

@@ -1,11 +1,13 @@
 # Review protocol
 
-Owner decision, 2026-12-11. Spec 00 §3.2 owns the rule. This file is the
-shared checklist every author and reviewer follows.
+Owner decision, 2026-12-11; `spec-depth-review` and the three quality
+canaries added 2026-12-16.
+Spec 00 §3.2 owns the rule. This file is the shared checklist every
+author and reviewer follows.
 
 ## The canary wave
 
-Six reviewers start first, all at once, each in its own read-only
+Fourteen reviewers start first, all at once, each in its own read-only
 session, on one frozen tree:
 
 1. `spec-compliance-review`
@@ -14,28 +16,56 @@ session, on one frozen tree:
 4. `lessons-review`
 5. `documentation-review`
 6. `adversarial-review`
+7. `best-practices-review`
+8. `tech-debt-review`
+9. `stability-review`
+10. `reuse-before-build`
+11. `spec-depth-review`
+12. `consistency-review`
+13. `worked-example-review`
+14. `unfinished-work-review`
+
+The last eight are the mandatory canary skills (four added 2026-12-15;
+`spec-depth-review` and the three quality canaries added 2026-12-16).
+They run on every change and hard-block like the first six. The quality
+canaries catch the same fact stated two ways (`consistency-review`), a
+worked example that is wrong when recomputed by hand
+(`worked-example-review`), and half-done work or a claim with no
+evidence (`unfinished-work-review`). `spec-depth-review` runs on every commit,
+push, and release; it reads every file in `specs/` in full, changed or
+not. A thin or cut-short committed spec hard-blocks. When a requirement
+(REQ) is added or deepened, the same change updates the code, tests, and
+contracts, or `docs/build-plan.md` names the build step. A draft enters
+`specs/` only through a commit that passes.
 
 If any canary fails: fix every blocking finding in one batch, re-stage,
 re-pin, rerun Tier 1 and Tier 2, and restart the canary wave; the other
 32 reviewers do not run.
 
-If all six pass: check `needed-skills.txt` in the review pack (`lm-gate
+If all fourteen pass: check `needed-skills.txt` in the review pack (`lm-gate
 needed`) and start only the needed subset of the other 32 reviewers at
 once on the same tree (or all 32 for releases and fail-closed trees).
-Gate A1A7 wakes a reviewer only when a changed path is in its own
+Gate A1A9 wakes a reviewer only when a changed path is in its own
 domain, and `needed-paths.txt` (`lm-gate needed --paths`) lists each
 reviewer's own paths: give each reviewer only its lines, so it reviews
-only what is in its domain. A `*` means the whole change (the canaries,
-and every reviewer of a release or fail-closed sweep). Example: for a
+only what is in its domain. A `*` means the whole change (every other
+canary, and every reviewer of a release or fail-closed sweep).
+`spec-depth-review` is the exception: it always wakes, and its
+`needed-paths.txt` lines list every tracked `specs/` file plus every
+changed path, never `*` for a known change (`*` only when the change
+list is unknown). Example: for a
 change to `internal/gate/objects.go` and `docs/user-manual.md`, the
 security reviewer reads the Go file, the documentation reviewer reads
 the manual and the Go file's doc comments, and no UI, API, or database
 reviewer starts.
 Use the strong model for `spec-compliance-review`, `code-review`,
-`adversarial-review`, `security-review`, and `misra-safety-rules/review`;
+`adversarial-review`, `security-review`, `best-practices-review`,
+`tech-debt-review`, `stability-review`, `reuse-before-build`,
+`spec-depth-review`, `consistency-review`, `worked-example-review`,
+`unfinished-work-review`, and `misra-safety-rules/review`;
 use the fast model (`flash` / Haiku / `deepseek-chat`) for routine
 checklist reviewers. No edit between the canary and the follow-on wave.
-Reuse the six PASS records in the receipt.
+Reuse the fourteen PASS records in the receipt.
 
 Any edit after the canary or the follow-on wave invalidates every PASS.
 Restart at the canary.
@@ -119,9 +149,15 @@ of the Git tree hash, with:
   staged tree (`skill | wave | tier | reason`), written by
   `lm-gate needed` when `cmd/lm-gate` exists;
 - `needed-paths.txt`: one `skill<TAB>path` line per reviewer and
-  changed path in its domain (`*` = the whole change), written by
-  `lm-gate needed --paths` (spec 00 REQ-00-133);
-- `files/`: a read-only export of the staged tree;
+  changed path in its domain (`*` = the whole change), except
+  `spec-depth-review`, whose lines list every tracked `specs/` file
+  plus every changed path, never `*` for a known change (`*` only when
+  the change list is unknown), written by `lm-gate needed --paths`
+  (spec 00 REQ-00-133);
+- `files/`: a read-only export of the whole staged tree; it always
+  holds every `specs/` file in full, changed or not;
+- `specs-files.txt`: a manifest of every tracked spec, each verified
+  present in `files/`, written by the pack;
 - `diff.patch`: the staged diff;
 - `index.txt`: the staged paths, modes, and blob hashes that bind
   `files/`;
@@ -172,7 +208,7 @@ The coordinator arms a live timer (`schedule`, `180s`,
    so the pre-push hook does not run the same suite again on the same
    tree (spec 00 §3.1.1).
 3. Build the review pack.
-4. Start the 6 canary reviewers (Wave 1) through a workflow (the
+4. Start the 14 canary reviewers (Wave 1) through a workflow (the
    Workflow tool or another scripted orchestration, never one by one by
    hand; spec 00 REQ-00-002) and arm the `180s` watchdog timer.
 5. If any fails: fix in one batch, re-stage, re-pin, rerun Tier 1 and
@@ -180,7 +216,7 @@ The coordinator arms a live timer (`schedule`, `180s`,
 6. If all pass: start the needed subset of the other 32 listed in
    `needed-skills.txt` on the same tree (Wave 2, or all 32 on a
    release) through the same workflow and arm the `180s` watchdog timer.
-7. Sign the receipt with every needed skill record (up to all 44 skills:
-   38 reviewer PASS records and 6 pin-attested builder records; 45 and 39
+7. Sign the receipt with every needed skill record (up to all 52 skills:
+   46 reviewer PASS records and 6 pin-attested builder records; 53 and 47
    with `misra-safety-rules/review`). Stop on any FAIL.
 8. Any edit after step 6 invalidates every PASS. Start again at step 1.

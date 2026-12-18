@@ -64,7 +64,7 @@ func TestPrevSkillsFrozen(t *testing.T) {
 		}
 	}
 	var missing []string
-	for _, s := range allSkills() {
+	for _, s := range gateA1A7Skills() {
 		if !seen[s] {
 			missing = append(missing, s)
 		}
@@ -102,7 +102,7 @@ func TestVerifyRefGateA1A5Receipt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	writeA1A5Receipt(t, dir, idx, allSkillRecords(t, dir, idx))
+	writeA1A5Receipt(t, dir, idx, oldSkillRecords(t, dir, idx))
 	head := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD"))
 	writeAt(t, vaultPath(dir), "policy/receipt-format-baseline.txt",
 		head+"\n")
@@ -115,7 +115,7 @@ func TestVerifyRefGateA1A5Receipt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	writeA1A5Receipt(t, dir, next, allSkillRecords(t, dir, next))
+	writeA1A5Receipt(t, dir, next, oldSkillRecords(t, dir, next))
 	if err := VerifyRef(dir, "HEAD"); !errors.Is(err, errStale) {
 		t.Fatalf("an A1A5 receipt after baseline is stale: %v", err)
 	}
@@ -134,7 +134,7 @@ func TestVerifyRefGateA1A5Failures(t *testing.T) {
 	head := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD"))
 	writeAt(t, vaultPath(dir), "policy/receipt-format-baseline.txt",
 		head+"\n")
-	all := allSkillRecords(t, dir, idx)
+	all := oldSkillRecords(t, dir, idx)
 	var missingScal []SkillRecord
 	var extraWP []SkillRecord
 	for _, s := range all {
@@ -180,7 +180,7 @@ func TestVerifyRefGateA1A5Cuda(t *testing.T) {
 	head := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD"))
 	writeAt(t, vaultPath(dir), "policy/receipt-format-baseline.txt",
 		head+"\n")
-	recs := allSkillRecords(t, dir, idx)
+	recs := oldSkillRecords(t, dir, idx)
 	writeA1A5Receipt(t, dir, idx, recs)
 	err = VerifyRef(dir, "HEAD")
 	if err == nil || !strings.Contains(err.Error(), misraReview) {
@@ -204,7 +204,7 @@ func TestVerifyRefGateA1A5TreeWave(t *testing.T) {
 	writeAt(t, vaultPath(dir), "policy/receipt-format-baseline.txt",
 		head+"\n")
 	var base []SkillRecord
-	for _, s := range allSkillRecords(t, dir, idx) {
+	for _, s := range oldSkillRecords(t, dir, idx) {
 		if s.Name != "wordpress-connector-review" {
 			base = append(base, s)
 		}
@@ -241,7 +241,7 @@ func TestVerifyRefPrevGateReceipt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	writePreviousReceipt(t, dir, idx, allSkillRecords(t, dir, idx))
+	writePreviousReceipt(t, dir, idx, oldSkillRecords(t, dir, idx))
 	head := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD"))
 	writeAt(t, vaultPath(dir), "policy/receipt-format-baseline.txt",
 		head+"\n")
@@ -254,7 +254,7 @@ func TestVerifyRefPrevGateReceipt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	writePreviousReceipt(t, dir, next, allSkillRecords(t, dir, next))
+	writePreviousReceipt(t, dir, next, oldSkillRecords(t, dir, next))
 	if err := VerifyRef(dir, "HEAD"); !errors.Is(err, errStale) {
 		t.Fatalf("an A1A4 receipt after the baseline is stale: %v", err)
 	}
@@ -270,7 +270,7 @@ func TestVerifyRefPrevGateNamesSkill(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	recs := drop(allSkillRecords(t, dir, idx), "tdd-review")
+	recs := drop(oldSkillRecords(t, dir, idx), "tdd-review")
 	writePreviousReceipt(t, dir, idx, recs)
 	head := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD"))
 	writeAt(t, vaultPath(dir), "policy/receipt-format-baseline.txt",
@@ -300,7 +300,7 @@ func TestVerifyRefPrevGateSubmodule(t *testing.T) {
 	if requiredFor(idx)[misraReview] == "" {
 		t.Fatal("this commit must need the MISRA review today")
 	}
-	writePreviousReceipt(t, dir, idx, allSkillRecords(t, dir, idx))
+	writePreviousReceipt(t, dir, idx, oldSkillRecords(t, dir, idx))
 	head := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD"))
 	writeAt(t, vaultPath(dir), "policy/receipt-format-baseline.txt",
 		head+"\n")
@@ -310,7 +310,7 @@ func TestVerifyRefPrevGateSubmodule(t *testing.T) {
 			misraReview, err)
 	}
 	writePreviousReceipt(t, dir, idx,
-		append(allSkillRecords(t, dir, idx),
+		append(oldSkillRecords(t, dir, idx),
 			misraRecord(t, dir, idx)))
 	if err := VerifyRef(dir, "HEAD"); err != nil {
 		t.Fatalf("the MISRA record must make it pass: %v", err)

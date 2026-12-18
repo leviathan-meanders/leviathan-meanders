@@ -106,7 +106,7 @@ var reportSkipLines = []string{
 	"SKIPPED (no-compile): CheckCache never prunes or creates the " +
 		"cache in this mode",
 	"SKIPPED (no-compile): the receipt check needs the signed " +
-		"44-skill receipt",
+		"52-skill receipt",
 	"SKIPPED (no-compile): the freeze check already ran before the " +
 		"fetch (S0)",
 	"DEFERRED: Rust fmt/clippy/deny/audit, MISRA clang-tidy, " +

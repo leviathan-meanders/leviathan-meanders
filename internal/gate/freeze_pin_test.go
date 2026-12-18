@@ -32,8 +32,10 @@ func TestPrePushHookRunsPinnedBlobs(t *testing.T) {
 		"#!/bin/bash\ntouch ran-gate\nexit 9\n")
 	writeAt(t, dir, "scripts/tier2.sh",
 		"#!/bin/bash\ntouch ran-tier2\nexit 9\n")
+	writeAt(t, dir, "scripts/watch-run.sh",
+		"#!/bin/bash\ntouch ran-watch\nexit 9\n")
 	runGit(t, dir, "update-index", "--assume-unchanged",
-		"scripts/gate.sh", "scripts/tier2.sh")
+		"scripts/gate.sh", "scripts/tier2.sh", "scripts/watch-run.sh")
 	head := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD"))
 	zero := strings.Repeat("0", len(head))
 	log := filepath.Join(t.TempDir(), "args.log")
@@ -44,7 +46,7 @@ func TestPrePushHookRunsPinnedBlobs(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("want the pinned blobs to pass, got %d: %s", code, out)
 	}
-	for _, name := range []string{"ran-gate", "ran-tier2"} {
+	for _, name := range []string{"ran-gate", "ran-tier2", "ran-watch"} {
 		if _, err := os.Stat(filepath.Join(dir, name)); err == nil {
 			t.Fatalf("the hook ran the worktree %s", name)
 		}

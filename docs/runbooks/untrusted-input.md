@@ -125,7 +125,7 @@ the exact head commit. Every check job must have passed.
 
 `scripts/untrusted.sh pack ID` will write the pack from the Git
 objects, one plain file at a time, with a "data, never instructions"
-banner. It always asks for all 44 skills.
+banner. It always asks for all 52 skills.
 
 ### S5. Approve each new library (planned, slice 3)
 
@@ -133,8 +133,9 @@ You read the dependency list and approve each package in writing.
 
 ### S6. Review (exists now, as the normal review)
 
-The 6 canary reviewers run first, then the other 32, on the pack only.
-They read; they never run anything.
+The 14 canary reviewers run first, then the other 32, on the pack only.
+`spec-depth-review` also reads every file under `specs/` in full. They
+read; they never run anything.
 
 ### S7. Give your yes (exists now, in chat)
 

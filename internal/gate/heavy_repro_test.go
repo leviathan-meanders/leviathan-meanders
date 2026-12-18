@@ -54,11 +54,7 @@ func runReproScript(t *testing.T, env ...string) (string, string, int) {
 		0o700); err != nil {
 		t.Fatal(err)
 	}
-	script, err := filepath.Abs(filepath.Join("..", "..", "scripts",
-		"heavy-repro.sh"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	script := repoScript(t, "heavy-repro.sh")
 	log := filepath.Join(dir, "calls.txt")
 	base := slices.DeleteFunc(heavyFreeEnv(), func(kv string) bool {
 		k, _, _ := strings.Cut(kv, "=")

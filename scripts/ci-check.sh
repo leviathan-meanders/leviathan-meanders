@@ -32,8 +32,19 @@ for old in "$ROOT"/.cache/gate-ci.*; do
   [ "$age" -gt 3600 ] && rm -rf "$old"
 done
 # A private build folder per run, so two runs never share a binary.
+CACHE=""
+cleaned=0
+cleanup() {
+  if [ "$cleaned" = 1 ]; then return 0; fi
+  cleaned=1
+  trap '' INT TERM HUP
+  rm -rf "$CACHE"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+trap 'exit 129' HUP
 CACHE="$(mktemp -d "$ROOT/.cache/gate-ci.XXXXXX")" || exit 1
-trap 'rm -rf "$CACHE"' EXIT
 BIN="$CACHE/lm-gate"
 case "$(uname -s)" in
   MINGW*|MSYS*|CYGWIN*) BIN="$BIN.exe" ;;
@@ -56,3 +67,5 @@ if ! go build -buildvcs=false -mod=readonly -o "$BIN" \
   exit 1
 fi
 "$BIN" --root "$ROOT" check --ci
+status=$?
+exit "$status"

@@ -14,7 +14,7 @@ VAULT="$(cd "$ROOT/.." && pwd)/leviathan-meanders-vault"
 PINS="$VAULT/policy/gate-pins.txt"
 # Temp files live under {CACHE_ROOT}/tmp (./.cache/tmp in development),
 # never in the system /tmp (ADR-0003).
-TMP="${TMPDIR:-$ROOT/.cache/tmp}"
+HOOK_TMP_DIR="${TMPDIR:-$ROOT/.cache/tmp}"
 
 git_dir="$(git rev-parse --git-dir 2>/dev/null)" || exit 0
 for marker in rebase-merge rebase-apply MERGE_HEAD CHERRY_PICK_HEAD \
@@ -50,9 +50,19 @@ if [ -z "$EXPECTED" ] || [ "$EXPECTED" != "$ACTUAL" ]; then
   exit 1
 fi
 SCRIPT=""
-trap 'rm -f "$SCRIPT"' EXIT
-mkdir -p "$TMP" || exit 1
-SCRIPT="$(mktemp "$TMP/lm-gate.XXXXXX")" || exit 1
+cleaned=0
+cleanup() {
+  if [ "$cleaned" = 1 ]; then return 0; fi
+  cleaned=1
+  trap '' INT TERM HUP
+  rm -f "$SCRIPT"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+trap 'exit 129' HUP
+mkdir -p "$HOOK_TMP_DIR" || exit 1
+SCRIPT="$(mktemp "$HOOK_TMP_DIR/lm-gate.XXXXXX")" || exit 1
 git -C "$ROOT" cat-file blob "$EXPECTED" > "$SCRIPT" || exit 1
 
 if ! timeout --version 2>/dev/null | grep -q "GNU"; then
@@ -81,10 +91,11 @@ if ! printf 'refs/heads/main %s refs/heads/main %s\n' \
 fi
 
 echo "[auto-sync] Pushing main and tags to origin..."
-# 2300 s covers the pre-push hard stops (spec 00 section 3.1):
-# verify-push 300 s, the freeze check 70 s, and Tier 2 1800 s, each
-# plus a 10 s kill-after, with about 100 s margin for the network.
-if timeout --kill-after=10 2300 git push --follow-tags -u origin main
+# 4100 s covers the pre-push hard stops (spec 00 section 3.1):
+# verify-push 300 s, the freeze check 70 s, and two Tier 2 attempts
+# of 1800 s (the first and its 2-shard retry), each plus a 10 s
+# kill-after (4010 s), with about 90 s margin for the network.
+if timeout --kill-after=10 4100 git push --follow-tags -u origin main
 then
   echo "[auto-sync] Done."
 else

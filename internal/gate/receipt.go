@@ -17,7 +17,7 @@ import (
 	"strings"
 )
 
-const gateVersion = "A1A7"
+const gateVersion = "A1A9"
 
 // errStale is the refusal for a receipt from another gate version.
 var errStale = errors.New("the review receipt is stale")
@@ -92,8 +92,8 @@ func TreeHash(idx *Index) string {
 	return hex.EncodeToString(h.Sum(nil))
 }
 
-func readKey(root string) ([]byte, error) {
-	p := filepath.Join(vaultPath(root), "policy", "gate.key")
+func readKeyVault(vault string) ([]byte, error) {
+	p := filepath.Join(vault, "policy", "gate.key")
 	info, err := os.Stat(p)
 	if err != nil {
 		return nil, fmt.Errorf("the vault key is missing")
@@ -115,6 +115,10 @@ func readKey(root string) ([]byte, error) {
 		return nil, fmt.Errorf("the vault key is too short")
 	}
 	return key, nil
+}
+
+func readKey(root string) ([]byte, error) {
+	return readKeyVault(vaultPath(root))
 }
 
 func macHex(key []byte, msg string) string {
@@ -157,15 +161,41 @@ func Sign(root string, idx *Index, reviewsPath string) error {
 	report := &Report{}
 	CheckOneSpec(idx, report)
 	if !report.OK() {
-		return fmt.Errorf(
-			"mechanical checks failed; fix them before signing")
+		return mechanicalError(report)
 	}
 	CheckFull(root, idx, report)
 	if !report.OK() {
-		return fmt.Errorf(
-			"mechanical checks failed; fix them before signing")
+		return mechanicalError(report)
 	}
 	return writeReceipt(root, idx, rev, key)
+}
+
+// mechanicalError names every finding, so a Sign refusal says which
+// rules failed and what to fix.
+func mechanicalError(r *Report) error {
+	var parts []string
+	for _, f := range r.Findings {
+		where := quotePath(f.Path)
+		sensitive := r.Sensitive != nil && r.Sensitive(f.Path)
+		if sensitive {
+			where = "{PATH}"
+		}
+		if f.Line > 0 {
+			where = fmt.Sprintf("%s:%d", where, f.Line)
+		}
+		part := where + ": " + f.Rule
+		if f.Fix != "" {
+			if sensitive {
+				part += ". fix: redacted"
+			} else {
+				part += ". fix: " + f.Fix
+			}
+		}
+		parts = append(parts, part)
+	}
+	return errors.New(
+		"mechanical checks failed; fix them before signing: " +
+			strings.Join(parts, "; "))
 }
 
 func writeReceipt(root string, idx *Index, rev Reviews,
@@ -212,8 +242,8 @@ func writeAtomic(p string, data []byte) error {
 	if err != nil {
 		return err
 	}
-	tmp := f.Name()
-	defer os.Remove(tmp)
+	stagePath := f.Name()
+	defer os.Remove(stagePath)
 	if _, err := f.Write(data); err != nil {
 		_ = f.Close()
 		return err
@@ -225,7 +255,7 @@ func writeAtomic(p string, data []byte) error {
 	if err := f.Close(); err != nil {
 		return err
 	}
-	return os.Rename(tmp, p)
+	return os.Rename(stagePath, p)
 }
 
 var builderNames = map[string]bool{
@@ -238,11 +268,26 @@ func isReviewer(name string) bool {
 	return knownSkill(name) && !builderNames[name]
 }
 
-// canaryNames are the six reviewers that run before the other 32.
+// coreCanaries are the six canaries of gates A1A6 and A1A7.
+var coreCanaries = map[string]bool{
+	"spec-compliance-review": true, "code-review": true,
+	"jit-tests-review": true, "lessons-review": true,
+	"documentation-review": true, "adversarial-review": true,
+}
+
+// canaryNames are the fourteen A1A9 reviewers that run before the
+// other 32: the six core canaries, the four added on 2026-12-15,
+// spec-depth-review, and the three quality canaries (REQ-00-167).
+// They run first in one review of two waves (REQ-00-061, REQ-00-062,
+// REQ-00-117).
 var canaryNames = map[string]bool{
 	"spec-compliance-review": true, "code-review": true,
 	"jit-tests-review": true, "lessons-review": true,
 	"documentation-review": true, "adversarial-review": true,
+	"best-practices-review": true, "reuse-before-build": true,
+	"stability-review": true, "tech-debt-review": true,
+	"spec-depth-review": true, "consistency-review": true,
+	"unfinished-work-review": true, "worked-example-review": true,
 }
 
 // expectedWave is the wave a new record must name. Old receipts may

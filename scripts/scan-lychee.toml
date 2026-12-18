@@ -1,0 +1,5 @@
+# SPDX-License-Identifier: Apache-2.0
+# The owner-pinned lychee config for scripts/heavy-scan.sh links.
+# heavy-scan.sh passes it with --config, so a lychee.toml in the tree
+# is never read. The placeholder and local-host excludes stay on the
+# lychee command line in heavy-scan.sh, where the tests can see them.

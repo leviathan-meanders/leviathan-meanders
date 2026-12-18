@@ -9,7 +9,7 @@ import (
 )
 
 // needed prints the domain-scoped skills required for the staged
-// index, or all 44 skills when --full is passed (spec 00 §3.2). With
+// index, or all 52 skills when --full is passed (spec 00 §3.2). With
 // --paths it prints each reviewer's own paths instead (REQ-00-133).
 func needed(root string, args []string) int {
 	full, paths := false, false

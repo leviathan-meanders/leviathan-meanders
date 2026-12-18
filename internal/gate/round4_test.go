@@ -167,11 +167,7 @@ func TestSuppressionForms(t *testing.T) {
 // TestBDDMessagesMatchTheGate keeps spec 00's quoted messages and the
 // gate's real messages in step, for every check that is built.
 func TestBDDMessagesMatchTheGate(t *testing.T) {
-	spec, err := os.ReadFile(filepath.Join("..", "..", "specs",
-		"00-gates.md"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	spec := readRepoFile(t, "specs/00-gates.md")
 	src := ""
 	files, _ := filepath.Glob("*.go")
 	for _, f := range files {
@@ -196,7 +192,7 @@ func TestBDDMessagesMatchTheGate(t *testing.T) {
 			"the adversarial session must differ from the author"},
 		"BDD-08": {"missing section 6", "missing section %d"},
 		// BDD-13 has no quoted gate message. Its spec text is the
-		// case title, and the gate names the six canaries.
+		// case title, and the gate names the fourteen canaries.
 		"BDD-13": {"Reviewers start in two waves.", "canaryNames"},
 		"BDD-15": {"cache is 4100000000 bytes; limit is 4000000000",
 			"cache is %d bytes; limit is %d"},

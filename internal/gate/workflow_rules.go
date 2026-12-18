@@ -159,6 +159,9 @@ func pinnedUse(code string) bool {
 	if !ok {
 		return true
 	}
+	if localUse(v) {
+		return true
+	}
 	at := strings.LastIndex(v, "@")
 	return at >= 0 && isHexSHA(v[at+1:])
 }
@@ -290,8 +293,7 @@ type runsState struct{}
 
 func (r *runsState) visit(low string, indent int) bool {
 	if rest, ok := yamlValue(low, "runs-on"); ok {
-		compact := strings.NewReplacer(" ", "", "\t", "",
-			`"`, "", "'", "").Replace(rest)
+		compact := compactYAML(rest)
 		if strings.Contains(compact, "group:") ||
 			strings.Contains(compact, "labels:") {
 			return false

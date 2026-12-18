@@ -36,6 +36,14 @@ func buildStep(t *testing.T, main string, env []string, log,
 	checkReadOnly(t, main)
 }
 
+// setMtime updates a file's access and modification times for tests.
+func setMtime(t *testing.T, path string, when time.Time) {
+	t.Helper()
+	if err := os.Chtimes(path, when, when); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // coord-clone.sh --build builds a missing board program, leaves a
 // current one alone, rebuilds one older than its sources, makes no
 // clone, and refuses an extra argument (TC-239).
@@ -44,18 +52,38 @@ func TestCoordCloneBuildMode(t *testing.T) {
 	env, log := goStubEnv(t)
 	buildStep(t, main, env, log, "missing", 1)
 	buildStep(t, main, env, log, "current", 1)
-	src := filepath.Join(main, "internal", "coord", "board.go")
 	later := time.Now().Add(time.Hour)
-	if err := os.Chtimes(src, later, later); err != nil {
-		t.Fatal(err)
-	}
+	past := time.Now().Add(-time.Hour)
+	src := filepath.Join(main, "internal", "coord", "board.go")
+	setMtime(t, src, later)
 	buildStep(t, main, env, log, "source newer", 2)
+	setMtime(t, src, past)
+	gateSrc := filepath.Join(main, "internal", "gate", "a.go")
+	setMtime(t, gateSrc, later)
+	buildStep(t, main, env, log, "gate source newer", 3)
+	setMtime(t, gateSrc, past)
+	writeAt(t, main, "go.mod", "module x\n")
+	writeAt(t, main, "go.sum", "")
+	runGit(t, main, "add", "go.mod", "go.sum")
+	runGit(t, main, "-c", "user.name=t", "-c",
+		"user.email=t@example.invalid", "commit", "-q", "-m", "mod")
+	goMod := filepath.Join(main, "go.mod")
+	goSum := filepath.Join(main, "go.sum")
+	setMtime(t, goMod, past)
+	setMtime(t, goSum, past)
+	buildStep(t, main, env, log, "mod current", 3)
+	setMtime(t, goMod, later.Add(time.Minute))
+	buildStep(t, main, env, log, "go.mod newer", 4)
+	setMtime(t, goMod, past)
+	setMtime(t, goSum, later.Add(2*time.Minute))
+	buildStep(t, main, env, log, "go.sum newer", 5)
+	setMtime(t, goSum, past)
 	unlockBoard(t, main)
 	bin := filepath.Join(main, ".cache", "bin", boardName("lm-coord"))
 	if err := os.Remove(bin); err != nil {
 		t.Fatal(err)
 	}
-	buildStep(t, main, env, log, "deleted", 3)
+	buildStep(t, main, env, log, "deleted", 6)
 	left, err := filepath.Glob(filepath.Join(base,
 		"leviathan-meanders-*"))
 	if err != nil || len(left) != 0 {
@@ -90,16 +118,14 @@ func TestCoordCloneBuildMoveFails(t *testing.T) {
 		"close the agent tools that use lm-coord") {
 		t.Errorf("exit %d: %s", code, out)
 	}
-	if watchFileExists(filepath.Join(main, ".cache", "bin"),
-		boardName("lm-coord-new")) {
-		t.Error("the temporary board program was left behind")
-	}
+	assertNoGlobMatches(t, "mv fail",
+		filepath.Join(main, ".cache", "bin"), "lm-coord-new*")
 }
 
 // coord-clone.sh builds the board only from committed source: a
-// changed or new file under internal/coord or cmd/lm-coord, or a new
-// go.mod or go.sum, is refused before any go build; a change
-// elsewhere does not block the build.
+// changed or new file under internal/coord, internal/gate, or
+// cmd/lm-coord, or a new go.mod or go.sum, is refused before any go
+// build; a change elsewhere does not block the build.
 func TestCoordCloneBuildDirty(t *testing.T) {
 	cases := []struct {
 		name, path, body string
@@ -107,6 +133,10 @@ func TestCoordCloneBuildDirty(t *testing.T) {
 	}{
 		{"changed source", "internal/coord/board.go",
 			"package coord\n\n// edit\n", true},
+		{"changed gate source", "internal/gate/a.go",
+			"package gate\n\n// edit\n", true},
+		{"new gate source", "internal/gate/b.go",
+			"package gate\n", true},
 		{"new source", "cmd/lm-coord/x.go", "package main\n", true},
 		{"new go.mod", "go.mod", "module x\n", true},
 		{"new go.sum", "go.sum", "", true},

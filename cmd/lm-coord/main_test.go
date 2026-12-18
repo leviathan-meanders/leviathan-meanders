@@ -98,7 +98,15 @@ func TestServe(t *testing.T) {
 	serveFn = func(_ context.Context, addr string,
 		h http.Handler) error {
 		gotAddr = addr
-		return register(vault, addr, h)
+		got, err := postCoord(vault, addr, h,
+			`{"op":"register","agent":"boss","tool":"claude"}`)
+		if err != nil {
+			return err
+		}
+		if !strings.Contains(got, `"ok":true`) {
+			return errors.New("register failed: " + got)
+		}
+		return nil
 	}
 	code, _, errs := runCmd("serve", "--coordinator", "boss",
 		"--root", dir, "--vault", vault, "--addr", testAddr)
@@ -129,25 +137,23 @@ func TestServe(t *testing.T) {
 
 const testAddr = "127.0.0.1:7790"
 
-// register sends one register request through h, so the board saves
-// its state file.
-func register(vault, addr string, h http.Handler) error {
+// postCoord sends one JSON board request through h with the vault token.
+func postCoord(vault, addr string, h http.Handler,
+	body string) (string, error) {
 	tok, err := os.ReadFile(filepath.Join(vault, "coord", "token"))
 	if err != nil {
-		return err
+		return "", err
 	}
-	body := `{"op":"register","agent":"boss","tool":"claude"}`
 	req := httptest.NewRequest(http.MethodPost, "http://"+addr+"/coord",
 		strings.NewReader(body))
 	req.Header.Set("Authorization",
 		"Bearer "+strings.TrimSpace(string(tok)))
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
-	if rec.Code != http.StatusOK ||
-		!strings.Contains(rec.Body.String(), `"ok":true`) {
-		return errors.New("register failed: " + rec.Body.String())
+	if rec.Code != http.StatusOK {
+		return "", errors.New("coord failed: " + rec.Body.String())
 	}
-	return nil
+	return rec.Body.String(), nil
 }
 
 func TestServeBadFiles(t *testing.T) {

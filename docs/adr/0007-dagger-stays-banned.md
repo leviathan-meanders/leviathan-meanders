@@ -34,7 +34,7 @@ We already have a van (Buck2) that uses the open road.
 1. Dagger is not used. No `dagger.json`, no Dagger module, and no
    Dagger SDK code enter the repository.
 2. The old Meanders Dagger pipeline material is superseded, not copied.
-   `docs/merge-inventory.md` marks it superseded with this ADR.
+   `docs/merge-inventory.md` (planned, Baby Step 4c) will mark it superseded with this ADR.
 3. The container ban stays in force.
 
 ## Cost

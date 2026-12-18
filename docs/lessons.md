@@ -56,6 +56,12 @@ private names, domains, tokens, or user data.
   status is corrected, the author greps every REQ, E, TC, and rulebook
   line that names it, not only the changed line and not only the words
   "planned" or "when built".
+- Repeated a sixth time: 2026-12-17, see `L-078` (`F79` / `B35`):
+  uncommitted files were marked `[x]` or cited as existing in
+  `ROADMAP.md`, the rulebooks, and ADRs. Escalated: cross-check every
+  `[x]` item and file or ADR citation against `git ls-files` before
+  staging, and keep the `unfinished-work-review` and
+  `tech-debt-review` canaries hard-blocking any unbacked claim.
 
 ## L-002: A test command ran on the PC through a hook
 
@@ -170,22 +176,18 @@ private names, domains, tokens, or user data.
   every one now cites the one green definition in spec 00 §3.9.1.
   Escalated: for a rule change the author greps each changed term
   ("nightly", "latest Tier 3 run", "red", "keeps working") across the
-    whole tree, and checks each claimed row by its ID, not only by the
+  whole tree, and checks each claimed row by its ID, not only by the
   phrase the edit matched.
 - Repeated: 2026-12-11, second review: narrowing "items 3 and 4" in
   the two ADRs left the same phrase in the spec 00 introduction.
   Fixed: spec 00 now names item 3 and the never-stops-work part of
   item 4. Escalated: after narrowing a statement, the author greps
-    the old phrase itself across the tree, not only the new one.
+  the old phrase itself across the tree, not only the new one.
 - Repeated: 2026-12-11, third review: E-09 was changed to "offline
   means no commit", but TC-138 still expected an offline commit to
   pass. Fixed: TC-138's third case passes the advisory check only.
   Escalated: when a rule changes what a state allows (here
   "offline"), the author greps every test row that uses that state.
-
-
-
-
 - Repeated: 2026-12-11, step 1a full review: after every skill became
   mandatory, `README.md` and `docs/agent-watchdog.md` still said the
   receipt holds 18 skills. Fixed: both now say all 42, plus
@@ -306,7 +308,6 @@ private names, domains, tokens, or user data.
   §3.9.3, E-107). Escalated: a rule that reads "the last run" names
   which run counts and what happens when it did not pass.
 
-
 ## L-006: Evidence was not tied to the exact tree being signed
 
 - Date: 2026-12-10.
@@ -381,6 +382,7 @@ private names, domains, tokens, or user data.
   tree holds the tree-equals-index rule for the whole run, and every
   sibling that reads the working tree (Tier 2 included, fixed in the
   fifteenth review: §3.2, TC-140) changes in the same edit.
+
 ## L-007: A new tool skipped the standing tool rules
 
 - Date: 2026-12-10.
@@ -407,8 +409,8 @@ private names, domains, tokens, or user data.
   list in §3.1. Escalated: the standing list also asks "which other
   file can configure this tool".
 - Superseded in part, sixth review: the packaging time limit moved to
-  spec 10 (spec 00 §3.9.2 delegates it), and the Job Object rule moved
-  to §3.1 (E-90, TC-151).
+  spec 28 (old 10) (spec 00 §3.9.2 delegates it), and the Job Object
+  rule moved to §3.1 (E-90, TC-151).
 - Repeated: 2026-12-10, ninth review: the local CUDA run, a native
   step on the developer PC, was left out of the Windows Job Object
   list and had no hard stop. Fixed: spec 00 §3.1, E-90, E-93, TC-151,
@@ -540,7 +542,7 @@ private names, domains, tokens, or user data.
   two cancels or two GitHub outages into "our bug", and a re-counted
   failure with no cause found had nobody allowed to close its issue.
   Fixed: only a lost runner is re-counted, and with no cause found it
-  stays a no-repository-cause failure that the owner closes (E-97,
+  stays a no-repository-cause failure that an agent closes for the owner (E-97,
   TC-161). Escalated: every new failure state names who closes it and
   how, and each new trigger lists the cases it must not catch.
 - Superseded in part, 2026-12-11 (ADR-0019): the agent now waits for
@@ -556,7 +558,7 @@ private names, domains, tokens, or user data.
   run stuck past the Tier 3 hard stop; TC-164 and E-99 give the
   unpushed commit to the owner; both ADR lines name the parts kept.
   Escalated: every retry names its cap and its last step to the
-    owner, and every new "wait" state is checked for a case with no
+  owner, and every new "wait" state is checked for a case with no
   allowed move, which goes to the owner (L-009).
 - Repeated: 2026-12-11, third review: the manual gave the owner a new
   task, starting a heavy run, without saying how. Fixed: the manual's
@@ -568,9 +570,6 @@ private names, domains, tokens, or user data.
   hand-started run on the exact commit (E-109, TC-176). Escalated:
   when a step narrows what a run tests, the author reads every rule
   that reads that run, the release gate first.
-
-
-
 
 ## L-009: A design for an unbuilt safety step kept growing in review
 
@@ -597,9 +596,10 @@ private names, domains, tokens, or user data.
   lists every delegated item. Escalated: a delegation names a spec
   that comes before the step that builds it, and that spec's plan row
   lists it.
-- Repeated: 2026-12-10, sixteenth review: spec 10's plan row did not
-  list the release packaging steps spec 00 §3.9.2 delegates to it.
-  Fixed: `docs/spec-rewrite-plan.md` row 10. Escalated: the author
+- Repeated: 2026-12-10, sixteenth review: the plan row of spec
+  28 (old 10) did not list the release packaging steps spec 00 §3.9.2
+  delegates to it. Fixed: `docs/spec-rewrite-plan.md` row 28 (old row
+  10). Escalated: the author
   greps spec 00 for every "spec NN owns" and checks each plan row.
 
 ## L-010: Lesson entries were checked by eye and missed gaps
@@ -740,9 +740,10 @@ private names, domains, tokens, or user data.
   repo. `scripts/gate.sh` checks encoding and the 50 MB cap, not
   Markdown line count, because docs have no line limit. The owner is
   asked to accept this manual guard or fund a baseline check.
-- Open owner decision, 2026-12-11: the owner must accept the manual
-  line-count guard or fund a baseline check. Until the owner decides,
-  this stays open and no agent closes it.
+- Owner decision, 2026-12-15: a machine check. The commit gate refuses
+  a staged Markdown file that holds the same 40-line block twice
+  (`internal/gate/md_dup.go`, spec 00 REQ-00-143, TC-245). Regression
+  test: `TestMarkdownDuplicates`, which replays the doubled spec.
 
 ## L-017: A Bash function called from `||` ignored `set -e`
 
@@ -1370,7 +1371,7 @@ private names, domains, tokens, or user data.
   `GH_HOST` without pinning `github.com`, `internal/gate/push.go`
   scanned commit and tag objects with uncapped `git(...)` instead of
   `gitCapped`, and the tag scan dropped message lines that start with
-  `object ` or `tagger `.
+  `object` or `tagger` and a space.
 - Cause: the held list was computed before the newest run; the gate
   parsed the message itself instead of using Git's cleanup; `ghEnv()`
   relied on ambient defaults; `push.go` missed the subprocess cap used
@@ -1648,10 +1649,10 @@ private names, domains, tokens, or user data.
   `@stryker-mutator/core` (`>= 95%`) for TypeScript mutation, max-6
   parallel disjoint coding workers (no worktrees, single commit
   coordinator) as default, Baby Step 5b (`v1-build` GitHub Issues
-  after Specs `00` to `10`), and test-only fixture template caching
-  (`internal/gate/tpl_cache_test.go`) eliminating redundant `git.exe`
-  spawns so Windows Tier 2 finishes well under timeout. Owner order
-  (`2026-12-13`) authorizes edits to `.github/workflows/`,
+  after Specs `00` to `28` (old `00` to `10`)), and test-only fixture
+  template caching (`internal/gate/tpl_cache_test.go`) eliminating
+  redundant `git.exe` spawns so Windows Tier 2 finishes well under
+  timeout. Owner order (`2026-12-13`) authorizes edits to `.github/workflows/`,
   `scripts/tier2.sh`, `internal/gate/`, `specs/00-gates.md`, `AGENTS.md`,
   `CLAUDE.md`, and `GEMINI.md`.
 - Lesson: Keep push CI fast (Tier 1 + Tier 2 without `-race`), run all
@@ -2107,7 +2108,7 @@ private names, domains, tokens, or user data.
 - Date: 2026-12-15.
 - Symptom: the owner asked to add all researched RankBrain-style ranker methods to RankCerebro, add the spam-fighting methods to a new SpamCerebro note, rename the query-page scorer note, and spec both out for clean-room work without duplicating anything already planned.
 - Cause: a method list copied from papers and patents crosses several planned modules and existing notes. Without ownership labels, it duplicates the embedding model, duplicate checks, link graph, and ranking model, and it mixes active patents with adopted papers.
-- Fix: `docs/ideas/rankcerebro-query-page-scorer.md` now holds a full method catalog (representation, query understanding, ranking, click and impression learning, evaluation, patents as background with design-arounds), a no-duplication boundary map, and a spec hand-off with requirement checklist, edge cases, and BDD scenarios. `docs/ideas/spamcerebro-spam-detector.md` does the same for spam detection: every researched content, link, cloaking, behaviour, abuse-policy, drift, and review method is recorded with primary sources, patent background and design-arounds, reuse rules for near-duplicate and graph outputs, and a spec hand-off. Methods already owned by other modules are marked reused; excluded methods say why; unverified and patent-risky methods stay `proposed`; every number stays with the adopting specs (04, 06, with 02, 03, and 08 owning their areas). The rename covers the idea file and every lesson reference.
+- Fix: `docs/ideas/rankcerebro-query-page-scorer.md` now holds a full method catalog (representation, query understanding, ranking, click and impression learning, evaluation, patents as background with design-arounds), a no-duplication boundary map, and a spec hand-off with requirement checklist, edge cases, and BDD scenarios. `docs/ideas/spamcerebro-spam-detector.md` does the same for spam detection: every researched content, link, cloaking, behaviour, abuse-policy, drift, and review method is recorded with primary sources, patent background and design-arounds, reuse rules for near-duplicate and graph outputs, and a spec hand-off. Methods already owned by other modules are marked reused; excluded methods say why; unverified and patent-risky methods stay `proposed`; every number stays with the adopting specs (14, 15, and 20 (old 04 and 06), with 02, 08 to 10 (old 03), and 23 and 24 (old 08) owning their areas). The rename covers the idea file and every lesson reference.
 - Lesson: a method catalog is useful only when each method has one status (adopted, proposed, reused, background) and one owner. Put active patents in a background register with a design-around, not in the adopted list.
 - Test: none; ideas and design briefs only. Each adopting spec adds its own tests.
 - Repeated: `L-056` and `L-057` (numbers stay with the adopting spec; ideas become notes), `L-004` (a rename must reach every copy).
@@ -2247,3 +2248,1753 @@ private names, domains, tokens, or user data.
 - Repeated: `L-051` (operators in package-level values, first fixed
   in the gate, TC-228) and `L-014` (a limit needs edge tests).
 - Escalated: none; this commit fixes and closes #20.
+
+## L-063: Test an immutable exported tree in a private Tier 2 run directory
+
+- Date: 2026-12-16.
+- Symptom: `race-conditions-review` found that Tier 2 tested the
+  mutable checkout. A file edited during tests and restored before the
+  final clean check could change the test input while the run signed
+  the original tree. The shared `cover.*` cleanup could also delete a
+  live file from another run when its timestamp was old. The first
+  export had no `.git`, so tests that read the Git index failed or
+  found the enclosing main checkout.
+- Cause: tests ran directly in the checkout, and every clone shared
+  `.cache/cover.*`. A final tree comparison cannot prove which bytes
+  tests read during the run, and file age does not prove its owner
+  stopped. Tests that read the staged tree also need a repo of their
+  own, and an export under the shared cache can find a parent repo.
+- Fix: Tier 2 exports `$TREE` with `git archive` into a private
+  `mktemp -d` directory under `$CACHE_REAL`, copies `$ROOT/.git` into
+  the export so repository tests read its own index for `$TREE`, runs
+  `go vet`, the shards, `lm-gate gotest`, and coverage from that
+  export, and keeps `COV`, `EVENTS`, and `CHKERR` there. Its exit trap
+  removes the run directory. It still checks the original checkout is
+  clean and equal to `$TREE` before writing the stamp. The shared
+  `cover.*` delete loop is removed.
+- Lesson: when a stamp binds tests to a tree, test an immutable export
+  of that tree, including a private `.git` copy for repository reads;
+  use private run directories so one run never deletes another run's
+  files.
+- Test: `TestTier2TestsExportedTree` (also checks the export's
+  `git write-tree` equals `TREE`) and `TestTier2StaleRunSwept` (a run
+  folder a killed run left, with read-only Git objects, is removed) in
+  `internal/gate/tier2_run_test.go`; `TestTier2TreeMidRunChange` and the
+  stamp tests in `internal/gate/tier2_tree_test.go`; full Tier 2.
+- Repeated: `L-052` (Tier 2 stamp and tree hash guard), `L-061` (shared
+  cache path).
+- Escalated: owner approved more review rounds on 2026-12-16.
+
+## L-064: A pull request must never reach a workflow that can write
+
+- Date: 2026-12-16.
+- Symptom: a push workflow with `issues: write` also started on pull
+  requests. A fork pull request would then run with a write token.
+- Cause: the same file handled pushes and pull requests, and the
+  write permission lived at the top of the file.
+- Fix: failed push checks report from a new push-only
+  `.github/workflows/push-checks.yml` that calls `ci.yml` and
+  `security.yml` (spec 00 REQ-00-158). Only its report job holds
+  `issues: write`. Pull request runs stay read-only and never report.
+- Lesson: a gate rule bans write permissions in any workflow a pull
+  request can start. Push-only reporting lives in its own file.
+- Test: `TestPushChecksWorkflow` and `TestReportKinds`
+  (`internal/gate/ci_report_test.go`; TC-258, E-169).
+- Repeated: first time.
+- Escalated: none.
+
+## L-065: A trigger that chains runs is banned
+
+- Date: 2026-12-16.
+- Symptom: a `workflow_run` trigger could start a run after another
+  run, with broad permissions and a confusing audit trail.
+- Cause: chaining runs looked like a cheap way to order jobs across
+  files.
+- Fix: `workflow_run` triggers are banned. `push-checks.yml` runs on
+  push and weekly, `heavy.yml` runs on schedule and by hand, and
+  `heavy-scans.yml` runs only as a called workflow.
+- Lesson: chain workflows by call (`workflow_call`) or by schedule,
+  never by watching another run.
+- Test: `TestWorkflowsCheckOutSHA256`, `TestCheckWorkflows`,
+  and `TestHeavyWorkflowJobs`.
+- Repeated: first time.
+- Escalated: none.
+
+## L-066: Package-level Go values must hold no operator
+
+- Date: 2026-12-16.
+- Symptom: a heavy mutation shard scored 94.52% because 28 of 34
+  uncovered mutants were `+` or `*` signs in package-level `const`
+  and `var` values. Go coverage never counts such values, so each
+  operator there stays uncovered.
+- Cause: text was joined with `+` and durations were written as
+  `2 * time.Hour` at package level, where no test cover is counted.
+- Fix: every package-level value in the gate is written with no
+  arithmetic operator: text through the `cat` helper in `names.go`,
+  a duration or size as a plain literal with a comment.
+  `TestNoOperatorInPackageInit` (`names_init_test.go`, TC-228)
+  scans the package so a new one fails Tier 2.
+- Lesson: keep operators out of package-level initializers. A value
+  that needs math belongs inside a function, where cover counts it.
+- Test: `TC-228`, E-142; `names_init_test.go` and the `*_mut2_test.go`
+  files.
+- Repeated: L-051, L-062 (package-level operators uncovered by Go
+  coverage in `internal/gate` and `internal/coord`; also `L-014` and
+  `L-027`).
+- Escalated: `TestNoOperatorInPackageInit` (`TC-228`) runs in Tier 2
+  for both `internal/gate` and `internal/coord`, and every new Go
+  package must carry the same package-level operator guard before it
+  lands.
+
+## L-067: A quiet test package still needs a live watchdog
+
+- Date: 2026-12-16.
+- Symptom: a silent `go test` package wrote nothing for minutes. An
+  idle limit below its quiet spell would have killed a healthy run.
+- Cause: the watchdog idle limit was picked from chatty steps, not
+  from the quietest package.
+- Fix: the idle limit must cover a silent `go test` package. Use IDLE
+  equal to HARD for quiet steps, as spec 00 E-143 says, and size HARD
+  at about twice the normal time and always under the outer stop.
+- Lesson: set IDLE from the longest normal silence, not from the
+  average log rate. Quiet steps use IDLE equal to HARD.
+- Test: `TC-229`, `TC-244`, E-143, REQ-00-134, REQ-00-142;
+  `watch_run_test.go` and `watch_extend_test.go`.
+- Repeated: first time.
+- Escalated: none.
+
+## L-068: A staged copy that drifts from the index fails closed
+
+- Date: 2026-12-16.
+- Symptom: the no-compile staged-tree test failed until restaged,
+  even though the files looked the same. A staged copy had drifted
+  from the index.
+- Cause: the check reads the staged index, not the worktree. An edit
+  after staging leaves a stale copy behind.
+- Fix: restage with `git add -A` and run the check again. No code
+  change was needed; the stale copy was the whole fault.
+- Lesson: when the no-compile check fails on a clean-looking tree,
+  restage first and compare the staged copy with the index before
+  changing code.
+- Test: `TC-209` (`cmd/lm-gate/untrusted_test.go`).
+- Repeated: repeats `L-019` (a scope list must match what tests read)
+  in small: check the exact copy the tool reads.
+- Escalated: before debugging any clean-looking `--no-compile` or
+  index check failure, run `git add -A` and verify the staged tree
+  matches the working tree; `TC-209` keeps the check fail-closed on
+  index drift.
+
+## L-069: Hand counts of long ID lists drift
+
+- Date: 2026-12-16.
+- Symptom: read-only checker agents miscounted long ID lists by hand
+  when verifying coverage across areas and specs.
+- Cause: a person counting 100 or more IDs in prose misses one and
+  trusts the total.
+- Fix: verify counts by script under `.cache/tmp` and paste only the
+  script output. No Python; use node or Go scratch scripts.
+- Lesson: never hand count a long ID list. A script counts, a person
+  reviews.
+- Test: none; this is a process rule. `lessons-review` checks it.
+- Repeated: repeats `L-010` (checked by search, not by eye).
+- Escalated: every long ID count (REQ, TC, E, BDD, or skill totals)
+  must come from a Bash, Node, or Go scratch script under `.cache/tmp`
+  with pasted output, never an eye count; `lessons-review` blocks
+  hand-counted totals.
+
+## L-070: Maths-only abstracts need a topic pre-filter
+
+- Date: 2026-12-16.
+- Symptom: arXiv screening of pure maths yielded about 1 strong hit
+  in 4,600 abstracts, while q-fin and statistics yielded far more.
+- Cause: maths-only abstracts rarely touch search, ranking, or code,
+  but each one still cost a full screen.
+- Fix: pre-filter maths-only abstracts by topic before deep
+  screening, and keep full screening for graph, probability,
+  numerical, statistics, and spectral maths that map to engine areas.
+- Lesson: when one topic yields almost nothing, filter it first and
+  spend deep screening where the hits live.
+- Test: none; ideas and screening notes only. The register records
+  the kept IDs.
+- Repeated: first time.
+- Escalated: none.
+
+## L-071: A quiet Tier 2 needs a heartbeat for the watchdog
+
+- Date: 2026-12-16.
+- Symptom: a manual Tier 2 run was stopped by the watchdog's
+  600-second idle limit while the test shards were healthy and still
+  running, because `scripts/tier2.sh` prints nothing until the shards
+  finish.
+- Cause: `go-shards.sh` collects output in `EVENTS`, so the watchdog
+  log did not grow during a long test run. The caller used an idle
+  limit below the run time instead of IDLE equal to HARD.
+- Fix: `scripts/tier2.sh` prints `Tier 2: test shards still running...`
+  every 30 seconds while the shards run (a FIFO `read -t` timer, so
+  no child process is left behind). `TIER2_HEARTBEAT_SECONDS` (1 to
+  3600) overrides the gap for tests. The log now grows during a
+  healthy run, so a 300 s or 600 s idle limit no longer kills it.
+- Lesson: a long step that buffers its output must write a heartbeat,
+  or its caller must set IDLE equal to HARD. Prefer a heartbeat so a
+  quiet healthy run is never mistaken for a stall.
+- Test: `TestTier2Heartbeat` in `internal/gate/tier2_run_test.go`;
+  the watchdog tests and full Tier 2.
+- Repeated: `L-067` (a quiet test package still needs a live
+  watchdog), `L-042` (Tier 2 temp redirection).
+- Escalated: owner asked on 2026-12-16 to fix it so it cannot happen
+  again.
+
+## L-072: A progress window must be longer than the gap between writes
+
+- Date: 2026-12-17.
+- Symptom: review rounds 1 and 2 of the skills-and-gates commit found
+  that `scripts/watch-run.sh` first gave a silent run extra time past
+  its hard limit, and then, after a fix, refused it to almost every
+  healthy Tier 2 run.
+- Cause: round 1: the extension never checked recent progress, and
+  the watchdog's own `WATCH EXTEND` line counted as a log write. Round
+  2: the fix used a 2-second progress window, but Tier 2 writes only a
+  30-second heartbeat, so a healthy run had about one chance in twelve
+  to be extended.
+- Fix: the extension needs a log write within `WATCH_RECENT` seconds
+  (a whole number from 1, 60 by default, above the heartbeat; a bad
+  value exits 64), and the watchdog refreshes its mark after its own
+  line, so that line never counts as progress.
+- Lesson: a progress window must be longer than the longest normal
+  gap between writes of its real caller, and a watchdog must never
+  count its own output as progress. Test the window with a writer as
+  slow as the real one, not only a chatty stub.
+- Test: `TestWatchRunExtendsSlowWriter` (writes every 2.5 s with a
+  4 s window, extended; bad values refused) and
+  `TestWatchRunNoExtendWhenSilent` in
+  `internal/gate/watch_extend_test.go`.
+- Repeated: `L-067` (a quiet test package still needs a live
+  watchdog) and `L-071` (a quiet Tier 2 needs a heartbeat).
+- Escalated: any watchdog progress window must stay strictly longer
+  than its caller's heartbeat gap (default `WATCH_RECENT` 60 s over
+  the 30 s Tier 2 heartbeat), pinned by
+  `TestWatchRunExtendsSlowWriter` and
+  `TestWatchRunNoExtendWhenSilent` in
+  `internal/gate/watch_extend_test.go`.
+
+## L-073: Merging copies must find every copy
+
+- Date: 2026-12-17.
+- Symptom: review round 3 merged the spec walkers' fence tests into
+  one helper, round 4 found two walkers (`codeRows`, `srcRows`) still
+  using their own backtick-only test while the helper closed a
+  backtick block on a tilde line, and a follow-up check found two more
+  walkers (`reqRows`, `SpecTrace`) still outside `fenceState`.
+- Cause: the shared helper was added where the reviewer pointed, not
+  after a search for every copy of the same logic, and its rule was
+  simpler than the Markdown rule it claimed to follow.
+- Fix: one `fenceState` (the CommonMark fenced-block rule, SRC-00-384)
+  used by all seven walkers: `parseSpec`, `scanSpecLines`,
+  `SpecCutOff`, `codeRows`, `srcRows`, `reqRows`, and `SpecTrace`.
+- Lesson: before merging duplicate logic, search the whole package
+  for every copy (here, every `"```"` literal and Markdown table
+  walker) and give each caller a test case. Follow the cited
+  standard's rule, or name the subset.
+- Test: `TestSpecWalkersShareFence` and `TestSpecWalkersMixedFence`
+  in `internal/gate/spec_fence_test.go`.
+- Repeated: `L-023` (a shared rule fixed in name, not in every copy)
+  and `L-027` (two parsers shared one missing guard).
+- Escalated: before claiming a helper is shared across a package,
+  grep the whole package for every copy of the pattern (here every
+  fenced-block check and spec line walker) and add every caller to
+  `internal/gate/spec_fence_test.go`.
+
+## L-074: Outer hook budgets must cover retries and emit one failure line
+
+- Date: 2026-12-17.
+- Symptom: in review rounds 5 and 6, three hook budget and logging
+  faults surfaced: `scripts/hooks/pre-push.sh` printed
+  `"GATE FAIL: Tier 2 took longer than 1800 seconds"` before a
+  passing 2-shard retry (`F37`), `scripts/hooks/post-commit.sh` kept
+  a 2300 s push budget that did not cover two 1800 s Tier 2 attempts
+  (`F42`), and hitting the 1800 s outer stop on the retry printed two
+  `GATE FAIL` lines (`F44`).
+- Cause: the 2-shard Tier 2 retry was added inside `pre-push.sh`
+  without updating the outer `post-commit.sh` push timeout
+  (verify-push 300 s + freeze 70 s + two 1800 s Tier 2 attempts +
+  10 s kill-after per stop = 4010 s), and `run_limited` printed a
+  `GATE FAIL` line on exit 124 even when the watchdog stopped a run
+  that would retry or when the outer stop had already printed its
+  failure.
+- Fix: `run_tier2` in `scripts/hooks/pre-push.sh` runs Tier 2 under
+  the pinned watchdog (`WATCH_MAX=1740`, 1500 s hard/idle) inside the
+  1800 s outer stop without printing `GATE FAIL` on a watchdog stop
+  (124 or 125); a watchdog stop retries once in 2 shards, an outer
+  stop prints one `GATE FAIL` and returns 2 (never retried and no
+  second `GATE FAIL` on retry), and `scripts/hooks/post-commit.sh`
+  raises the `git push` limit to 4100 s (4010 s worst case plus about
+  90 s network margin).
+- Lesson: whenever an inner hook step gains a retry or changes its
+  time limit, recompute every outer caller's timeout from the sum of
+  worst-case stops plus `kill-after` margins, and print `GATE FAIL`
+  only when the hook is actually failing, never before a retry or
+  twice on the same stop.
+- Test: `TestPrePushTier2RetriesOnce` and
+  `TestPrePushTier2SecondStopFails` in
+  `internal/gate/prepush_tier2_test.go`, and `TestPostCommitBudget`
+  in `internal/gate/freeze_hook_test.go`.
+- Repeated: `L-067` (a quiet test package still needs a live
+  watchdog) and `L-072` (a progress window must be longer than the
+  gap between writes).
+- Escalated: any change to a hook timeout or retry count must update
+  every outer hook's timeout to the full worst-case sum plus
+  `kill-after` margin, pin that budget in `TestPostCommitBudget`,
+  and assert exact `GATE FAIL` line counts on both passing and
+  failing retry paths in `internal/gate/prepush_tier2_test.go`.
+
+## L-075: Skill and canary count bumps must sweep every copy and strong-model list
+
+- Date: 2026-12-17.
+- Symptom: raising the gate from 49 to 52 skills (43 to 46 reviewers,
+  11 to 14 canaries) left stale 49/43/11 counts and outdated
+  strong-model canary lists across the three rulebooks (`AGENTS.md`,
+  `CLAUDE.md`, `GEMINI.md`), `specs/00-gates.md`, docs, and tests
+  (`F1` to `F6`, `F16`).
+- Cause: the new skills and canary list were added to the main
+  tables, but sibling counts, follow-on totals, and strong-model
+  lists in rulebooks, manuals, ADRs, and test assertions were not
+  swept across the whole repository before review.
+- Fix: updated every live skill, reviewer, follow-on, and canary
+  count and strong-model list across the rulebooks,
+  `specs/00-gates.md`, ADRs, manuals, `README.md`, `ROADMAP.md`,
+  `scripts/pin-gate.sh`, and `TestLiveSkillCounts` in
+  `internal/gate/counts_test.go`.
+- Lesson: changing a skill or canary count is never a local edit; it
+  touches every rulebook, spec, ADR, manual, script, and test that
+  names the total or the strong-model canary set.
+- Test: `TestLiveSkillCounts` and `TestLivePinCount` in
+  `internal/gate/counts_test.go`.
+- Repeated: L-028, L-004, L-023 (a skill count or rule changed in one
+  place while stale numbers and strong-model lists stayed in sibling
+  copies).
+- Escalated: every skill or canary count change must update
+  `TestLiveSkillCounts` in `internal/gate/counts_test.go` (adding the
+  old numbers to each `bad` list) and grep every rulebook, spec, ADR,
+  manual, script, and test file for the old totals and strong-model
+  lists before staging.
+
+## L-076: Hook mutation maps and heavy-diff runners must fail closed
+
+- Date: 2026-12-17.
+- Symptom: review rounds 7 and 8 found three fail-open script faults
+  (scripts that passed even when something broke): the
+  `scripts/hookmut.map` regular expression (regex) skipped 11 of 12
+  `pre-push.sh` tests (`F45`), `scripts/heavy-diff.sh` swallowed base
+  and head run failures with `|| true` and exited 0 when `PASS_BASE`
+  was empty (`F49`), and `scripts/hooks/pre-push.sh` treated a slow
+  Tier 2 run as an outer timeout from elapsed time without checking
+  exit status 124 or 137 (`F50`).
+- Cause: each script trusted a loose signal instead of checking the
+  real result: a narrow pattern missed most `pre-push.sh` test names,
+  `|| true` hid broken runs so an empty pass set looked green, and
+  wall-clock time stood in for a timeout exit code without bounds
+  checks on the outer-stop override.
+- Fix: widened the `scripts/hookmut.map` pattern so every `pre-push.sh`
+  test matches, removed fail-open `|| true` masking in
+  `scripts/heavy-diff.sh` so base or head failures and an empty
+  `PASS_BASE` fail closed, required exit status 124 or 137 in
+  `scripts/hooks/pre-push.sh` before treating a stop as an outer
+  timeout, kept idle watchdog stops (`125`) retrying once in 2 shards,
+  and validated `TIER2_OUTER_SECONDS` as a whole number in `1..1800`
+  (no leading zero, failing closed before Tier 2 runs).
+- Lesson: a safety script must fail closed on missing data or bad
+  override values and check exact exit codes, never guess from elapsed
+  time or swallow errors with `|| true`. Every test-filter pattern
+  needs a test proving it matches all target tests.
+- Test: `TestHookMutMap` (`checkPrePushMap`),
+  `TestHeavyDiffAncestorRuns`, `TestHeavyDiffZeroPassFailsClosed`,
+  `TestPrePushTier2OuterStop`, `TestPrePushTier2IdleStopRetries`, and
+  `TestPrePushTier2BadOuterSeconds`
+  (`internal/gate/prepush_tier2_test.go`).
+- Repeated: `L-074` (outer stop checks in `scripts/hooks/pre-push.sh`).
+- Escalated: every change to `scripts/hookmut.map`,
+  `scripts/heavy-diff.sh`, or `scripts/hooks/pre-push.sh` must prove
+  full pattern coverage in `TestHookMutMap` (`checkPrePushMap`),
+  fail-closed handling on broken or zero-pass base runs in
+  `TestHeavyDiffAncestorRuns` and `TestHeavyDiffZeroPassFailsClosed`,
+  and exact 124 or 137 outer-stop checks, 125 idle-stop retries, and
+  `TIER2_OUTER_SECONDS` (`1..1800`) validation in
+  `TestPrePushTier2OuterStop`, `TestPrePushTier2IdleStopRetries`, and
+  `TestPrePushTier2BadOuterSeconds`.
+
+## L-077: Gate checks must close padding, `--no-compile`, docs, pin, and drive-path gaps
+
+- Date: 2026-12-17.
+- Symptom: review rounds 7 and 8 found five gate bypass and boundary
+  gaps: `CODE-` map rows padded spec-depth counts (`F47`),
+  `--no-compile` missed empty-tracked and unmapped-code checks
+  (`F48`), the docs checker accepted unsafe tree paths, dropped
+  findings without a line number (`F51`/`F52`), and passed file names
+  to `rumdl` and `vale` without a `--` flag separator, `pinFinding`
+  and `ownerPinnedDirs` allowed `.github/` pin drift, and `drivePath`
+  missed single-folder Windows drive paths (a drive letter, colon,
+  slash or backslash, and one folder name).
+- Cause: each gate check handled the common case but missed edge
+  inputs: synthetic `CODE-` rows counted toward depth, `--no-compile`
+  drifted behind the full check list, docs runners lacked path-escape
+  guards, output parsing without a line number, and `--` separators
+  against flag injection, pin checks skipped `.github/` and general
+  pinned mismatches, and the drive-path pattern required two folder
+  levels.
+- Fix: stopped `CODE-` rows from deepening spec-depth counts, added
+  empty-tracked and unmapped-code checks to `--no-compile`, hardened
+  the docs tree writer to refuse unsafe paths, kept findings without
+  a line number, placed `--` before file arguments passed to `rumdl`
+  and `vale`, checked `pinned && sha != want` in `pinFinding` with
+  `.github/` in `ownerPinnedDirs`, and tightened `drivePath` to catch
+  single-folder Windows drive paths.
+- Lesson: every gate check needs boundary tests for edge inputs:
+  leading dashes in file names, tool output without a line number,
+  single-level drive paths, `--no-compile` parity, and any pinned
+  file hash mismatch.
+- Test: `TestCodeMapRowsDoNotDeepen`,
+  `TestNoCompileEmptyAndUnmappedCode`,
+  `TestWriteDocsTreeRefusesUnsafePaths`,
+  `TestDocsFindingsWithoutLineNumber`,
+  `TestCheckDocsStyleDashPath` (`internal/gate/docs_tools_test.go`),
+  `TestGatePinsGitHub` (`internal/gate/checks_test.go`),
+  `TestIsOwnerPinned` (`internal/gate/coverage_test.go`), and
+  `TestCheckDrivePath`.
+- Repeated: `L-068` (`--no-compile` fail-closed parity) and `L-073`
+  (gate rules enforced across every path and edge case).
+- Escalated: every new or edited gate check in `internal/gate` must
+  ship boundary tests covering `--no-compile` parity, `--` flag
+  separators on external tool calls, findings without a line number,
+  `.github/` pin mismatches, and single-folder drive paths, pinned by
+  the eight tests above.
+
+## L-078: Never mark `[x]` or cite a file or ADR that is not tracked in Git
+
+- Date: 2026-12-17.
+- Symptom: review round 8 found uncommitted or missing files marked
+  `[x]` or cited as existing across `ROADMAP.md`, the three
+  rulebooks (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`), and ADRs
+  (`F79` / `B35`).
+- Cause: docs and checklist items described planned or local-only
+  work as done without checking that every cited file and ADR was
+  actually tracked in Git.
+- Fix: checked every `[x]` item and file or ADR citation against
+  `git ls-files`, removed or marked planned any unbacked claim, and
+  tracked every file that belongs in the commit.
+- Lesson: a `[x]` mark or a present-tense citation is a claim about
+  the tracked Git tree, not a local scratch file or future plan.
+  Verify every path against `git ls-files` before staging.
+- Test: `git ls-files` check before staging; enforced by the
+  `unfinished-work-review` and `tech-debt-review` review canaries.
+- Repeated: L-001 (a rule or checklist promised a file or check that
+  did not yet exist in the tracked tree; sixth repeat).
+- Escalated: every `[x]` item and every file or ADR citation across
+  `ROADMAP.md`, the rulebooks, specs, and ADRs must be cross-checked
+  against `git ls-files` before staging, and the
+  `unfinished-work-review` and `tech-debt-review` canaries hard-block
+  any unbacked claim.
+
+## L-079: Hand-rolled awk JSON parsers lacked written reasons, escape handling, and strict validation
+
+- Date: 2026-12-17.
+- Symptom: review round 8 (`F87`) found two weak hand-rolled `awk`
+  JSON (JavaScript Object Notation) parsers with no written reason:
+  `extract_pass` in `scripts/heavy-diff.sh` stopped at the first `"`
+  and truncated subtest names containing escaped quotes (`\"`), and
+  `SBOM_LEAVES` in `scripts/heavy-scan.sh` accepted bare garbage words
+  and extra or misplaced colons and skipped JSON string unescaping.
+  Neither script recorded the written reason required by
+  `specs/00-gates.md` §3.12 for standalone `awk` parsing.
+- Cause: each parser cut corners on JSON syntax and escape rules
+  instead of scanning backslash escapes, checking strict JSON token
+  states, and documenting why standalone `awk` parsing is needed where
+  `jq` is absent (for example, Windows Git Bash tests).
+- Fix: added written-reason comments citing `specs/00-gates.md` §3.12
+  above both parsers; updated `extract_pass` in
+  `scripts/heavy-diff.sh` to step past backslash escapes (`\"`, `\\`)
+  inside JSON strings so subtest names stay intact; and tightened
+  `SBOM_LEAVES` in `scripts/heavy-scan.sh` with a strict JSON state
+  machine that rejects bare garbage words, bad numbers, extra or
+  misplaced colons, trailing commas, trailing tokens, and bad escapes,
+  while unescaping valid JSON string escapes and flattening tabs and
+  line breaks to spaces in TSV output.
+- Lesson: avoid hand-rolled JSON parsers unless a written reason
+  justifies standalone `awk` (such as Git Bash without `jq`), and when
+  one is kept, enforce strict token grammar, handle every JSON escape
+  cleanly, and test malformed input and escaped characters.
+- Test: `TestHeavyDiffEscapedQuoteTestName`
+  (`internal/gate/heavy_diff_mut_test.go`) and
+  `TestHeavyScanLicencesMalformedAndEscapes`
+  (`internal/gate/heavy_scan_extra_test.go`).
+- Repeated: `L-022` (a script JSON parser cut corners on real JSON
+  formatting) and `L-027` (two parsers shared missing input guards).
+- Escalated: any hand-rolled parser in `scripts/` must carry a
+  written-reason comment citing `specs/00-gates.md` §3.12, reject
+  malformed syntax and bad escapes fail-closed, and ship regression
+  tests for escaped characters and malformed inputs
+  (`TestHeavyDiffEscapedQuoteTestName` and
+  `TestHeavyScanLicencesMalformedAndEscapes`); see also `L-080` for
+  round 10 and round 11 follow-ups on whole-value licence checks,
+  C-locale control-byte guards, and empty-file `awk` diffs.
+
+## L-080: Heavy-script awk parsers and empty-input checks must stay whole-value, C-locale, and fail-closed
+
+- Date: 2026-12-17.
+- Symptom: review rounds 10 and 11 found three script defects in the
+  heavy-run shell helpers:
+  1. Round 10 (`F105`) in `scripts/heavy-scan.sh`: `SBOM_CHECK`
+     space-joined licence tokens so malformed values like
+     `"MIT Apache-2.0"` or `" MIT "` split into allowed tokens, and
+     `read_str` in `SBOM_LEAVES` missed unescaped ASCII control bytes
+     and ran `awk` without `LC_ALL=C`.
+  2. Round 11 (`F112`) in `scripts/heavy-diff.sh`: the zero-pass check
+     only tested `[ ! -s "$PASS_HEAD" ]` when `head_rc != 0`, and the
+     diff step used `NR == FNR`, which silently treats `$PASS_BASE` as
+     the first file whenever `$PASS_HEAD` has 0 lines.
+  3. Round 10 (`F111`) in `scripts/heavy-diff.sh`: `$BASE_DIR` had no
+     `EXIT` trap to clean up the archived base tree on early exit or
+     failure.
+- Cause: `SBOM_CHECK` joined each component's licences into one
+  space-separated string instead of indexing each value on its own, and
+  `SBOM_LEAVES` relied on the ambient locale without checking
+  `ch < " "`. In `scripts/heavy-diff.sh`, the script assumed a zero
+  `head_rc` guaranteed passing lines in `$PASS_HEAD`, used `NR == FNR`
+  across two files where the first file can be empty, and omitted a
+  cleanup trap for `$BASE_DIR`.
+- Fix:
+  - In `scripts/heavy-scan.sh`, stored each licence whole in indexed
+    `lic[c, ++cnt[c]]` entries so spaces or flattened tabs inside a
+    licence value are never split into allowed tokens, added
+    `if (ch < " ") bad()` inside `read_str`, and ran `SBOM_LEAVES` and
+    `SBOM_CHECK` under `LC_ALL=C awk`.
+  - In `scripts/heavy-diff.sh`, changed the zero-pass guard to always
+    fail closed on `[ ! -s "$PASS_HEAD" ]` regardless of `head_rc`,
+    switched the two-file `awk` diff from `NR == FNR` to
+    `FILENAME == ARGV[1]`, and added `trap 'rm -rf -- "$BASE_DIR"' EXIT`
+    immediately after setting up `$BASE_DIR`.
+- Lesson: never join structured tokens with spaces before checking
+  membership; run byte-level `awk` checks under `LC_ALL=C`; never use
+  `NR == FNR` when the first `awk` input can be empty (always guard
+  with `[ ! -s ... ]` and `FILENAME == ARGV[1]`); and register an
+  `EXIT` cleanup trap for every temporary folder a script creates.
+- Test: regression tests `TestHeavyScanLicencesWholeValueAndControls`
+  (`internal/gate/heavy_scan_extra_test.go`) and
+  `TestHeavyDiffZeroPassFailsClosed`
+  (`internal/gate/heavy_diff_mut_test.go`).
+- Repeated: `L-079` (hand-rolled `awk` JSON parser gaps in
+  `scripts/heavy-scan.sh` and `scripts/heavy-diff.sh`), `L-022` (script
+  parser assumptions that miss real input shapes), `L-027` (sibling
+  parsers sharing missing input guards), and `L-042`/`L-052` (script
+  temp-folder `EXIT` cleanup traps).
+- Escalated: every `awk` helper in `scripts/` must run under `LC_ALL=C`
+  for byte or string comparisons, keep structured fields in indexed
+  arrays instead of space-joined strings, pair `[ ! -s ... ]` with
+  `FILENAME == ARGV[1]` (never `NR == FNR`) for multi-file diffs,
+  clean up temporary directories with an `EXIT` trap, and pin these
+  guards with `TestHeavyScanLicencesWholeValueAndControls` and
+  `TestHeavyDiffZeroPassFailsClosed`.
+
+## L-081: Gate checks must enforce ID-column prefixes and exact lowercase `_test.go` matching
+
+- Date: 2026-12-17.
+- Symptom: review round 10 found two boundary gaps in `internal/gate`:
+  1. `F106` in `internal/gate/spec_trace.go`: `checkTraceReq` checked
+     only `len(tests) == 0` instead of requiring a `TC-` prefix,
+     allowing an `E-` ID in the test column to pass with zero test
+     cases (and likewise a `TC-` ID in the edge-case column).
+  2. `F111` in `internal/gate/sleep_drive.go`: `CheckDrivePath` skipped
+     `_test.go` paths case-insensitively instead of matching Go's exact
+     lowercase `_test.go` suffix rule.
+- Cause: `checkTraceReq` called the shared `traceIDs` parser (which
+  extracts both `TC-` and `E-` IDs) and tested only that the slice was
+  non-empty, without verifying each column's required prefix.
+  `CheckDrivePath` folded path case before checking `_test.go`,
+  drifting from Go's test-file rule and sibling `CheckTestSleep`.
+- Fix: added the shared `hasIDPrefix` helper in
+  `internal/gate/spec_trace.go` so `checkTraceReq` requires a `TC-`
+  prefix in the test column and an `E-` prefix in the edge-case column;
+  updated `CheckDrivePath` in `internal/gate/sleep_drive.go` to check
+  exact `strings.HasSuffix(e.Path, "_test.go")`.
+- Lesson: when a shared extractor returns mixed ID kinds, every caller
+  must assert the exact kind required for its column rather than only
+  checking `len(...) > 0`; and when a gate rule exempts Go test files,
+  match Go's exact lowercase `_test.go` suffix across every sibling
+  check.
+- Test: regression tests `TestSpecTraceWrongColumnKind`
+  (`internal/gate/spec_trace_test.go`) and `TestCheckDrivePath`
+  (`internal/gate/sleep_drive_test.go`).
+- Repeated: `L-073` (shared helpers and sibling checks drifting across
+  the same package) and `L-077` (gate checks missing edge-input and
+  drive-path boundary cases).
+- Escalated: any gate check in `internal/gate` that consumes mixed IDs
+  from `traceIDs` must assert each column's expected prefix through
+  `hasIDPrefix`, and every `_test.go` exemption must use exact
+  lowercase `strings.HasSuffix(path, "_test.go")`, pinned by
+  `TestSpecTraceWrongColumnKind` and `TestCheckDrivePath`.
+
+## L-082: Process substitution, find -exec, and discarded fuzz errors hid failures
+
+- Date: 2026-12-17.
+- Symptom: round 14 stability review (`F127` to `F130`) found four
+  places where a failing command or error return could pass unseen:
+  1. In `scripts/docs-tools.sh`, `find ... -exec cp ... \;` ignored the
+     exit status of `cp` under `set -euo pipefail`, and copied directly
+     into the target folder without staging or failure cleanup.
+  2. In `scripts/heavy-hookmut.sh`, `done < <(emit_mutants ...)` hid a
+     non-zero exit code from `emit_mutants` under `set -euo pipefail`,
+     making a broken scan look like an empty list.
+  3. In `scripts/heavy-scan.sh`, `done < <(lockfiles)` hid a non-zero
+     exit code from `lockfiles` under `set -euo pipefail`, masking list
+     failures before `osv-scanner` ran.
+  4. In `internal/coord/fuzz_test.go`, `FuzzServeMCP` ignored the return
+     value with `_ = ServeMCP(...)`, silently swallowing unexpected MCP
+     encoding errors instead of failing the fuzz test.
+- Cause: Bash does not trigger `set -euo pipefail` when a command run
+  by `find -exec ... \;` exits non-zero or when the producer of a
+  `< <(...)` process substitution fails. In `FuzzServeMCP`, the test
+  checked only against panics and discarded `err`.
+- Fix:
+  - In `scripts/docs-tools.sh`, captured the binary path with
+    `find -print -quit`, copied it to a staged file beside the target
+    with checked `cp`, `chmod 0555`, and `mv -f`, and cleaned up the
+    staged file on failure.
+  - In `scripts/heavy-hookmut.sh` and `scripts/heavy-scan.sh`, replaced
+    `done < <(emit_mutants ...)` and `done < <(lockfiles)` by writing
+    producer output to a checked temp file before the `while` loop.
+  - In `internal/coord/fuzz_test.go`, checked `err` from `ServeMCP` in
+    `FuzzServeMCP` and failed on any error other than the expected
+    `"cannot read MCP input"` scanner limit.
+- Lesson: never rely on `set -euo pipefail` to catch failures inside
+  `find -exec ... \;` or `< <(...)` process substitutions; run the
+  producer into a checked variable or temp file before the `while`
+  loop, stage installed binaries beside their target with checked `cp`,
+  `chmod 0555`, `mv -f`, and failure cleanup, and check returned errors
+  in fuzz tests rather than discarding them.
+- Test: regression tests `TestDocsToolsScriptMissingBinary`
+  (`internal/gate/docs_tools_script_test.go`),
+  `TestHookMutEmitFailureFailsClosed`
+  (`internal/gate/heavy_diff_mut_test.go`),
+  `TestHeavyScanLockfilesFailure`
+  (`internal/gate/heavy_scan_test.go`), and `FuzzServeMCP`
+  (`internal/coord/fuzz_test.go`).
+- Repeated: `L-027` (fail-closed Bash scripts and sibling missing
+  guards) and `L-080` (fail-closed heavy-run shell helpers under
+  `scripts/`).
+- Escalated: per `L-010`, every script in `scripts/` must avoid
+  `find -exec ... \;` for checked installs and avoid `< <(...)` process
+  substitution feeding a `while` loop, writing producer output to a
+  checked temp file or variable first; binary installs must stage beside
+  the target with checked `cp`, `chmod 0555`, `mv -f`, and cleanup on
+  failure; and fuzz tests must check returned errors instead of
+  discarding them, pinned by `TestDocsToolsScriptMissingBinary`,
+  `TestHookMutEmitFailureFailsClosed`,
+  `TestHeavyScanLockfilesFailure`, and `FuzzServeMCP`.
+
+## L-083: Concurrent issue creation and missing signal traps broke idempotency and cleanup
+
+- Date: 2026-12-17.
+- Symptom: round 15 wave 2 review (`F131` and `F132`) found two race and
+  cleanup defects in shell helpers:
+  1. `F131` in `scripts/heavy-report.sh`: when two failing workflow runs
+     checked for an existing issue at the same time before any issue
+     existed, both called `gh issue create`, leaving duplicate
+     `ci-failure` issues with the same title that caused future runs to
+     fail on the multiple-issue guard.
+  2. `F132` in `scripts/tier2.sh`: `trap cleanup EXIT` did not trap
+     `INT`, `TERM`, or `HUP`, and `cleanup` ran `kill "$HB"` without
+     waiting for `"$HB"` or closing file descriptor `9` before removing
+     `"$WORK"`; an interrupted run could orphan the FIFO heartbeat
+     process, race with `"$WORK"` deletion on Windows, and overwrite
+     `times.txt` non-atomically.
+- Cause: `report_job` treated `gh issue list` followed by
+  `gh issue create` as atomic even though GitHub provides no unique
+  constraint on issue titles across concurrent runs. In
+  `scripts/tier2.sh`, `cleanup` relied on a plain `EXIT` trap without
+  signal traps, stopped `"$HB"` without `wait "$HB"` or closing FD `9`,
+  and copied `times.txt` directly over the shared cache file instead of
+  staging it first.
+- Fix:
+  - In `scripts/heavy-report.sh`, added `create_issue_dedup` to capture
+    the newly created issue number, re-list all matching `ci-failure`
+    issues with the same title, close a losing higher-numbered duplicate
+    when another run won the race, and post the failure report on the
+    lowest-numbered winner.
+  - In `scripts/tier2.sh`, added `INT`, `TERM`, and `HUP` exit traps,
+    updated `cleanup` to stop and `wait "$HB"` and close FD `9` before
+    deleting `"$WORK"`, and staged `times.txt` atomically before moving
+    it into place.
+- Lesson: treat external create-if-missing calls as racy and deduplicate
+  after creation by keeping the lowest-numbered winner and closing any
+  losing duplicate; and in Bash scripts that hold background helpers,
+  FIFOs, or shared cache files, trap `INT`/`TERM`/`HUP` alongside
+  `EXIT`, wait on background processes and close open FDs before
+  removing the work folder, and stage shared file updates atomically.
+- Test: regression tests `TestHeavyReportConcurrentDuplicateIssueDedup`
+  (`internal/gate/ci_report_test.go`) and
+  `TestTier2SignalStopsHeartbeatAndCleansWork`
+  (`internal/gate/tier2_run_test.go`).
+- Repeated: `L-042` and `L-052` (missing signal and temp-folder cleanup
+  handling in gate shell scripts).
+- Escalated: per `L-010`, every script in `scripts/` that creates
+  single-instance remote records must re-read and deduplicate after
+  create (keeping the lowest-numbered winner and closing losing
+  duplicates), and every script that spawns background helpers, opens
+  extra file descriptors, or updates shared cache files must trap `INT`,
+  `TERM`, and `HUP` alongside `EXIT`, `wait` on background jobs and
+  close extra FDs before deleting `"$WORK"`, and stage shared file
+  writes atomically, pinned by
+  `TestHeavyReportConcurrentDuplicateIssueDedup` and
+  `TestTier2SignalStopsHeartbeatAndCleansWork`.
+
+## L-084: Functions called inside if ! disable set -e in Bash
+
+- Date: 2026-12-17.
+- Symptom: round 17 stability review (`F136`) found that in
+  `scripts/heavy-hookmut.sh`, calling `apply_mutant` inside
+  `if ! apply_mutant "$file" "$ln" "$kind" "$occ"` disabled `set -e`
+  for the whole function body. An unchecked `awk`, `mutate_line`, or
+  `cat` failure inside `apply_mutant` could blank the target line or
+  leave a broken write, return `0`, and make the test failure count as
+  `KILLED` instead of `UNAPPLIED`.
+- Cause: in Bash, `set -e` (`errexit`) is suspended for every command
+  inside a function invoked as the condition of `if`, `elif`, `while`,
+  `until`, `&&`, or `||`. Because `apply_mutant` relied on `set -e`
+  instead of explicit status checks on its read, mutate, and write
+  commands, a failing command did not abort the function.
+- Fix: in `scripts/heavy-hookmut.sh`, added explicit `|| return 1`
+  checks to every read (`awk`), mutate (`mutate_line`), and write
+  (`awk ... > "$TMPLINE"` and `cat "$TMPLINE" > "$file"`) step inside
+  `apply_mutant` so any failure returns non-zero and marks the mutant
+  as `UNAPPLIED`.
+- Lesson: never rely on `set -e` inside a Bash function that may be
+  called in an `if`, `if !`, `while`, `&&`, or `||` condition; check
+  every read, transform, and write step explicitly with `|| return 1`.
+- Test: regression test `TestHookMutApplyFailureMarksUnapplied`
+  (`internal/gate/heavy_diff_mut_test.go`).
+- Repeated: `L-027` (fail-closed Bash scripts and sibling missing
+  guards) and `L-082` (Bash constructs that silently defeat
+  `set -euo pipefail`).
+- Escalated: per `L-010`, every Bash function in `scripts/` that is
+  called inside `if`, `if !`, `while`, `&&`, or `||` must check every
+  command that reads, transforms, or writes data with an explicit
+  `|| return 1` rather than relying on `set -e`, pinned by
+  `TestHookMutApplyFailureMarksUnapplied`.
+
+## L-085: Test new error paths and apply escalations to sibling scripts
+
+- Date: 2026-12-17.
+- Symptom: round 18 `jit-tests-review` (`F137`, `F138`) found untested
+  `times.txt` restore, atomic-save, and failure paths in
+  `scripts/tier2.sh` and untested `create_issue_dedup` failure branches
+  in `scripts/heavy-report.sh`; `lessons-review` (`F139`, `F140`,
+  `F141`) found three sibling scripts breaking the `L-083` escalation:
+  `scripts/watch-run.sh` removed `$tmp` before `wait`,
+  `scripts/review-sync.sh` created single-instance review issues without
+  post-create deduplication, and `scripts/go-shards.sh` omitted `HUP`
+  and `wait` before `rm -rf "$work"`.
+- Cause: fixes were applied only to the reported script without testing
+  every new failure branch or sweeping sibling scripts against the
+  escalated `L-083` rule.
+- Fix: added `TestTier2TimesRoundTripAndFailure` and
+  `TestTier2HeartbeatUpperLimit`
+  (`internal/gate/tier2_stamp_flow_test.go`),
+  `TestHeavyReportDedupFailures` (`internal/gate/ci_report_test.go`),
+  `wait` before `rm -rf` in `scripts/watch-run.sh` (with temp-folder
+  cleanup checked in `TestWatchRunStopsOnSignal`),
+  `create_review_dedup` and signal traps in `scripts/review-sync.sh`
+  (`TestReviewSyncConcurrentDuplicateIssueDedup` in
+  `internal/gate/review_sync_test.go`), and unified
+  `EXIT`/`INT`/`TERM`/`HUP` `cleanup()` with `wait` in
+  `scripts/go-shards.sh` (`HUP` case in `TestGoShardsKillStopsShards`).
+- Lesson: every new Bash branch (including `cp`/`mv` and `gh` failure
+  paths) needs a failing-path test before review, and every escalated
+  rule in `docs/lessons.md` must be swept across every sibling script in
+  `scripts/` in the same commit.
+- Test: regression tests `TestTier2TimesRoundTripAndFailure` and
+  `TestTier2HeartbeatUpperLimit`
+  (`internal/gate/tier2_stamp_flow_test.go`),
+  `TestHeavyReportDedupFailures` (`internal/gate/ci_report_test.go`),
+  `TestReviewSyncConcurrentDuplicateIssueDedup`
+  (`internal/gate/review_sync_test.go`), `TestGoShardsKillStopsShards`
+  (`internal/gate/go_shards_test.go`), and `TestWatchRunStopsOnSignal`
+  (`internal/gate/watch_run_test.go`).
+- Repeated: `L-027` (sibling scripts missing a fix applied to one
+  script) and `L-083` (post-create deduplication and signal/wait cleanup
+  in `scripts/`).
+- Escalated: per `L-010`, whenever a lesson adds an escalated rule for
+  `scripts/`, the author sweeps all sibling scripts under `scripts/` in
+  the same fix batch and adds failing-path tests for every new branch,
+  pinned by `TestTier2TimesRoundTripAndFailure`,
+  `TestHeavyReportDedupFailures`,
+  `TestReviewSyncConcurrentDuplicateIssueDedup`,
+  `TestGoShardsKillStopsShards`, and `TestWatchRunStopsOnSignal`.
+
+## L-086: Fail closed on bad CLI output, bound signal waits, and trap signals across changed scripts
+
+- Date: 2026-12-17.
+- Symptom: round 19 (`F142`–`F148`) found five gaps: `scripts/review-sync.sh`
+  exited `0` on empty or non-numeric `gh issue create` output, skipping
+  deduplication and `status=verified` closing; `scripts/watch-run.sh` used
+  bare unbounded `wait` in `cleanup()` and `on_signal()` instead of bounded
+  `wait_gone`; `scripts/docs-tools.sh` staged to a fixed `.part` name without
+  `$$` and lacked `INT`/`TERM`/`HUP` traps; `scripts/heavy-hookmut.sh` and
+  `scripts/heavy-diff.sh` trapped only `EXIT`; and `internal/gate/spec_tree.go`
+  lacked a test for an unreadable tracked spec blob.
+- Cause: round 18 copied `scripts/heavy-report.sh`'s empty-URL fallback into
+  `scripts/review-sync.sh`, used bare `wait` instead of `wait_gone`, left three
+  scripts out of the signal sweep, and skipped the missing-blob error test.
+- Fix: failed closed on empty or non-numeric `gh issue create` output in
+  `scripts/review-sync.sh` (updating `specs/00-gates.md` `TC-281`/`E-189`);
+  switched `scripts/watch-run.sh` `cleanup()` and `on_signal()` to
+  `wait_gone || true`; switched `scripts/docs-tools.sh` to `.$$.part` staging
+  and `EXIT`/`INT`/`TERM`/`HUP` `cleanup()`; added `INT`/`TERM`/`HUP` traps to
+  `scripts/heavy-hookmut.sh` (`LC_ALL=C`) and `scripts/heavy-diff.sh`
+  (`-timeout=20m`); and added the missing tracked spec blob test.
+- Lesson: fail closed on bad CLI output in sync scripts, use bounded wait
+  helpers in watchdogs, add a per-PID suffix to shared-cache staging files, and
+  trap `INT`/`TERM`/`HUP` beside `EXIT` on every changed script with temp
+  folders, staging files, or in-place edits.
+- Test: `TestReviewSyncConcurrentDuplicateIssueDedup`,
+  `TestReviewSyncVerifiedAndBadURL`, and `TestReviewSyncSignalCleanup`
+  (`internal/gate/review_sync_test.go`), `TestDocsToolsSignalCleanup`
+  (`internal/gate/docs_tools_test.go`), `TestHeavySignalCleanup`
+  (`internal/gate/heavy_diff_mut_test.go`), `TestWatchRunStopsOnSignal`
+  (`internal/gate/watch_run_test.go`), and
+  `TestLoadSpecsAndCheckTrackedSpecsBadBlob`
+  (`internal/gate/spec_fence_test.go`).
+- Repeated: `L-027` (sibling scripts missing a guard), `L-083` (signal traps
+  and atomic shared-cache staging), and `L-085` (untested failure and signal
+  branches).
+- Escalated: per `L-010`, every changed script in `scripts/` that stages
+  shared-cache files, creates temp folders, or edits files in place must use
+  per-PID staging names, trap `INT`/`TERM`/`HUP` into `EXIT` cleanup, bound
+  waits on children, fail closed on bad CLI output, and carry signal and
+  failure tests, pinned by `TestReviewSyncVerifiedAndBadURL`,
+  `TestReviewSyncSignalCleanup`, `TestDocsToolsSignalCleanup`,
+  `TestHeavySignalCleanup`, and `TestLoadSpecsAndCheckTrackedSpecsBadBlob`.
+
+## L-087: Keep doc paths, spec claims, shared test drivers, and boundary tests in sync
+
+- Date: 2026-12-17.
+- Symptom: round 20 found stale `review_pack_test.go` paths in `L-085`
+  (`F149`), a `TMP` env collision in `scripts/review-sync.sh` and an unbounded
+  `finish_copier` wait in `scripts/watch-run.sh` (`F150`), three duplicated
+  signal drivers and `TERM`-only coverage in `TestHeavySignalCleanup` and
+  `TestTier2SignalStopsHeartbeatAndCleansWork` (`F151`), false heavy-scan
+  signal text in `TC-253` and missing `§3.4`/`§3.12` prose in
+  `specs/00-gates.md` (`F152`), missing exact boundary tests for spec word and
+  cell limits (`F153`), and untested URL normalization in
+  `scripts/review-sync.sh` (`F154`).
+- Cause: doc paths and spec prose drifted during earlier fixes;
+  `scripts/review-sync.sh` shadowed `TMP`; `scripts/watch-run.sh` left
+  `finish_copier` on bare `wait`; each signal test copied its own driver; and
+  new limit rules and URL cleanup lacked exact boundary cases.
+- Fix: fixed the `L-085` paths in `docs/lessons.md`; renamed the temp folder
+  variable to `SYNC_DIR` in `scripts/review-sync.sh` and bounded
+  `finish_copier` with `wait_for "$GRACE" "$copier"` in `scripts/watch-run.sh`;
+  extracted shared `runSignalDriver` and expanded `TestHeavySignalCleanup` and
+  `TestTier2SignalStopsHeartbeatAndCleansWork` to `INT`/`TERM`/`HUP`; aligned
+  `TC-253` and `§3.4`/`§3.12` in `specs/00-gates.md`; and added exact spec
+  boundary and URL-normalization cases.
+- Lesson: check every doc path and spec claim against live files, never shadow
+  `TMP`, bound every watchdog wait, share one signal driver covering
+  `INT`/`TERM`/`HUP`, and test exact off-by-one limits and URL normalization.
+- Test: `runSignalDriver` and `TestReviewSyncVerifiedAndBadURL`
+  (`internal/gate/review_sync_test.go`), `TestHeavySignalCleanup`
+  (`internal/gate/heavy_diff_mut_test.go`),
+  `TestTier2SignalStopsHeartbeatAndCleansWork`
+  (`internal/gate/tier2_run_test.go`), `TestCodeMapRowFaults`
+  (`internal/gate/spec_codemap_test.go`), `TestSpecSourcesRowFaults`
+  (`internal/gate/spec_sources_test.go`), and `TestSpecDepthExactBoundaries`
+  (`internal/gate/spec_fence_test.go`).
+- Repeated: `L-027` (stale doc references and sibling gaps), `L-085` (untested
+  branches), and `L-086` (unbounded waits and partial signal coverage).
+- Escalated: per `L-010`, every cleanup edit must keep every `wait` bounded,
+  avoid shadowing `TMP`, test `INT`/`TERM`/`HUP` with `runSignalDriver`, add
+  exact boundary tests for limit rules, and verify doc paths and spec claims
+  against the tree, pinned by `TestHeavySignalCleanup`,
+  `TestTier2SignalStopsHeartbeatAndCleansWork`, `TestCodeMapRowFaults`,
+  `TestSpecSourcesRowFaults`, `TestSpecDepthExactBoundaries`, and
+  `TestReviewSyncVerifiedAndBadURL`.
+
+## L-088: Fail closed on partial test exits and trap signals on every changed script
+
+- Date: 2026-12-18.
+- Symptom: round 21 found `scripts/heavy-diff.sh` ignoring non-zero `base_rc`
+  or `head_rc` when some tests passed (`F155`, `adversarial-review`),
+  `CODE-00-331` saying `"sets hooksPath"` instead of `"unsets core.hooksPath"`
+  (`F156`, `consistency-review`), untested existing-issue and update error
+  paths in `scripts/review-sync.sh` and untested `CheckMarkdownDuplicates` and
+  `CheckDocsSuppressions` wiring in `internal/gate/nocompile.go`
+  (`F157`–`F158`, `jit-tests-review`), missing `L-087` (`F159`,
+  `lessons-review`), and missing `INT`/`TERM`/`HUP` traps on
+  `scripts/hooks/pre-push.sh`, `scripts/hooks/post-commit.sh`,
+  `scripts/hooks/commit-msg.sh`, and `scripts/pin-gate.sh` (`F160`,
+  `lessons-review`).
+- Cause: `scripts/heavy-diff.sh` checked only whether pass lists had entries
+  instead of checking `base_rc` and `head_rc`; `CODE-00-331` reversed what the
+  Git config call does; round 20 notes were folded into `L-086` instead of
+  `L-087`; and hook scripts and `scripts/pin-gate.sh` trapped only `EXIT` while
+  error and wiring paths lacked direct tests.
+- Fix: failed closed in `scripts/heavy-diff.sh` on any non-zero `base_rc` or
+  `head_rc`; fixed `CODE-00-331` in `specs/00-gates.md` to
+  `"unsets core.hooksPath"`; added `INT`/`TERM`/`HUP` traps for temp-file
+  cleanup on `scripts/hooks/pre-push.sh`, `scripts/hooks/post-commit.sh`,
+  `scripts/hooks/commit-msg.sh`, and `scripts/pin-gate.sh`; split round 20 into
+  `L-087` and logged round 21 in `L-088`; and added tests for every missing
+  error and wiring path.
+- Lesson: never treat partial passes as a clean `go test` exit, check every
+  `CODE-*` summary against the code it names, log each review round in its own
+  lesson entry, test every error and wiring branch, and trap `INT`/`TERM`/`HUP`
+  on every hook and helper script that creates temp files.
+- Test: `TestHeavyDiffPartialFailureFailsClosed`
+  (`internal/gate/heavy_scan_extra_test.go`),
+  `TestHookAndPinScriptsSignalCleanup`
+  (`internal/gate/commitmsg_hook_test.go`),
+  `TestReviewSyncExistingAndUpdateFailures`
+  (`internal/gate/review_sync_test.go`), and
+  `TestNoCompileMarkdownDupAndDocsSuppress`
+  (`internal/gate/nocompile_test.go`).
+- Repeated: `L-010` (missing round lesson entry), `L-027` (stale spec text and
+  sibling scripts missing a guard), `L-083` (missing `INT`/`TERM`/`HUP` traps),
+  and `L-086` (signal traps and fail-closed exit checks across `scripts/`).
+- Escalated: per `L-010`, every diff-test script must fail closed on any
+  non-zero test exit code even with partial passes, every hook and helper
+  script in `scripts/` and `scripts/hooks/` that creates temp files must trap
+  `INT`/`TERM`/`HUP` beside `EXIT`, and every review round must get its own
+  `docs/lessons.md` entry, pinned by `TestHeavyDiffPartialFailureFailsClosed`,
+  `TestHookAndPinScriptsSignalCleanup`,
+  `TestReviewSyncExistingAndUpdateFailures`, and
+  `TestNoCompileMarkdownDupAndDocsSuppress`.
+
+## L-089: Sweep every sibling script for signal traps, ban generic tmp/TMP names, and test exact range limits
+
+- Date: 2026-12-18.
+- Symptom: round 22 found a generic `tmp` variable in `scripts/watch-run.sh`
+  (`F161`), hook scripts (`scripts/hooks/pre-push.sh`,
+  `scripts/hooks/post-commit.sh`, `scripts/hooks/commit-msg.sh`, and
+  `scripts/hooks/pre-commit.sh`) shadowing Windows `TMP` and
+  `scripts/hooks/stubs.sh` using generic `tmp` (`F162`), untested exact
+  range-cap (`toNum-from == 200` and `201`) and kind-mismatch limits in
+  `internal/gate/spec_trace.go` (`F163`–`F164`), five sibling scripts
+  (`scripts/hooks/pre-commit.sh`, `scripts/hooks/stubs.sh`,
+  `scripts/gate.sh`, `scripts/ci-check.sh`, and `scripts/heavy-repro.sh`)
+  missing `INT`/`TERM`/`HUP` cleanup traps (`F165`–`F169`), and an
+  overlapping leftover-file helper (`assertNoHeavyDiffDirs`) beside
+  `assertNoGlobMatches` (`F170`).
+- Cause: round 21 added signal traps only to the four scripts flagged in
+  that round instead of sweeping every sibling script; hook scripts kept the
+  short `TMP` and `tmp` variable names; range parsing in `spec_trace.go`
+  lacked exact off-by-one and kind-mismatch cases; and test cleanup helpers
+  grew separately instead of sharing one helper.
+- Fix: renamed `tmp` to `watch_dir` in `scripts/watch-run.sh`, renamed `TMP`
+  to `HOOK_TMP_DIR` in `scripts/hooks/pre-push.sh`,
+  `scripts/hooks/post-commit.sh`, `scripts/hooks/commit-msg.sh`, and
+  `scripts/hooks/pre-commit.sh`, and renamed `tmp` to `hook_stage` in
+  `scripts/hooks/stubs.sh`; added `toNum-from == 200`/`201` and
+  kind-mismatch cases to `TestSpecTraceIDsPrefixed`; added an idempotent
+  `cleanup()` function and `INT`/`TERM`/`HUP` traps to
+  `scripts/hooks/pre-commit.sh`, `scripts/hooks/stubs.sh`,
+  `scripts/gate.sh`, `scripts/ci-check.sh`, and `scripts/heavy-repro.sh`;
+  and replaced `assertNoHeavyDiffDirs` with shared `assertNoGlobMatches` and
+  `signalExitCases`.
+- Lesson: whenever one script needs a signal trap or safe variable name,
+  sweep every sibling script in `scripts/` and `scripts/hooks/` in the same
+  edit; never use generic `tmp` or shadow `TMP` on Windows; test exact
+  off-by-one and kind-mismatch limits; and merge overlapping test helpers
+  instead of adding a second copy.
+- Test: `TestSpecTraceIDsPrefixed` (`internal/gate/spec_trace_test.go`),
+  `TestHookAndPinScriptsSignalCleanup`
+  (`internal/gate/commitmsg_hook_test.go`), and
+  `TestHeavyReproSignalCleanup` (`internal/gate/heavy_scan_extra_test.go`).
+- Repeated: `L-027` (sibling scripts missed in an earlier sweep), `L-085`
+  (untested boundary paths), `L-087` (shadowing `TMP` and missing exact
+  boundary tests), and `L-088` (missing `INT`/`TERM`/`HUP` traps on scripts
+  that create temp files).
+- Escalated: per `L-010`, every script in `scripts/` and `scripts/hooks/`
+  that creates temp files must trap `INT`/`TERM`/`HUP` beside `EXIT` and
+  avoid generic `tmp` or shadowing `TMP`, every range-cap rule must test its
+  exact limit and one past it, and signal-cleanup tests must share
+  `assertNoGlobMatches` and `signalExitCases`, pinned by
+  `TestSpecTraceIDsPrefixed`, `TestHookAndPinScriptsSignalCleanup`, and
+  `TestHeavyReproSignalCleanup`.
+
+## L-090: Keep hook mutation maps, atomic staging, spec tags, and test helpers in sync
+
+- Date: 2026-12-18.
+- Symptom: round 23 found `scripts/hookmut.map` pre-commit matching missed
+  `TestHookAndPinScriptsSignalCleanup` and round 22 scripts lacked the
+  uniform `cleaned=0` + `trap '' INT TERM HUP` + `trap 'exit 130/143/129'`
+  cleanup pattern with zero mutable operators in `cleanup()` (`F171`);
+  `TestHeavyReproSignalCleanup` and `specs/00-gates.md` §3.12 mis-tagged
+  `scripts/heavy-repro.sh` under `REQ-00-153`/`TC-254` and named one work
+  folder instead of `REQ-00-116`/`TC-175` and its four `.cache/repro-*`
+  build files and cache folders (`F172`);
+  `TestHookAndPinScriptsSignalCleanup` comment omitted 4 of its 8
+  requirements and §4 `TC-` rows lacked its signal-cleanup entries (`F173`);
+  `internal/gate/spec_sources.go` (`len(s.reqs) == 0` with `none` cell) and
+  `internal/gate/spec_codemap.go` (tracked non-code path `README.md`) lacked
+  branch tests (`F174`–`F175`); `scripts/coord-clone.sh` kept generic `tmp`
+  and lacked `EXIT`/`INT`/`TERM`/`HUP` cleanup for `staged_bin`
+  (`F176`–`F177`); `scripts/review-pack.sh` wrote directly into
+  `.cache/review-pack-<tree8>` without atomic staging, up-front tier-file
+  checks, or `EXIT`/`INT`/`TERM`/`HUP` cleanup (`F178`); and
+  `TestHeavyReproSignalCleanup` and `TestDocsToolsSignalCleanup` duplicated
+  `fakeSleepBin`, while `checkHookMutSignal` and
+  `TestTier2SignalStopsHeartbeatAndCleansWork` inlined `filepath.Glob` and
+  signal tables instead of reusing `assertNoGlobMatches` and
+  `signalExitCases` (`F179`–`F180`).
+- Cause: adding a hook signal test without updating `scripts/hookmut.map` let
+  `cleanup()` mutants survive; spec tags and prose were copied from a nearby
+  script instead of checked against `specs/00-gates.md` and
+  `scripts/heavy-repro.sh`; two row-fault branches stayed uncovered;
+  `scripts/coord-clone.sh` and `scripts/review-pack.sh` were missed in the
+  round 22 sweep; and new signal tests copied helper code instead of sharing
+  one helper.
+- Fix: updated `scripts/hookmut.map` to run
+  `TestHookAndPinScriptsSignalCleanup` and standardized round 22 scripts on
+  `cleaned=0` + `trap '' INT TERM HUP` + `trap 'exit 130/143/129'` with zero
+  mutable operators in `cleanup()`; re-tagged `TestHeavyReproSignalCleanup`
+  and `specs/00-gates.md` §3.12 to `REQ-00-116`/`TC-175` with the four
+  `.cache/repro-*` build files and cache folders; completed all 8 requirement
+  tags on `TestHookAndPinScriptsSignalCleanup` and its §4 `TC-` rows; added
+  the missing branch cases to `TestSpecSourcesRowFaults` and
+  `TestCodeMapRowFaults`; renamed `tmp` and added `EXIT`/`INT`/`TERM`/`HUP`
+  `staged_bin` cleanup in `scripts/coord-clone.sh`
+  (`TestCoordCloneSignalCleanup`); switched `scripts/review-pack.sh` to
+  atomic staging, up-front tier-file checks, and `EXIT`/`INT`/`TERM`/`HUP`
+  cleanup (`TestReviewPackPartialFailureAndSignalCleanup`); and deduplicated
+  `fakeSleepBin`, `assertNoGlobMatches`, and `signalExitCases` across
+  `TestHeavyReproSignalCleanup`, `TestDocsToolsSignalCleanup`,
+  `checkHookMutSignal`, and `TestTier2SignalStopsHeartbeatAndCleansWork`.
+- Lesson: update `scripts/hookmut.map` whenever a hook test is added and keep
+  `cleanup()` free of mutable operators; verify every `REQ-`/`TC-` tag and
+  spec claim against the real script; sweep every script in `scripts/` for
+  atomic staging, safe variable names, and `EXIT`/`INT`/`TERM`/`HUP` traps;
+  cover every guard branch; and reuse shared test helpers instead of copying
+  them.
+- Test: `TestHookAndPinScriptsSignalCleanup`
+  (`internal/gate/commitmsg_hook_test.go`), `TestHeavyReproSignalCleanup`
+  (`internal/gate/heavy_scan_extra_test.go`), `TestSpecSourcesRowFaults`
+  (`internal/gate/spec_sources_test.go`), `TestCodeMapRowFaults`
+  (`internal/gate/spec_codemap_test.go`), `TestDocsToolsSignalCleanup`
+  (`internal/gate/docs_tools_test.go`),
+  `TestTier2SignalStopsHeartbeatAndCleansWork`
+  (`internal/gate/tier2_run_test.go`), `TestCoordCloneSignalCleanup`
+  (`internal/gate/coord_clone_test.go`), and
+  `TestReviewPackPartialFailureAndSignalCleanup`
+  (`internal/gate/review_pack_test.go`).
+- Repeated: `L-027` (stale spec text and missed sibling scripts), `L-085`
+  (untested guard branches), `L-086` (missing atomic staging and signal
+  traps), `L-087` (spec drift and duplicated signal helpers), and `L-089`
+  (generic `tmp`, missing `INT`/`TERM`/`HUP` cleanup, and overlapping
+  helpers).
+- Escalated: per `L-010`, every hook test change must update
+  `scripts/hookmut.map` and use the uniform `cleaned=0` +
+  `trap '' INT TERM HUP` + `trap 'exit 130/143/129'` cleanup pattern, every
+  script in `scripts/` that writes shared-cache output must stage atomically
+  and trap `EXIT`/`INT`/`TERM`/`HUP`, every `REQ-`/`TC-` tag must match
+  `specs/00-gates.md`, and signal tests must share `fakeSleepBin`,
+  `assertNoGlobMatches`, and `signalExitCases`, pinned by
+  `TestHookAndPinScriptsSignalCleanup`, `TestHeavyReproSignalCleanup`,
+  `TestSpecSourcesRowFaults`, `TestCodeMapRowFaults`,
+  `TestCoordCloneSignalCleanup`,
+  `TestReviewPackPartialFailureAndSignalCleanup`,
+  `TestDocsToolsSignalCleanup`, and
+  `TestTier2SignalStopsHeartbeatAndCleansWork`.
+
+## L-091: Wire full-tree checks to runIdx, publish packs with mv -T, and track every build dependency with per-PID staging
+
+- Date: 2026-12-18.
+- Symptom: round 24 found four gaps: `internal/gate/checks.go:82` passed `idx`
+  instead of `runIdx` to `CheckMarkdownDuplicates`, bypassing CI and full-tree
+  checks when `idx.Entries` is empty (`F181`); `scripts/review-pack.sh` used
+  `[ -d "$out" ]` and `mv "$stage" "$out"` without `-T`, risking silent
+  nesting on concurrent races and missing existing non-directory files or
+  symlinks (`F182`); `scripts/coord-clone.sh` used a fixed `lm-coord-new$exe`
+  path in shared `.cache/bin/` instead of per-PID `lm-coord-new.$$$exe`
+  (`F183`); and `scripts/coord-clone.sh` (`board_stale` and `check_committed`)
+  omitted `internal/gate` after `cmd/lm-coord/proof.go` imported it (`F184`).
+- Cause: `CheckMarkdownDuplicates` was wired to the staged index `idx` instead
+  of the active mode index `runIdx`; atomic staging in `scripts/review-pack.sh`
+  skipped `-T` and non-directory checks; `scripts/coord-clone.sh` kept a fixed
+  staging filename instead of a per-PID suffix; and adding a new local package
+  import in `cmd/lm-coord/proof.go` did not update the build-dependency lists
+  in `scripts/coord-clone.sh`.
+- Fix: switched `internal/gate/checks.go:82` to pass `runIdx` to
+  `CheckMarkdownDuplicates`; updated `scripts/review-pack.sh` to check
+  `[ -e "$out" ] || [ -L "$out" ]` and publish with `mv -T "$stage" "$out"`;
+  switched `scripts/coord-clone.sh` to per-PID `lm-coord-new.$$$exe` staging;
+  and added `internal/gate` to both `board_stale` and `check_committed` in
+  `scripts/coord-clone.sh`.
+- Lesson: pass `runIdx` to every gate check that runs in staged, CI, and
+  full-tree modes; guard atomic directory publishes with
+  `[ -e "$out" ] || [ -L "$out" ]` and `mv -T`; give every shared-cache staging
+  file a `$$` per-PID suffix; and update every build wrapper's staleness and
+  clean-tree checks whenever a command imports a new local package.
+- Test: `TestMarkdownDuplicatesCIAndFull` (`internal/gate/md_dup_test.go`),
+  `TestReviewPackPartialFailureAndSignalCleanup`
+  (`internal/gate/review_pack_test.go`), `TestReviewPackRefusesExistingFile`
+  (`internal/gate/review_pack_test.go`), `TestReviewPackRefusesDanglingLink`
+  (`internal/gate/review_pack_test.go`), `TestReviewPackConcurrentCreateRace`
+  (`internal/gate/review_pack_test.go`), `TestCoordCloneSignalCleanup`
+  (`internal/gate/coord_clone_test.go`), `TestCoordCloneBuildMode`
+  (`internal/gate/coord_build_test.go`), and `TestCoordCloneBuildDirty`
+  (`internal/gate/coord_build_test.go`).
+- Repeated: `L-027` (build dependency list missed after a code change),
+  `L-086` (fixed shared-cache staging filename without `$$`), `L-088`
+  (untested `CheckMarkdownDuplicates` mode wiring), and `L-090` (atomic
+  staging and `scripts/coord-clone.sh` cleanup gaps).
+- Escalated: per `L-010`, every full-tree/CI gate check in
+  `internal/gate/checks.go` must receive `runIdx`, every atomic directory
+  publish in `scripts/` must guard with `[ -e "$out" ] || [ -L "$out" ]` and
+  use `mv -T`, every shared-cache staging file must include `$$`, and every
+  local package imported by `cmd/lm-coord/` must be tracked in `board_stale`
+  and `check_committed` in `scripts/coord-clone.sh`, pinned by
+  `TestMarkdownDuplicatesCIAndFull`,
+  `TestReviewPackPartialFailureAndSignalCleanup`,
+  `TestReviewPackRefusesExistingFile`, `TestReviewPackRefusesDanglingLink`,
+  `TestReviewPackConcurrentCreateRace`, `TestCoordCloneSignalCleanup`,
+  `TestCoordCloneBuildMode`, and `TestCoordCloneBuildDirty`.
+
+## L-092: Keep staleness inputs, symlink/pin refusal tests, and spec citations in lockstep
+
+- Date: 2026-12-18.
+- Symptom: round 25 found four gaps (`F185`–`F188`): `board_stale()` in
+  `scripts/coord-clone.sh` omitted `go.mod` and `go.sum` while
+  `check_committed()` and `specs/00-gates.md` §3.14/`TC-239` watched all five
+  build inputs (`F185`); `specs/00-gates.md` (§3.2, `CODE-00-226`, `TC-181`)
+  and `L-091` omitted `TestReviewPackRefusesExistingFile` and
+  `TestReviewPackConcurrentCreateRace` and lacked a dangling-link test for
+  `[ -L "$out" ]` in `scripts/review-pack.sh` (`F186`);
+  `scripts/hooks/pre-commit.sh` pin-mismatch and timeout paths lacked tests
+  under `^TestPreCommit` (`F187`); and `scripts/hooks/pre-push.sh`
+  pin-mismatch, `run_limited` timeout, and post-Tier-2 checkout/HEAD checks
+  lacked tests under `^TestPrePush` (`F188`).
+- Cause: `board_stale()` drifted from `check_committed()` and dropped
+  `go.mod`/`go.sum`; round 24 added refusal tests in
+  `internal/gate/review_pack_test.go` without testing dangling links or naming
+  every test in `specs/00-gates.md` and `L-091`; and refusal, timeout, and
+  post-Tier-2 checkout/HEAD branches in both Git hooks lacked tests matching
+  the `scripts/hookmut.map` prefixes (`^TestPreCommit`, `^TestPrePush`).
+- Fix: added `go.mod` and `go.sum` checks to `board_stale()` in
+  `scripts/coord-clone.sh` and covered both in `TestCoordCloneBuildMode`
+  (`internal/gate/coord_build_test.go`); added
+  `TestReviewPackRefusesDanglingLink` (`internal/gate/review_pack_test.go`)
+  and listed all five exact `review-pack.sh` test names in `specs/00-gates.md`
+  (§3.2, `CODE-00-226`, `TC-181`) plus the four `F182` regression tests in
+  `L-091`; added `TestPreCommitPinAndTimeoutRefusals`
+  (`internal/gate/hook_test.go`) for `scripts/hooks/pre-commit.sh`; and added
+  `TestPrePushRefusalsAndTimeouts` (`internal/gate/prepush_tier2_test.go`) for
+  `scripts/hooks/pre-push.sh`.
+- Lesson: keep `board_stale()` and `check_committed()` watching the exact same
+  build-input list (including `go.mod` and `go.sum`); test every refusal path
+  (dangling symlinks, pin mismatches, timeouts, and post-Tier-2 checkout/HEAD
+  checks) under the exact hook test prefix (`^TestPreCommit`, `^TestPrePush`);
+  and cite every exact test name verbatim in both `specs/00-gates.md` and
+  `docs/lessons.md`.
+- Test: `TestCoordCloneBuildMode` (`internal/gate/coord_build_test.go`),
+  `TestReviewPackRefusesExistingFile` (`internal/gate/review_pack_test.go`),
+  `TestReviewPackRefusesDanglingLink` (`internal/gate/review_pack_test.go`),
+  `TestReviewPackConcurrentCreateRace` (`internal/gate/review_pack_test.go`),
+  `TestPreCommitPinAndTimeoutRefusals` (`internal/gate/hook_test.go`), and
+  `TestPrePushRefusalsAndTimeouts` (`internal/gate/prepush_tier2_test.go`).
+- Repeated: `L-027` (stale spec citations and sibling check lists drifting),
+  `L-076` (hook refusal/timeout paths missing tests under `scripts/hookmut.map`
+  filters), `L-085` (untested refusal and error branches), and `L-091`
+  (`scripts/coord-clone.sh` build-input checks and `scripts/review-pack.sh`
+  refusal coverage).
+- Escalated: per `L-010`, `board_stale()` and `check_committed()` in
+  `scripts/coord-clone.sh` must watch the same full build-input list
+  (including `go.mod` and `go.sum`), every `[ -L ... ]` guard must ship a
+  dangling-link test, every pin-mismatch, timeout, and post-Tier-2
+  checkout/HEAD guard in `scripts/hooks/pre-commit.sh` and
+  `scripts/hooks/pre-push.sh` must be tested under `^TestPreCommit` and
+  `^TestPrePush`, and every regression test name must be listed verbatim in
+  `specs/00-gates.md` and `docs/lessons.md`, pinned by
+  `TestCoordCloneBuildMode` (`internal/gate/coord_build_test.go`),
+  `TestReviewPackRefusesExistingFile` (`internal/gate/review_pack_test.go`),
+  `TestReviewPackRefusesDanglingLink` (`internal/gate/review_pack_test.go`),
+  `TestReviewPackConcurrentCreateRace` (`internal/gate/review_pack_test.go`),
+  `TestPreCommitPinAndTimeoutRefusals` (`internal/gate/hook_test.go`), and
+  `TestPrePushRefusalsAndTimeouts` (`internal/gate/prepush_tier2_test.go`).
+
+## L-093: Reuse new test helpers in sibling tests and kill every hook-mutation operator
+
+- Date: 2026-12-18.
+- Symptom: round 26 found four gaps (`F189`–`F192`):
+  `TestPrePushWatchNotPinned` (`internal/gate/prepush_tier2_test.go`)
+  duplicated `corruptPin` and `assertPrePushFail`
+  (`internal/gate/prepush_tier2_test.go`), `TestPrePushTier2BadOuterSeconds`
+  (`internal/gate/prepush_tier2_test.go`) duplicated `assertPrePushFail`, and
+  `TestCommitMsgHookTimeout` (`internal/gate/freeze_hook_test.go`),
+  `TestPreCommitPinAndTimeoutRefusals` (`internal/gate/hook_test.go`), and
+  `TestPrePushRefusalsAndTimeouts` (`internal/gate/prepush_tier2_test.go`)
+  repeated the same fake GNU `timeout` stub (`F189`);
+  `scripts/hooks/pre-commit.sh` exit-0 and non-timeout exit-code propagation
+  (lines 82-87) lacked tests under `^TestPreCommit` (`F190`);
+  `scripts/tier2.sh:11` WSL env refusal (`WSL_DISTRO_NAME`, `WSL_INTEROP`)
+  lacked tests under `^TestTier2` (`F191`); and `scripts/tier2.sh:24`
+  empty-stdout `realpath` handling plus `scripts/tier2.sh:171` `STAMP_OUT=x`
+  `"below the floor"` checks left surviving `||`/`&&` mutants (`F192`).
+- Cause: new test helpers were added without sweeping sibling tests in the
+  same file; hook and Tier-2 test suites omitted happy-path exit propagation
+  and WSL refusal checks under `scripts/hookmut.map` prefixes
+  (`^TestPreCommit`, `^TestTier2`); and compound `||`/`&&` guards only
+  exercised one side of each boolean operator.
+- Fix: refactored `TestPrePushWatchNotPinned` to call `corruptPin` and
+  `assertPrePushFail` (`internal/gate/prepush_tier2_test.go`), refactored
+  `TestPrePushTier2BadOuterSeconds` to call `assertPrePushFail`
+  (`internal/gate/prepush_tier2_test.go`), and shared `fakeGNUTimeout`
+  (`internal/gate/freeze_hook_test.go`) across `TestCommitMsgHookTimeout`
+  (`internal/gate/freeze_hook_test.go`), `TestPreCommitPinAndTimeoutRefusals`
+  (`internal/gate/hook_test.go`), and `TestPrePushRefusalsAndTimeouts`
+  (`internal/gate/prepush_tier2_test.go`); added
+  `TestPreCommitPassAndExitCode` (`internal/gate/hook_test.go`) for
+  `scripts/hooks/pre-commit.sh` lines 82-87; added `TestTier2RefusesWSL`
+  (`internal/gate/tier2_stamp_flow_test.go`) for `scripts/tier2.sh:11`; and
+  strengthened `TestTier2CacheRealPathFailure`
+  (`internal/gate/tier2_run_test.go`) and `TestTier2StampSkipsAndWrites`
+  (`internal/gate/tier2_tree_test.go`) to kill the `||`/`&&` mutants at
+  `scripts/tier2.sh:24` and `scripts/tier2.sh:171`.
+- Lesson: when adding a shared test helper, refactor sibling tests in the
+  same change so copies never linger; test every exit-code, WSL refusal, and
+  compound `||`/`&&` branch under its `scripts/hookmut.map` prefix
+  (`^TestPreCommit`, `^TestTier2`) so no hook mutant survives.
+- Test: `TestPrePushWatchNotPinned` (`internal/gate/prepush_tier2_test.go`),
+  `TestPrePushTier2BadOuterSeconds` (`internal/gate/prepush_tier2_test.go`),
+  `TestCommitMsgHookTimeout` (`internal/gate/freeze_hook_test.go`),
+  `TestPreCommitPinAndTimeoutRefusals` (`internal/gate/hook_test.go`),
+  `TestPrePushRefusalsAndTimeouts` (`internal/gate/prepush_tier2_test.go`),
+  `TestPreCommitPassAndExitCode` (`internal/gate/hook_test.go`),
+  `TestTier2RefusesWSL` (`internal/gate/tier2_stamp_flow_test.go`),
+  `TestTier2CacheRealPathFailure` (`internal/gate/tier2_run_test.go`), and
+  `TestTier2StampSkipsAndWrites` (`internal/gate/tier2_tree_test.go`).
+- Repeated: `L-076` (hook paths missing tests under `scripts/hookmut.map`
+  filters), `L-085` (untested refusal and error branches), and `L-092`
+  (missing hook tests under `^TestPreCommit` and `^TestPrePush`).
+- Escalated: per `L-010`, adding a test helper must include a sibling-test
+  reuse pass, and every exit-code, WSL refusal, and compound `||`/`&&` guard
+  in `scripts/hooks/pre-commit.sh` and `scripts/tier2.sh` must be covered
+  under `^TestPreCommit` and `^TestTier2`, pinned by
+  `TestPrePushWatchNotPinned` (`internal/gate/prepush_tier2_test.go`),
+  `TestPrePushTier2BadOuterSeconds` (`internal/gate/prepush_tier2_test.go`),
+  `TestCommitMsgHookTimeout` (`internal/gate/freeze_hook_test.go`),
+  `TestPreCommitPinAndTimeoutRefusals` (`internal/gate/hook_test.go`),
+  `TestPrePushRefusalsAndTimeouts` (`internal/gate/prepush_tier2_test.go`),
+  `TestPreCommitPassAndExitCode` (`internal/gate/hook_test.go`),
+  `TestTier2RefusesWSL` (`internal/gate/tier2_stamp_flow_test.go`),
+  `TestTier2CacheRealPathFailure` (`internal/gate/tier2_run_test.go`), and
+  `TestTier2StampSkipsAndWrites` (`internal/gate/tier2_tree_test.go`).
+
+## L-094: Check every helper path and caller name in lesson entries against the code
+
+- Date: 2026-12-18.
+- Symptom: round 27 found `L-093` (`docs/lessons.md`) conflating the callers
+  and file locations of `corruptPin`, `assertPrePushFail`, and
+  `fakeGNUTimeout` (`F193`, `consistency-review` and `tech-debt-review`).
+- Cause: two separate test-helper cleanups in round 26 were merged into one
+  sentence in `L-093` without checking each helper's exact file and callers.
+- Fix: split `L-093` so `TestPrePushWatchNotPinned` calls `corruptPin` and
+  `assertPrePushFail` (`internal/gate/prepush_tier2_test.go`),
+  `TestPrePushTier2BadOuterSeconds` calls `assertPrePushFail`
+  (`internal/gate/prepush_tier2_test.go`), and `fakeGNUTimeout`
+  (`internal/gate/freeze_hook_test.go`) lists its three callers
+  `TestCommitMsgHookTimeout` (`internal/gate/freeze_hook_test.go`),
+  `TestPreCommitPinAndTimeoutRefusals` (`internal/gate/hook_test.go`), and
+  `TestPrePushRefusalsAndTimeouts` (`internal/gate/prepush_tier2_test.go`).
+- Lesson: verify every helper name, defining file, and calling test in
+  `docs/lessons.md` directly against the changed files before freezing a tree.
+- Test: `TestPrePushWatchNotPinned` (`internal/gate/prepush_tier2_test.go`),
+  `TestPrePushTier2BadOuterSeconds` (`internal/gate/prepush_tier2_test.go`),
+  `TestCommitMsgHookTimeout` (`internal/gate/freeze_hook_test.go`),
+  `TestPreCommitPinAndTimeoutRefusals` (`internal/gate/hook_test.go`), and
+  `TestPrePushRefusalsAndTimeouts` (`internal/gate/prepush_tier2_test.go`).
+- Repeated: `L-027` (stale or inaccurate doc reference) and `L-092`
+  (imprecise test citations in `docs/lessons.md`).
+- Escalated: per `L-010`, every new `docs/lessons.md` entry must name each
+  helper's exact defining file and exact calling test functions, pinned by
+  `TestPrePushWatchNotPinned` (`internal/gate/prepush_tier2_test.go`),
+  `TestPrePushTier2BadOuterSeconds` (`internal/gate/prepush_tier2_test.go`),
+  `TestCommitMsgHookTimeout` (`internal/gate/freeze_hook_test.go`),
+  `TestPreCommitPinAndTimeoutRefusals` (`internal/gate/hook_test.go`), and
+  `TestPrePushRefusalsAndTimeouts` (`internal/gate/prepush_tier2_test.go`).
+
+## L-095: Test every guard disjunct, self-cited trace row, and Entries spec-path fallback
+
+- Date: 2026-12-18.
+- Symptom: round 28 found three untested branches (`F194`–`F196`):
+  `internal/gate/docs_run.go:138` (`docsSafe`) only had tests for
+  `r.Sensitive`, leaving the `secretText(s)` branch untested when
+  `r.Sensitive` is `nil` (`F194`); `internal/gate/spec_trace.go:130`
+  (`uncitedTests`) skipped uncited `TC-` rows naming `REQ-`, while existing
+  fixtures only used `TC-` rows already cited in §8 (`F195`); and
+  `internal/gate/skill_scope.go:267` (`specReadPaths`) left its `idx.Entries`
+  spec-path loop and empty known-change `[]string{}` return untested
+  (`F196`).
+- Cause: tests only drove the non-`nil` `r.Sensitive` side of `docsSafe`,
+  trace fixtures always cited every `TC-` row in §8 instead of using a
+  self-cited row naming `REQ-`, and spec-depth tests never hit the
+  `idx.Entries` fallback loop or the empty known-change return.
+- Fix: added a `nil`-`Sensitive` `secretText` case in
+  `TestDocsOutputRedacted` (`internal/gate/checks_docs_test.go`) for `F194`;
+  added `TestSpecTraceSelfCitedTC` (`internal/gate/spec_trace_test.go`) for
+  `F195`; and added both the `idx.Entries` spec-path loop case and the empty
+  known-change `[]string{}` case to `TestNeededPathsSpecDepth`
+  (`internal/gate/skill_paths_test.go`) for `F196`.
+- Lesson: test each side of a compound guard on its own (including when the
+  first check is `nil`), include trace fixtures with uncited `TC-` rows
+  naming `REQ-`, and cover fallback loops (`idx.Entries`) plus empty-slice
+  (`[]string{}`) returns in path resolvers.
+- Test: `TestDocsOutputRedacted` (`internal/gate/checks_docs_test.go`),
+  `TestSpecTraceSelfCitedTC` (`internal/gate/spec_trace_test.go`), and
+  `TestNeededPathsSpecDepth` (`internal/gate/skill_paths_test.go`).
+- Repeated: `L-085` (untested refusal and error branches) and `L-093`
+  (compound guards exercised on only one side).
+- Escalated: per `L-010`, every compound safety guard (including `docsSafe`
+  when `r.Sensitive` is `nil`), every uncited `TC-` trace row naming `REQ-`
+  (`uncitedTests`), and every fallback loop and empty-slice return in
+  `specReadPaths` (`idx.Entries` and `[]string{}`) must carry a direct unit
+  test, pinned by `TestDocsOutputRedacted`
+  (`internal/gate/checks_docs_test.go`), `TestSpecTraceSelfCitedTC`
+  (`internal/gate/spec_trace_test.go`), and `TestNeededPathsSpecDepth`
+  (`internal/gate/skill_paths_test.go`).
+
+## L-096: Filter equivalent and OS-unreachable shell mutants and close Tier 2/watchdog test gaps
+
+- Date: 2026-12-18.
+- Symptom: round 29 found two gaps (`F197`–`F198`). First,
+  `TestTier2SignalStopsHeartbeatAndCleansWork`
+  (`internal/gate/tier2_run_test.go`) did not verify that `$SHARDS` stopped
+  on `INT`/`TERM`/`HUP`, and `^TestTier2` never reached `scripts/tier2.sh`
+  `gotest` failure or empty `go tool cover` output (`F197`). Second,
+  `scripts/heavy-hookmut.sh` emitted equivalent `|| true`/`|| :` guards,
+  inline `|| exit 0|1` exit-flips, and Linux-unreachable `cygpath` mutants,
+  while `scripts/watch-run.sh` lacked a Linux non-`own_group` test, stderr
+  self-feed check, and `stopping=1` signal test (`F198`).
+- Cause: the signal test only checked heartbeat and cleanup, leaving child
+  `$SHARD_PID` termination unverified, and `^TestTier2` missed error exits in
+  `scripts/tier2.sh`. In addition, the shell mutation tool changed harmless
+  fallback guards (equivalent mutants, like changing a backup latch that has
+  the same result) and Windows-only `cygpath` lines unreachable on Linux,
+  while watchdog tests omitted non-`own_group`, stderr, and `stopping=1`
+  signal paths.
+- Fix: updated `TestTier2SignalStopsHeartbeatAndCleansWork`
+  (`internal/gate/tier2_run_test.go`) to check `$SHARD_PID` stopped, and
+  added `TestTier2GotestEmptyCoverAndStampFail`
+  (`internal/gate/tier2_stamp_flow_test.go`) for `F197`. Added
+  equivalent/OS-unreachable filtering in `scripts/heavy-hookmut.sh`,
+  `TestHookMutSkipsEquivalentMutants`
+  (`internal/gate/heavy_scan_extra_test.go`), a stderr check in
+  `TestWatchRunRefusesSelfFeedAndClosedInput`
+  (`internal/gate/watch_run_test.go`), plus `TestWatchRunNoSetsidFallback`
+  (`internal/gate/watch_extend_test.go`) and
+  `TestWatchRunSignalDuringGiveUp` (`internal/gate/watch_extend_test.go`)
+  for `F198`.
+- Lesson: test every child-process stop, error exit, stderr check, and
+  signal guard directly, and skip equivalent or OS-unreachable mutants so
+  test noise does not hide real gaps. For example, changing a Windows-only
+  `cygpath` check during a Linux test run is like testing a snowplow in
+  summer: it can never trigger there.
+- Test: `TestTier2SignalStopsHeartbeatAndCleansWork`
+  (`internal/gate/tier2_run_test.go`),
+  `TestTier2GotestEmptyCoverAndStampFail`
+  (`internal/gate/tier2_stamp_flow_test.go`),
+  `TestHookMutSkipsEquivalentMutants`
+  (`internal/gate/heavy_scan_extra_test.go`),
+  `TestWatchRunRefusesSelfFeedAndClosedInput`
+  (`internal/gate/watch_run_test.go`), `TestWatchRunNoSetsidFallback`
+  (`internal/gate/watch_extend_test.go`), and
+  `TestWatchRunSignalDuringGiveUp` (`internal/gate/watch_extend_test.go`).
+- Repeated: `L-085` (untested refusal and error branches).
+- Escalated: per `L-010`, every Tier 2 stop/error path (`$SHARD_PID` on
+  `INT`/`TERM`/`HUP`, `gotest` failure, empty `go tool cover`), every
+  `scripts/heavy-hookmut.sh` equivalent/OS-unreachable mutant filter, and
+  every `scripts/watch-run.sh` fallback/stderr/`stopping=1` branch must have
+  a direct test, pinned by `TestTier2SignalStopsHeartbeatAndCleansWork`
+  (`internal/gate/tier2_run_test.go`),
+  `TestTier2GotestEmptyCoverAndStampFail`
+  (`internal/gate/tier2_stamp_flow_test.go`),
+  `TestHookMutSkipsEquivalentMutants`
+  (`internal/gate/heavy_scan_extra_test.go`),
+  `TestWatchRunRefusesSelfFeedAndClosedInput`
+  (`internal/gate/watch_run_test.go`), `TestWatchRunNoSetsidFallback`
+  (`internal/gate/watch_extend_test.go`), and
+  `TestWatchRunSignalDuringGiveUp` (`internal/gate/watch_extend_test.go`).
+
+## L-097: Use #!/bin/bash on PATH test stand-ins and kill Tier 2/watchdog cleanup mutants
+
+- Date: 2026-12-18.
+- Symptom: round 30 found three gaps (`F199`–`F201`). First,
+  `scripts/watch-run.sh` left surviving mutants on lines 142, 147, 169,
+  211, 260, and 327 under `^TestWatchRun` (`F199`). Second,
+  `scripts/tier2.sh:74` `[ -n "$TSTAGE" ]` cleanup guard was never
+  exercised non-empty under `^TestTier2` (`F200`). Third, `fakePinGit` and
+  `fakeSleepBinBody` (`internal/gate/commitmsg_hook_test.go`),
+  `fakeGhSyncScript` and `goStub` (`internal/gate/review_sync_test.go`),
+  and `testReviewPackFailingGo` and `TestReviewPackConcurrentCreateRace`
+  (`internal/gate/review_pack_test.go`) used `#!/usr/bin/env bash` on
+  `PATH` test stand-ins (`F201`).
+- Cause: `scripts/watch-run.sh` held dead compound guards at lines 142,
+  211, and 260 alongside untested freeze-tree growth, self-PID guard, and
+  early-orphan poll paths. In `scripts/tier2.sh`, tests never interrupted
+  a run while `$TSTAGE` was non-empty. The test stand-ins repeated `L-053`
+  by looking up `bash` on a custom `PATH` via `#!/usr/bin/env bash`.
+- Fix: converted dead compound guards at lines 142, 211, and 260 in
+  `scripts/watch-run.sh` to nested or plain `if` checks and added
+  `TestWatchRunFreezeTreeGrowthAndSelfGuard` and
+  `TestWatchRunPoll1RecordsEarlyOrphan` in
+  `internal/gate/watch_extend_test.go` (`F199`). Added
+  `TestTier2TimesStageSignalCleanup` in
+  `internal/gate/tier2_stamp_flow_test.go` (`F200`). Switched all listed
+  `PATH` test stand-ins in `internal/gate/commitmsg_hook_test.go`,
+  `internal/gate/review_sync_test.go`, and
+  `internal/gate/review_pack_test.go` from `#!/usr/bin/env bash` to
+  `#!/bin/bash` (`F201`).
+- Lesson: always start `PATH` test stand-ins with `#!/bin/bash`, test
+  cleanup guards while temp stage files exist, and split or test every
+  branch of a compound shell guard. For example, using
+  `#!/usr/bin/env bash` in a fake `PATH` test is like asking a borrowed
+  directory for directions to itself: it fails when `PATH` is narrowed.
+- Test: `TestWatchRunFreezeTreeGrowthAndSelfGuard` and
+  `TestWatchRunPoll1RecordsEarlyOrphan`
+  (`internal/gate/watch_extend_test.go`),
+  `TestTier2TimesStageSignalCleanup`
+  (`internal/gate/tier2_stamp_flow_test.go`),
+  `TestHookAndPinScriptsSignalCleanup`
+  (`internal/gate/commitmsg_hook_test.go`, `commit-msg` subtest),
+  `TestReviewSyncSignalCleanup` (`internal/gate/review_sync_test.go`),
+  and `TestReviewPackPartialFailureAndSignalCleanup` and
+  `TestReviewPackConcurrentCreateRace`
+  (`internal/gate/review_pack_test.go`).
+- Repeated: `L-053` (`#!/usr/bin/env bash` on `PATH` stand-ins) and
+  `L-085` (untested cleanup and branch guards).
+- Escalated: per `L-010`, every `PATH` test stand-in must use
+  `#!/bin/bash`, and every watchdog/Tier 2 cleanup and guard branch must
+  carry a direct unit test, pinned by
+  `TestWatchRunFreezeTreeGrowthAndSelfGuard`,
+  `TestWatchRunPoll1RecordsEarlyOrphan`,
+  `TestTier2TimesStageSignalCleanup`,
+  `TestHookAndPinScriptsSignalCleanup` (`commit-msg` subtest),
+  `TestReviewSyncSignalCleanup`,
+  `TestReviewPackPartialFailureAndSignalCleanup`, and
+  `TestReviewPackConcurrentCreateRace`.
+
+## L-098: Verify stuck-copier kill before closing the pipe and check every lesson test name
+
+- Date: 2026-12-18.
+- Symptom: round 31 found two gaps (`F202`–`F203`). First,
+  `TestWatchRunStuckReaderKeepsLimits` (`internal/gate/watch_run_test.go`)
+  killed the sleeping pipe reader before checking whether
+  `scripts/watch-run.sh` `finish_copier` (`scripts/watch-run.sh:210`)
+  killed the stuck `tail` copier (`F202`). Second, `L-097` in
+  `docs/lessons.md` cited nonexistent `TestCommitMsgHookSignalCleanup` and
+  omitted `TestReviewPackPartialFailureAndSignalCleanup` (`F203`).
+- Cause: closing the sleeping reader early hid whether `finish_copier`
+  actually stopped the stuck `tail` copier PID on its own. For `L-097`,
+  the lesson recorded a guessed test name without checking the exact
+  top-level `Test...` identifier in the source file.
+- Fix: added a `bin/tail` (`#!/bin/bash`) PID check in
+  `TestWatchRunStuckReaderKeepsLimits` (`internal/gate/watch_run_test.go`)
+  asserting `! kill -0 "$tp"` before killing the reader (`124 0`) (`F202`).
+  In `L-097`, replaced `TestCommitMsgHookSignalCleanup` with
+  `TestHookAndPinScriptsSignalCleanup`
+  (`internal/gate/commitmsg_hook_test.go`, `commit-msg` subtest) and added
+  `TestReviewPackPartialFailureAndSignalCleanup`
+  (`internal/gate/review_pack_test.go`) (`F203`).
+- Lesson: verify a stuck helper process is dead before tearing down the
+  pipe that holds it, and check every test name verbatim in its file
+  before citing it in a lesson. For example, assuming a valve shut off
+  only after you cut the pipe tells you nothing about the valve: you have
+  to check while the pipe is still connected.
+- Test: `TestWatchRunStuckReaderKeepsLimits`
+  (`internal/gate/watch_run_test.go`) and
+  `TestHookAndPinScriptsSignalCleanup`
+  (`internal/gate/commitmsg_hook_test.go`).
+- Repeated: `L-085` (untested failure path) and `L-094` (wrong test/caller
+  name in lessons).
+- Escalated: per `L-010`, every stuck-copier kill must be verified before
+  closing its pipe, and every lesson test name must be verified verbatim
+  in its file, pinned by `TestWatchRunStuckReaderKeepsLimits`
+  (`internal/gate/watch_run_test.go`) and
+  `TestHookAndPinScriptsSignalCleanup`
+  (`internal/gate/commitmsg_hook_test.go`).
+
+## L-099: Reuse gate helpers, test mixed-case branches, and pair spec prose
+
+- Date: 2026-12-18.
+- Symptom: round 32 canary reviews found missing branch tests for
+  `scripts/review-pack.sh:74-82` (`jit-tests-review`), duplicate helpers
+  including `watchRunSource`, inline repo reads/script paths, and duplicated
+  predicates (`reuse-before-build`), plus missing §3.4/§3.12 design blocks
+  and `REQ-00-141`..`163` BDD scenarios in `specs/00-gates.md`
+  (`spec-depth-review`).
+- Cause: fix commits added a mixed-case `SPECS/` branch and helper
+  predicates (`review-pack.sh`, `workflows.go`, `workflow_rules.go`) while
+  leaving single-line test wrappers and local file reads behind, and
+  expanded §8 and TC tables ahead of §3.4, §3.12, and §6 prose.
+- Fix: added `TestReviewPackMixedCaseSpecsManifest` and
+  `TestReviewPackMissingExtractedSpecFails` in
+  `internal/gate/review_pack_specs_test.go` (mapped as `CODE-00-354`);
+  removed `watchRunSource` (`watch_extend_test.go`) and `readLive`
+  (`counts_test.go`); reused `IsShell`, `compactYAML`, `isWorkflowPath`,
+  `isHex64`, `repoScript`, and `readRepoFile` across `internal/gate`;
+  added §3.4/§3.12 design blocks, `CODE-00-354`, and `BDD-54`..`BDD-66` in
+  `specs/00-gates.md`; and updated `tree_of()` in `scripts/watch-run.sh`
+  to exclude `self` (`$$`) children (`if ($2 != self)`) so
+  `watch-run.sh` never stops its own `<(tree_of ...)` subshell on
+  `SIGSTOP`.
+- Lesson: reuse existing helpers instead of wrapping `readRepoFile` or
+  joining `../..`, test mixed-case and missing-output shell branches with
+  NTFS-safe fixtures, and pair every `REQ-00-*` row with §3 design detail
+  and §6 BDD scenarios. For example, wrapping `readRepoFile` in a new
+  one-line helper is like taping a second handle onto a hammer that already
+  has one.
+- Test: `TestReviewPackMixedCaseSpecsManifest`,
+  `TestReviewPackMissingExtractedSpecFails`
+  (`internal/gate/review_pack_specs_test.go`), and
+  `TestWatchRunFreezeTreeGrowthAndSelfGuard`
+  (`internal/gate/watch_extend_test.go`).
+- Repeated: `L-085` (untested shell failure/branch paths) and `L-097`
+  (missed helper reuse and sibling cleanup across files).
+- Escalated: per `L-010`, every new `REQ-00-*` rule must ship with §3
+  design blocks and §6 BDD scenarios, every mixed-case and missing-output
+  shell branch must be tested with NTFS-safe fixtures, and every caller
+  must reuse `IsShell`, `compactYAML`, `isWorkflowPath`, `isHex64`,
+  `repoScript`, and `readRepoFile`, pinned by
+  `TestReviewPackMixedCaseSpecsManifest`
+  (`internal/gate/review_pack_specs_test.go`) and
+  `TestReviewPackMissingExtractedSpecFails`
+  (`internal/gate/review_pack_specs_test.go`).
+
+## L-100: Keep helper literals single-source and pair every REQ with §3 depth
+
+- Date: 2026-12-18.
+- Symptom: round 33 canary reviews flagged variable name `tmp` in
+  `writeAtomic` (`internal/gate/receipt.go:241`, `best-practices-review`),
+  stale A1A9 unconditional skill wording in `specs/00-gates.md:988`
+  (`documentation-review`), missing §3.4 design block for `REQ-00-148`
+  (`spec-depth-review`), and duplicated 6-file repo setup between
+  `reviewPackRepo` (`internal/gate/review_pack_test.go`) and
+  `TestReviewPackMixedCaseSpecsManifest`
+  (`internal/gate/review_pack_specs_test.go`, `tech-debt-review`).
+- Cause: adding a new test file copied an existing setup helper rather than
+  parameterizing `reviewPackRepoWithSpecs`, and earlier doc updates left
+  one A1A9 sentence and `REQ-00-148` §3 prose unexpanded.
+- Fix: renamed `tmp` to `stagePath` in `internal/gate/receipt.go`;
+  parameterized `reviewPackRepoWithSpecs` using `stubGateMain` across
+  `internal/gate/review_pack_test.go` and
+  `internal/gate/review_pack_specs_test.go`; updated `specs/00-gates.md`
+  lines 988-993 for the 6 builders, 14 canaries, and scoped reviewers;
+  and added **Local workflow use (REQ-00-148)** plus Repair messages and
+  examples in §3.4.
+- Lesson: share setup fixtures across sibling test files instead of
+  copying them, avoid generic `tmp` variable names, and check every
+  `REQ-00-*` row has its own §3 design block. For example, keeping two
+  copies of a test setup means fixing a stub bug twice instead of once.
+- Test: `TestReviewPackMixedCaseSpecsManifest` and
+  `TestReviewPackMissingExtractedSpecFails`
+  (`internal/gate/review_pack_specs_test.go`).
+- Repeated: `L-097` (generic variable naming and duplicated helper
+  patterns) and `L-099` (missing §3 design block for an existing
+  `REQ-00-*` row).
+- Escalated: per `L-010`, sibling test files in package `gate` must share
+  parameterized repo builders (`reviewPackRepoWithSpecs`) and keep `tmp`
+  out of local variable names, pinned by
+  `TestReviewPackMixedCaseSpecsManifest`
+  (`internal/gate/review_pack_specs_test.go`).
+
+## L-101: Sweep siblings for naming, shared helpers, live guards, and §3
+
+- Date: 2026-12-18.
+- Symptom: round 34 canary reviews flagged remaining `tmp` variables across
+  `internal/coord/store.go`, `internal/gate/objects.go`,
+  `internal/gate/tree.go`, `freeze_hook_test.go`,
+  `gatesh_nocompile_test.go`, and `hook_bare_e2e_test.go`, inline
+  `filepath.Abs` in `hook_bare_e2e_test.go`, `treeRE` duplicating
+  `validToken` in `internal/coord`, duplicate `makeCloneLink` helpers
+  alongside `makeDirLink` (`review_pack_test.go`, `cache_clone_*_test.go`,
+  `cache_audit_test.go`), missing live sentinel survival check for `tree_of`
+  `if ($2 != self)` (`scripts/watch-run.sh:108`), and missing
+  §3.2/§3.4/§3.8/§3.12 design detail for `REQ-00-164`, `REQ-00-147`,
+  `REQ-00-157`, and `REQ-00-151` in `specs/00-gates.md`.
+- Cause: prior cleanups fixed one file at a time without sweeping sibling
+  files for `tmp` names, duplicated link/hex/path helpers, or matching §3
+  design blocks, and the `tree_of` self-guard lacked a live child check.
+- Fix: renamed all remaining `tmp` variables to descriptive names (`stagePath`,
+  `headIdx`, `fullIdx`, `blobIdx`, `scratchDir`, `cacheTmpDir`, `sandboxDir`),
+  reused `repoScript` in `hook_bare_e2e_test.go`, consolidated `isHex64` in
+  `internal/coord`, consolidated `makeDirLink` and removed
+  `cache_clone_linux_test.go` / `cache_clone_windows_test.go` plus
+  `CODE-00-070`/`072`, added a live `sleep 300` sentinel survival check under
+  `wpid` in `TestWatchRunFreezeTreeGrowthAndSelfGuard`, and expanded
+  §3.2/§3.4/§3.8/§3.12 plus `SRC-00-386` in `specs/00-gates.md`.
+- Lesson: sweep the whole package for variable naming, shared helpers, and
+  missing §3 prose in one pass, and verify process-tree guards against a live
+  child sentinel instead of static matching alone. For example, checking only
+  one door lock while leaving the side gate unlatched still lets the same
+  problem walk back in.
+- Test: `TestWatchRunFreezeTreeGrowthAndSelfGuard`,
+  `TestPrePushFreezeTimeoutArgs`, `TestGateShRefusesTrackedCache`,
+  `TestReviewPackRefusesDanglingLink`, `TestCacheDirCloneLink`, and
+  `TestCacheCountsBuckOutAndNodeModules`.
+- Repeated: `L-099` (missing §3 design detail for existing `REQ-00-*` rules
+  and missed helper reuse) and `L-100` (remaining `tmp` local variable names
+  and duplicated test helpers across sibling files).
+- Escalated: per `L-010`, sweep every file in `internal/coord` and
+  `internal/gate` for `tmp` variables and duplicate helpers (`makeDirLink`,
+  `isHex64`, `repoScript`) before review, back shell process-tree guards
+  with live sentinel checks, and pair every `REQ-00-*` rule with §3 design
+  prose, pinned by `TestWatchRunFreezeTreeGrowthAndSelfGuard`,
+  `TestPrePushFreezeTimeoutArgs`, `TestGateShRefusesTrackedCache`,
+  `TestReviewPackRefusesDanglingLink`, `TestCacheDirCloneLink`, and
+  `TestCacheCountsBuckOutAndNodeModules`.
+
+## L-102: Quote exact gate messages, align protection rules, reuse readRepoFile, and fail closed
+
+- Date: 2026-12-18.
+- Symptom: round 35 canary reviews found four gaps: `specs/00-gates.md`
+  paraphrased `SpecDepth` (`internal/gate/spec_depth.go`) and
+  `checkDocsBinary` (`internal/gate/docs_tools.go`) error and Repair strings
+  instead of quoting them word for word; `specs/00-gates.md` and
+  `internal/coord/types.go` (`Protected`) blurred rulebook-protected rules
+  with coordinator-protected (`internal/coord/`, `cmd/lm-coord/`)
+  attribution; six `internal/gate/*_test.go` files (`heavy_e88_test.go`,
+  `round4_test.go`, `checkout_test.go`, `freeze_more_test.go`,
+  `lefthook2_test.go`, `lefthook_test.go`) still called
+  `os.ReadFile(filepath.Join("..", "..", ...))` instead of `readRepoFile`;
+  and the CI report fallback issue reopen in
+  `.github/workflows/push-checks.yml` and `.github/workflows/heavy.yml` used
+  `|| true` and `| head -1`, hiding failures instead of stopping on error.
+- Cause: spec messages and protection labels drifted from the Go code,
+  earlier helper sweeps missed six sibling `os.ReadFile(filepath.Join("..",
+  "..", ...))` callers in `internal/gate/*_test.go`, and the workflow
+  fallback steps ignored nonzero exit codes and truncated query output.
+- Fix: quoted the exact `SpecDepth` (`internal/gate/spec_depth.go`) and
+  `checkDocsBinary` (`internal/gate/docs_tools.go`) error and Repair strings
+  in `specs/00-gates.md`; aligned rulebook-protected vs
+  coordinator-protected (`internal/coord/`, `cmd/lm-coord/`) attribution in
+  `specs/00-gates.md` and `internal/coord/types.go` (`Protected`); replaced
+  all 6 remaining `os.ReadFile(filepath.Join("..", "..", ...))` callers in
+  `heavy_e88_test.go`, `round4_test.go`, `checkout_test.go`,
+  `freeze_more_test.go`, `lefthook2_test.go`, and `lefthook_test.go` with
+  `readRepoFile`; and updated the CI report fallback issue reopen in
+  `.github/workflows/push-checks.yml` and `.github/workflows/heavy.yml` to
+  fail closed (stop with an error on failure) without `|| true` or
+  `| head -1`.
+- Lesson: quote gate error and Repair strings word for word from code, keep
+  rulebook-protected and coordinator-protected ownership distinct, reuse
+  `readRepoFile` across all gate tests, and fail closed in CI fallback
+  steps. For example, adding `|| true` to a broken check is like pulling
+  the battery out of a smoke alarm so it stays quiet when smoke fills the
+  room.
+- Test: `TestHeavyWorkflowFallbacks`, `TestPushReportFallback`,
+  `TestHeavyReportCheckoutFullHistory`, `TestBDDMessagesMatchTheGate`,
+  `TestHooksDropGoDebug`, and `TestLefthookShippedPasses`.
+- Repeated: `L-099` (calling `os.ReadFile(filepath.Join("..", "..", ...))`
+  instead of reusing `readRepoFile`) and `L-101` (incomplete sibling sweeps
+  for shared helpers and `specs/00-gates.md` alignment).
+- Escalated: per `L-010`, sweep every `internal/gate/*_test.go` file for
+  `os.ReadFile(filepath.Join("..", "..", ...))` so every caller uses
+  `readRepoFile`, check `SpecDepth` and `checkDocsBinary` messages plus
+  rulebook-vs-coordinator `Protected` attribution in `specs/00-gates.md`,
+  and keep CI fallback issue-reopen steps free of `|| true` and `| head -1`,
+  pinned by `TestHeavyWorkflowFallbacks`, `TestPushReportFallback`,
+  `TestHeavyReportCheckoutFullHistory`, `TestBDDMessagesMatchTheGate`,
+  `TestHooksDropGoDebug`, and `TestLefthookShippedPasses`.
+
+## L-103: Deduplicate inline CI fallback issues and propagate `--vault` to Tier 2 stamp proofs
+
+- Date: 2026-12-18.
+- Symptom: two gaps remained across sibling workflows and board proof
+  wiring: (a) the inline CI report fallback blocks in
+  `.github/workflows/heavy.yml` and `.github/workflows/push-checks.yml`
+  could leave duplicate open `ci-failure` issues when two runs raced past
+  the empty `gh issue list` check before creating the fallback issue; and
+  (b) `lm-coord serve` accepted `--vault` for its token and state, yet
+  `stampProof` (`cmd/lm-coord/proof.go`) still called
+  `gate.VerifyTier2Tree`, which hardcoded the sibling `vaultPath(root)`
+  instead of checking the custom vault.
+- Cause: `scripts/heavy-report.sh` already had post-create lowest-issue
+  deduplication (keeping only the lowest-numbered issue when two runs
+  create duplicates at the same time), while the inline workflow fallback
+  steps in `.github/workflows/heavy.yml` and
+  `.github/workflows/push-checks.yml` did not repeat that check after
+  `gh issue create`. Separately, `stampProof` and
+  `internal/gate/tier2stamp.go` had no `*Vault` entry points accepting an
+  explicit `vault` folder, so `--vault` was dropped between `lm-coord serve`
+  and `gate.VerifyTier2Tree`.
+- Fix:
+  1. Added post-create lowest-issue deduplication to the inline fallback
+     steps in `.github/workflows/heavy.yml` and
+     `.github/workflows/push-checks.yml`: after `gh issue create`, extract
+     the created issue number, re-list `ci-failure` issues sorted by
+     number (`sort_by(.number)`), and if a lower-numbered issue exists,
+     close the higher duplicate with
+     `Duplicate of #$low (created concurrently).`, remove its `ci-failure`
+     label (`--remove-label ci-failure`), and comment on the lowest issue.
+  2. Added `VerifyTier2TreeVault` and `WriteTier2StampVault` in
+     `internal/gate/tier2stamp.go` (leaving `VerifyTier2Tree` and
+     `WriteTier2Stamp` calling them with `vaultPath(root)`), passed
+     `o.vault` from `lm-coord serve` (`cmd/lm-coord/main.go`) through
+     `stampProof` (`cmd/lm-coord/proof.go`) to `gate.VerifyTier2TreeVault`,
+     and updated `specs/00-gates.md` (§3.14 and `TC-276`).
+- Lesson: when fixing a race or wiring a path flag, update every inline
+  fallback copy and every helper boundary from CLI flag to check function,
+  and test the custom path without a default sibling folder present. For
+  example, changing a lock on the front door while leaving the side gate on
+  an old hardcoded key still fails when a visitor uses the side gate.
+- Test: `TestHeavyWorkflowFallbacks` (`internal/gate/heavy_workflow_test.go`),
+  `TestPushReportFallback` (`internal/gate/ci_report_test.go`), and
+  `TestServeDoneProofCustomVault` (`cmd/lm-coord/proof_test.go`).
+- Repeated: `L-102` (inline CI fallback steps in
+  `.github/workflows/heavy.yml` and `.github/workflows/push-checks.yml`
+  drifting from `scripts/heavy-report.sh`) and `L-013` / `L-101`
+  (leaving a sibling path or wrapper on a hardcoded default when
+  propagating a shared setting).
+- Escalated: per `L-010`, every inline CI fallback block must match
+  post-create lowest-issue deduplication, and every `lm-coord` flag
+  (`--vault`) must propagate end-to-end (`lm-coord serve` -> `stampProof`
+  -> `VerifyTier2TreeVault` / `WriteTier2StampVault`) with a non-default
+  custom-path test, pinned by `TestHeavyWorkflowFallbacks`,
+  `TestPushReportFallback`, and `TestServeDoneProofCustomVault`.
+
+## L-104: Run inline CI fallback scripts in bash tests and reopen closed deduplication winners
+
+- Date: 2026-12-18.
+- Symptom: Round 37 found two gaps in the inline CI fallback issue logic for
+  `.github/workflows/heavy.yml` and `.github/workflows/push-checks.yml`:
+  (a) `TestHeavyWorkflowFallbacks` and `TestPushReportFallback` only checked
+  the workflow YAML text with substring checks instead of running the
+  fallback scripts; and (b) during concurrent duplicate cleanup, if the
+  lowest-numbered `ci-failure` issue had already closed, the fallback did not
+  query `.state` and reopen that closed winner.
+- Cause: Workflow fallback tests relied on static YAML string matching, which
+  could not verify runtime shell behavior against `gh` responses, and the
+  concurrent duplicate cleanup query did not inspect `.state` to check
+  whether the lower-numbered winning issue was closed before commenting on it.
+- Fix:
+  1. Added shared bash execution tests (`extractFallbackScript`,
+     `runFallbackScript`, `checkWorkflowFallback`) against a fake `gh`
+     binary to run the inline fallback blocks in
+     `.github/workflows/heavy.yml` and `.github/workflows/push-checks.yml`,
+     covering both closed (`12 CLOSED`) and already-open (`12 OPEN`)
+     lower-numbered winners plus fail-closed reopen, close, and edit errors.
+  2. Updated the inline fallback concurrent duplicate cleanup in
+     `.github/workflows/heavy.yml` and `.github/workflows/push-checks.yml` to
+     query `.state` and reopen a closed lower-numbered winning issue.
+- Lesson: Static YAML substring checks do not prove an inline shell fallback
+  works at runtime, and concurrent issue cleanup must verify `.state` so a
+  closed winning issue is reopened instead of staying closed. For example,
+  reading a recipe on paper does not catch a broken stove, and forwarding
+  mail to an inbox without checking whether the door is unlocked leaves
+  letters outside.
+- Test: `TestHeavyWorkflowFallbacks` and `TestPushReportFallback`.
+- Repeated: `L-102` and `L-103` (inline CI fallback steps in
+  `.github/workflows/heavy.yml` and `.github/workflows/push-checks.yml`).
+- Escalated: per `L-010`, test inline CI fallback scripts by running them in
+  bash (`extractFallbackScript`, `runFallbackScript`, `checkWorkflowFallback`)
+  against a fake `gh` binary rather than YAML substring checks alone, and
+  query `.state` to reopen any closed lower-numbered winner during
+  concurrent duplicate cleanup, pinned by `TestHeavyWorkflowFallbacks` and
+  `TestPushReportFallback`.
