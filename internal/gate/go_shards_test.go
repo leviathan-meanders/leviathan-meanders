@@ -137,7 +137,8 @@ func runShards(t *testing.T, times string, args []string,
 // the shard coverage merges under one mode line (REQ-00-131). The
 // 90 s test gets its own shard. With 2 shards of 2 threads (6 cores),
 // the parallel TestB 60 weighs 30: TestC 40 and TestB take one shard
-// each, TestD 25 joins TestB (55), and the 1 s rest join TestC.
+// each, TestD 25 joins TestB (55), and the 1 s rest join TestC. Sub-
+// 0.01 s entries use the 0.01 s floor so TestA (0.05) pairs with TestF.
 func TestGoShardsPlanEveryTestOnce(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
@@ -146,7 +147,10 @@ func TestGoShardsPlanEveryTestOnce(t *testing.T) {
 	}{{"", "3", "8", nil}, {"TestA 90 S\nTestB 30 P\nbad line\n" +
 		"TestC x S\n", "3", "8", []string{"^(TestA)$"}},
 		{"TestB 60 P\nTestC 40 S\nTestD 25 S\n", "2", "6", []string{
-			"^(TestB|TestD)$", "^(TestC|TestA|TestE|TestF|TestG)$"}}} {
+			"^(TestB|TestD)$", "^(TestC|TestA|TestE|TestF|TestG)$"}},
+		{"TestA 0.05 S\nTestB 0 S\nTestC 0.01 P\nTestD 0 S\n" +
+			"TestE 0.025 S\nTestF 0 S\nTestG 0 S\n", "2", "6", []string{
+			"^(TestA|TestF)$", "^(TestE|TestB|TestC|TestD|TestG)$"}}} {
 		dir, out, code, runs := runShards(t, c.times, []string{"ev.json",
 			"cov.txt", "1m", c.shards}, "FAKE_NPROC="+c.nproc)
 		n, _ := strconv.Atoi(c.shards)
@@ -163,8 +167,7 @@ func TestGoShardsPlanEveryTestOnce(t *testing.T) {
 		for _, n := range []string{"TestA", "TestB", "TestC", "TestD",
 			"TestE", "TestF", "TestG", ".*"} {
 			if seen[n] != 1 {
-				t.Errorf("%q: %s ran %d times: %v", c.times, n, seen[n],
-					runs)
+				t.Errorf("%q: %s ran %d: %v", c.times, n, seen[n], runs)
 			}
 		}
 		cov, err := os.ReadFile(filepath.Join(dir, "cov.txt"))
@@ -185,15 +188,13 @@ func TestGoShardsPlanEveryTestOnce(t *testing.T) {
 // saves the times, and a bad shard count is refused before any test.
 func TestGoShardsFailAndRefuse(t *testing.T) {
 	t.Parallel()
-	for _, c := range [][2]string{{"TestB", "8"}, {".*", "8"},
-		{".*", "1"}} {
+	for _, c := range [][2]string{{"TestB", "8"}, {".*", "8"}, {".*", "1"}} {
 		dir, out, code, _ := runShards(t, "", []string{"ev.json", "",
 			"1m", "2"}, "FAIL_PAT="+c[0], "FAKE_NPROC="+c[1])
 		_, err := os.Stat(filepath.Join(dir, ".cache", "go-shards",
 			"times.txt"))
 		if code == 0 || err == nil {
-			t.Fatalf("fail %v: exit %d, times kept %v\n%s", c, code,
-				err == nil, out)
+			t.Fatalf("fail %v: %d kept=%v\n%s", c, code, err == nil, out)
 		}
 	}
 	dir, out, code, _ := runShards(t, "", []string{"ev.json", "", "1m"})
@@ -209,8 +210,7 @@ func TestGoShardsFailAndRefuse(t *testing.T) {
 			"1m", n})
 		if code != 64 || len(runs) != 0 ||
 			!strings.Contains(out, "bad shard count") {
-			t.Errorf("shards %q: exit %d runs %v\n%s", n, code, runs,
-				out)
+			t.Errorf("shards %q: %d %v\n%s", n, code, runs, out)
 		}
 	}
 }
@@ -299,24 +299,28 @@ func TestGoShardsNoOvercommit(t *testing.T) {
 	}
 }
 
-// TC-224: a shard pattern over 30000 characters fails before any test
-// runs, since Windows caps a command line at 32767 characters. When the
-// cores capped the shard count (3 asked, 2 cores give 1), the message
-// names the cap instead of asking for more shards.
+// TC-224: one gate shard (direct or core-capped) uses ^(Test|Fuzz|Example);
+// 2+ shards enforce the 30000-char limit and name any core cap.
 func TestGoShardsPatternTooLong(t *testing.T) {
 	t.Parallel()
+	for _, c := range [][2]string{{"1", "4"}, {"3", "2"}} {
+		_, out, code, runs := runShards(t, "", []string{"ev.json", "cov.txt",
+			"1m", c[0]}, "LONG_TESTS=300", "FAKE_NPROC="+c[1])
+		if code != 0 || len(runs) != 2 ||
+			!slices.Contains(runs, "^(Test|Fuzz|Example)") {
+			t.Fatalf("single %v: exit %d runs %v\n%s", c, code, runs, out)
+		}
+	}
 	for _, c := range []struct{ shards, nproc, want string }{
-		{"1", "8", "too long; raise the shard count."},
-		{"3", "2", "too long; the shard count is capped at 1 by the" +
-			" cores."},
+		{"2", "8", "too long; raise the shard count."},
+		{"3", "3",
+			"too long; the shard count is capped at 2 by the cores."},
 	} {
-		_, out, code, runs := runShards(t, "",
-			[]string{"ev.json", "", "1m", c.shards}, "LONG_TESTS=300",
-			"FAKE_NPROC="+c.nproc)
-		if code != 1 || len(runs) != 0 || !strings.Contains(out,
-			"SHARD FAIL: the test-name pattern is "+c.want) {
-			t.Fatalf("shards %s: exit %d runs %v\n%s", c.shards, code,
-				len(runs), out)
+		_, out, code, runs := runShards(t, "", []string{"ev.json", "",
+			"1m", c.shards}, "LONG_TESTS=600", "FAKE_NPROC="+c.nproc)
+		want := "SHARD FAIL: the test-name pattern is " + c.want
+		if code != 1 || len(runs) != 0 || !strings.Contains(out, want) {
+			t.Fatalf("shards %s: %d %v\n%s", c.shards, code, runs, out)
 		}
 	}
 }
@@ -345,36 +349,33 @@ func TestGoShardsKillStopsShards(t *testing.T) {
 	}
 }
 
-// TC-224: a one-shard pattern of exactly 30000 characters runs, and
-// one of 30001 fails before any test runs. The pattern ^(a|b|...)$
-// holds the TESTS name and 39 TestLong names of 760 digits each.
+// TC-224: two-shard patterns of 30000 chars run and 30001 fail before any
+// test starts (each holds one Test* name and 39 760-digit TestLong*).
 func TestGoShardsPatternLimit(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
-		tests  string
-		length int
-		ok     bool
-	}{{"TestA", 30000, true}, {"TestAB", 30001, false}} {
-		got := len("^()$") + len(c.tests) + 39*(len("TestLong")+760) + 39
+		head, tests string
+		length      int
+		ok          bool
+	}{{"TestA", "TestA TestB", 30000, true},
+		{"TestAB", "TestAB TestB", 30001, false}} {
+		got := len("^()$") + len(c.head) + 39*(len("TestLong")+760) + 39
 		if got != c.length {
-			t.Fatalf("%s: pattern length %d, want %d", c.tests, got,
-				c.length)
+			t.Fatalf("%s: pattern %d, want %d", c.head, got, c.length)
 		}
-		_, out, code, runs := runShards(t, "",
-			[]string{"ev.json", "", "1m", "1"}, "TESTS="+c.tests,
-			"LONG_TESTS=39", "LONG_W=760")
+		_, out, code, runs := runShards(t, "", []string{"ev.json", "",
+			"1m", "2"}, "TESTS="+c.tests, "LONG_TESTS=78", "LONG_W=760",
+			"FAKE_NPROC=8")
 		if c.ok {
-			if code != 0 || len(runs) != 2 ||
-				len(runs[1]) != c.length {
-				t.Fatalf("%d chars: exit %d runs %d\n%s", c.length,
-					code, len(runs), out)
+			if code != 0 || len(runs) != 3 || len(runs[1]) != c.length ||
+				len(runs[2]) != c.length {
+				t.Fatalf("%d: %d runs=%d\n%s", c.length, code, len(runs), out)
 			}
 			continue
 		}
 		if code != 1 || len(runs) != 0 ||
 			!strings.Contains(out, "test-name pattern is too long") {
-			t.Fatalf("%d chars: exit %d runs %d\n%s", c.length, code,
-				len(runs), out)
+			t.Fatalf("%d: %d runs=%d\n%s", c.length, code, len(runs), out)
 		}
 	}
 }
@@ -385,10 +386,10 @@ func TestGoShardsBadTimeout(t *testing.T) {
 	t.Parallel()
 	for _, to := range []string{"20x", "m", "0m", "1h", "-5s", "1.5m",
 		"1000000m"} {
-		dir, out, code, runs := runShards(t, "",
-			[]string{"ev.json", "", to, "3"})
-		_, err := os.Stat(filepath.Join(dir, "proc.log"))
-		if code != 64 || len(runs) != 0 || err == nil ||
+		dir, out, code, runs := runShards(t, "", []string{"ev.json", "",
+			to, "3"})
+		if _, err := os.Stat(filepath.Join(dir, "proc.log")); code != 64 ||
+			len(runs) != 0 || err == nil ||
 			!strings.Contains(out, "SHARD FAIL: bad timeout.") {
 			t.Errorf("timeout %q: exit %d runs %v\n%s", to, code, runs,
 				out)

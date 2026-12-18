@@ -327,8 +327,8 @@ func TestTier2ShardsArgForwarding(t *testing.T) {
 			t.Errorf("LM_T2_SHARDS=%q: arg2=%q, want */cover.out",
 				c.env, seen["ARG2"])
 		}
-		if seen["ARG3"] != "20m" {
-			t.Errorf("LM_T2_SHARDS=%q: arg3=%q, want 20m",
+		if seen["ARG3"] != "26m" {
+			t.Errorf("LM_T2_SHARDS=%q: arg3=%q, want 26m",
 				c.env, seen["ARG3"])
 		}
 		if seen["ARG4"] != c.wantArg4 {

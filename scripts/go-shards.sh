@@ -152,9 +152,14 @@ plan_shards() {
     awk 'NF == 3 && $2 ~ /^[0-9.]+$/ && $3 ~ /^[PS]$/' "$1" > "$known"
   fi
   # FILENAME, not FNR == NR, marks the times file, so an empty one
-  # (a fresh clone or CI) still plans every test.
+  # (a fresh clone or CI) still plans every test. A 0.01 s floor keeps
+  # zero-second tests from piling onto one shard.
   awk -v n="$3" -v d="$2" -v th="$4" -v known="$known" '
-    FILENAME == known { t[$1] = ($3 == "P") ? $2 / th : $2; next }
+    FILENAME == known {
+      v = ($3 == "P") ? $2 / th : $2
+      t[$1] = (v > 0.01) ? v : 0.01
+      next
+    }
     { name[++m] = $1; w[m] = ($1 in t) ? t[$1] + 0 : 1 }
     END {
       for (i = 2; i <= m; i++) {
@@ -214,23 +219,29 @@ run_shard() {
 }
 
 times=".cache/go-shards/times.txt"
-plan_shards "$times" "$work" "$shards" "$threads"
-# Build every pattern before any test runs. Windows caps a command
-# line at 32767 characters, so a pattern past 30000 is refused. When
-# the cores capped the shard count, more shards cannot be asked for.
-for f in "$work"/s*; do
-  pat="^($(paste -sd'|' "$f"))\$"
-  if [ "${#pat}" -gt 30000 ] && [ "$capped" -eq 1 ]; then
-    echo "SHARD FAIL: the test-name pattern is too long;" \
-      "the shard count is capped at $shards by the cores." >&2
-    exit 1
-  elif [ "${#pat}" -gt 30000 ]; then
-    echo "SHARD FAIL: the test-name pattern is too long;" \
-      "raise the shard count." >&2
-    exit 1
-  fi
-  printf '%s' "$pat" > "$work/pat${f##*/s}"
-done
+# One gate shard needs no name list or times balance: a short regex
+# matches every top-level test without hitting Windows's 32767 cap.
+if [ "$shards" -eq 1 ]; then
+  printf '%s' '^(Test|Fuzz|Example)' > "$work/pat0"
+else
+  plan_shards "$times" "$work" "$shards" "$threads"
+  # Build every pattern before any test runs. Windows caps a command
+  # line at 32767 characters, so a pattern past 30000 is refused. When
+  # the cores capped the shard count, more shards cannot be asked for.
+  for f in "$work"/s*; do
+    pat="^($(paste -sd'|' "$f"))\$"
+    if [ "${#pat}" -gt 30000 ] && [ "$capped" -eq 1 ]; then
+      echo "SHARD FAIL: the test-name pattern is too long;" \
+        "the shard count is capped at $shards by the cores." >&2
+      exit 1
+    elif [ "${#pat}" -gt 30000 ]; then
+      echo "SHARD FAIL: the test-name pattern is too long;" \
+        "raise the shard count." >&2
+      exit 1
+    fi
+    printf '%s' "$pat" > "$work/pat${f##*/s}"
+  done
+fi
 for f in "$work"/pat*; do
   run_shard "${f##*/pat}" "$(cat "$f")" "$SPLIT"
   pids+=("$!")

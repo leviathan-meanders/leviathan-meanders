@@ -183,11 +183,11 @@ fi
 COV="$WORK/cover.out"
 EVENTS="$WORK/cover.json"
 go vet ./... || exit 1
-# -timeout stays below the 1800 s hard stop in
-# scripts/hooks/pre-push.sh, so a hung test binary ends on its own
-# (spec 00 section 3.1). The bound also holds on the sequential path
-# of a small machine: go-shards.sh then gives the gate shards and the
-# other packages half the timeout each, so 10m + 10m.
+# -timeout stays below WATCH_MAX (1740 s) and the 1800 s outer stop
+# in scripts/hooks/pre-push.sh, so a hung test binary ends on its own
+# (spec 00 section 3.1). On the sequential path of a small machine,
+# go-shards.sh gives the gate shards and the other packages half the
+# timeout each, so 13m + 13m.
 # This official run is the authority on skipped Go tests: the -json
 # events are read by lm-gate gotest, which prints every failure,
 # refuses every skipped test by name, and refuses every declared test
@@ -224,7 +224,7 @@ HB=$!
 status=0
 # LM_T2_SHARDS (digits, or empty for automatic) is set only by the
 # pre-push retry, which runs a stopped Tier 2 in smaller batches.
-"$BASH" "$WORK/src/scripts/go-shards.sh" "$EVENTS" "$COV" 20m \
+"$BASH" "$WORK/src/scripts/go-shards.sh" "$EVENTS" "$COV" 26m \
   ${LM_T2_SHARDS:+"$LM_T2_SHARDS"} 9>&- &
 SHARDS=$!
 wait "$SHARDS" || status=$?
