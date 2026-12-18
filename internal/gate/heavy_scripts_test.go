@@ -13,18 +13,19 @@ import (
 	"time"
 )
 
-// runHeavyScript runs scripts/NAME in a new folder with a stand-in
-// program, first on the PATH, that writes each call to calls.txt and
-// prints REPLY_<word> for a call whose second word matches. It returns
-// the calls, the output, and the exit code.
-func runHeavyScript(t *testing.T, name, fake string, args []string,
+// runHeavyScript runs scripts/<script> (or an absolute script path)
+// in a new folder with a stand-in program, first on the PATH, that
+// writes each call to calls.txt and prints REPLY_<word> when its second
+// word matches. It returns the calls, output, and exit code.
+func runHeavyScript(t *testing.T, script, fake string, args []string,
 	env ...string) (string, string, int) {
 	t.Helper()
-	return runHeavyScriptIn(t, t.TempDir(), name, fake, args, env...)
+	return runHeavyScriptIn(t, t.TempDir(), script, fake, args, env...)
 }
 
-// runHeavyScriptIn is runHeavyScript in a folder the test prepared.
-func runHeavyScriptIn(t *testing.T, dir, name, fake string,
+// runHeavyScriptIn runs scripts/<script> (or an absolute script path)
+// inside a folder prepared by the caller.
+func runHeavyScriptIn(t *testing.T, dir, script, fake string,
 	args []string, env ...string) (string, string, int) {
 	t.Helper()
 	bin := filepath.Join(dir, "bin")
@@ -52,11 +53,14 @@ func runHeavyScriptIn(t *testing.T, dir, name, fake string,
 		0o700); err != nil {
 		t.Fatal(err)
 	}
-	script := repoScript(t, name)
+	target := script
+	if !filepath.IsAbs(script) {
+		target = repoScript(t, script)
+	}
 	// Parallel Windows Git Bash shards contend on forks; 3m bounds hung runs.
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, gitBash(t), append([]string{script},
+	cmd := exec.CommandContext(ctx, gitBash(t), append([]string{target},
 		args...)...)
 	cmd.Dir = dir
 	cmd.Env = append(heavyFreeEnv(), append([]string{"CALLS=" + log,
@@ -69,7 +73,7 @@ func runHeavyScriptIn(t *testing.T, dir, name, fake string,
 	if errors.As(err, &exit) {
 		code = exit.ExitCode()
 	} else if err != nil {
-		t.Fatalf("%s: %v", name, err)
+		t.Fatalf("%s: %v", script, err)
 	}
 	calls, _ := os.ReadFile(log)
 	return string(calls), string(out), code

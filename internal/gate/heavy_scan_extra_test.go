@@ -98,7 +98,6 @@ func linksSetup(t *testing.T) (string, string, string) {
 	sha := writeTarGz(t, filepath.Join(dir, "rt", "src.tar.gz"),
 		"lychee", body)
 
-	srcDir := filepath.Dir(repoScript(t, "heavy-scan.sh"))
 	scanBytes := readRepoFile(t, "scripts/heavy-scan.sh")
 	pinRe := regexp.MustCompile(`(?m)^LYCHEE_SHA=[0-9a-f]{64}$`)
 	if !pinRe.Match(scanBytes) {
@@ -119,11 +118,7 @@ func linksSetup(t *testing.T) (string, string, string) {
 	if err := os.WriteFile(cfgDst, cfgBytes, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	rel, err := filepath.Rel(srcDir, cp)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return dir, rel, writeFakeCurl(t)
+	return dir, cp, writeFakeCurl(t)
 }
 
 // TC-253, REQ-00-152: heavy-scan.sh links verifies the tarball SHA-256,
@@ -131,12 +126,12 @@ func linksSetup(t *testing.T) (string, string, string) {
 // and propagates a non-zero lychee exit code.
 func TestHeavyScanLinksUnpackAndRun(t *testing.T) {
 	t.Parallel()
-	dir, rel, pathEnv := linksSetup(t)
+	dir, scriptPath, pathEnv := linksSetup(t)
 	env := []string{
 		"GITHUB_ACTIONS=true", "RUNNER_TEMP=rt",
 		"LYCHEE_SRC=rt/src.tar.gz", "LYCHEE_RC=0", pathEnv,
 	}
-	calls, out, code := runHeavyScriptIn(t, dir, rel, "unused",
+	calls, out, code := runHeavyScriptIn(t, dir, scriptPath, "unused",
 		[]string{"links"}, env...)
 	if code != 0 {
 		t.Fatalf("links pass: got %d\n%s\n%s", code, calls, out)
@@ -155,12 +150,12 @@ func TestHeavyScanLinksUnpackAndRun(t *testing.T) {
 		}
 	}
 
-	dir, rel, pathEnv = linksSetup(t)
+	dir, scriptPath, pathEnv = linksSetup(t)
 	env = []string{
 		"GITHUB_ACTIONS=true", "RUNNER_TEMP=rt",
 		"LYCHEE_SRC=rt/src.tar.gz", "LYCHEE_RC=2", pathEnv,
 	}
-	calls, out, code = runHeavyScriptIn(t, dir, rel, "unused",
+	calls, out, code = runHeavyScriptIn(t, dir, scriptPath, "unused",
 		[]string{"links"}, env...)
 	if code == 0 || !strings.Contains(calls, "LYCHEE ") ||
 		!strings.Contains(calls, "docs/guide.md") {

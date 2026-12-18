@@ -277,13 +277,8 @@ func TestHeavyScanConfigMissing(t *testing.T) {
 	if err := os.WriteFile(cp, body, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	scripts := filepath.Dir(repoScript(t, "heavy-scan.sh"))
-	rel, err := filepath.Rel(scripts, cp)
-	if err != nil {
-		t.Fatal(err)
-	}
 	for _, kind := range []string{"secrets", "vulns", "links"} {
-		calls, out, code := runHeavyScriptIn(t, dir, rel, "go",
+		calls, out, code := runHeavyScriptIn(t, dir, cp, "go",
 			[]string{kind}, env...)
 		if code != 1 || !strings.Contains(out, "pinned config") ||
 			strings.Contains(calls, "install") {
