@@ -15,7 +15,7 @@ hook. `n/a` means the rule does not apply to this repository.
 
 | Rule | Meanders | Leviathan | Ours | Status |
 |---|---|---|---|---|
-| 100% tests pass | yes | yes | yes (incl. Tier 2 parallel `internal/gate` tests, `scripts/tier2.sh` clean-tree/`write-tree` guard, + SHA-256 bare-remote hook E2E `hook_bare_e2e_test.go`) | push |
+| 100% tests pass | yes | yes | yes (incl. Tier 2 parallel `internal/gate` tests, `scripts/tier2.sh` index-mode hidden-flag/`write-tree` guard (frozen export ignoring unrelated worktree edits), + SHA-256 bare-remote hook E2E `hook_bare_e2e_test.go`) | push |
 | Flaky-test hunt (shuffle and count) | yes | yes | `scripts/heavy-go.sh flaky` (`heavy.yml`) | nightly |
 | Bare-remote hook E2E (SHA-256) | no | yes | `hook_bare_e2e_test.go` | push |
 | No skipped or disabled tests | yes | yes | yes | gate |

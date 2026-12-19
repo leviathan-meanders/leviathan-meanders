@@ -772,8 +772,13 @@ and gives every reviewer the results and the tree hash; a reviewer
 without them reports FAIL.
 These results are machine evidence, not the author's reasoning, so
 `adversarial-review` gets them too.
-The working tree must equal the index for that run (no unstaged or
-untracked file). Untrusted input (a fork pull request, or a change
+`scripts/tier2.sh` exports and tests the frozen staged index (refusing
+hidden index flags in index mode only) or `--ref REF`, ignoring
+unrelated unstaged or untracked worktree files and refusing any mid-run
+`TREE` change. `scripts/review-pack.sh` exports the frozen staged
+index, refuses hidden index flags, runs `lm-gate` from `$stage/files`,
+and refuses an existing pack, symlink, or mid-build index change.
+Untrusted input (a fork pull request, or a change
 that adds or updates a third-party dependency in `go.mod`/`go.sum`,
 `Cargo.lock`, the UI lockfile, or `proofs/lake-manifest.json`) is
 refused until Baby Step 4b builds a safe review procedure for it: the

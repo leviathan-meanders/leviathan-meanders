@@ -187,9 +187,12 @@ Goal: a working gate that can check every later step.
       record for each, and a receipt-format baseline keeps older receipts
       valid (§3.3). The release check itself is still planned with
       `lm-gate release`.
-- [x] The Tier 2 script prints the `git write-tree` hash, refuses a
-      dirty working tree, and labels its results with the tree hash it
-      tested (spec 00 §3.2, TC-140).
+- [x] The Tier 2 script (`scripts/tier2.sh`) exports and labels the
+      frozen `TREE`, supports `--full` and `--ref REF`, takes a
+      docs-only fast path without `--full` and without writing a stamp,
+      refuses hidden index flags (index mode only) and mid-run `TREE` changes, and ignores
+      unrelated dirty or untracked worktree files (spec 00 §3.1.1,
+      §3.2, TC-140).
 - [x] Heavy scripts refuse to start on the developer PC (CUDA
       excepted): `heavy-go.sh`, `heavy-report.sh`, `heavy-bench.sh`,
       `heavy-fuzz.sh`, `heavy-repro.sh`, `heavy-mutate.sh`,

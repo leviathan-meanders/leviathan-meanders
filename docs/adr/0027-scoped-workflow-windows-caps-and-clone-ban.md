@@ -2,6 +2,7 @@
 
 Status: Accepted
 Date: 2026-12-18
+Amended: 2026-12-19 (slice `3a-1a-2` built; see Amendment below)
 Decided by: Owner
 Replaces: Parts of ADR-0003 (clone `.cache` links) and ADR-0020 Amendment 2 (outside agent clones) once slice `3a-1b` lands.
 
@@ -21,19 +22,19 @@ Example: think of two carpenters sharing one workshop. Instead of building a sec
 
 ## Decision
 
-Roll out the approved changes in four small commits in dependency order. Only slice `3a-1a-1` is built in this commit; slices `3a-1a-2`, `3a-1a-3`, and `3a-1b` are planned and have not landed yet.
+Roll out the approved changes in four small commits in dependency order (2026-12-18 `3a-1a-1` snapshot; superseded for `3a-1a-2` by the 2026-12-19 Amendment below). Only slice `3a-1a-1` was built in the initial commit; slices `3a-1a-2`, `3a-1a-3`, and `3a-1b` were planned at that time.
 
-| Slice | Content | State |
+| Slice | Content | State (2026-12-18 snapshot) |
 |---|---|---|
-| `3a-1a-1` | Windows `scripts/go-shards.sh` cap: default gate shards capped at `3` when `$4` is omitted or empty (`$4` overrides up to `max(1, cores - extra)`), `-parallel=$threads` unconditionally on Windows (`2 × $threads` on non-Windows), and fail closed if `uname -s` fails or returns empty. | Built (this commit) |
-| `3a-1a-2` | Planned: scoped `scripts/tier2.sh` (`--full`, `--ref REF`, parent-stamped docs-only fast path writing no stamp, fail-closed `check_hidden`) and `scripts/review-pack.sh` (`--full`, `check_hidden`, `lm-gate` inside `$stage/files`), both ignoring unrelated dirty or untracked worktree files. | Planned |
+| `3a-1a-1` | Windows `scripts/go-shards.sh` cap: default gate shards capped at `3` when `$4` is omitted or empty (`$4` overrides up to `max(1, cores - extra)`), `-parallel=$threads` unconditionally on Windows (`2 × $threads` on non-Windows), and fail closed if `uname -s` fails or returns empty. | Built (2026-12-18) |
+| `3a-1a-2` | Scoped `scripts/tier2.sh` (`--full`, `--ref REF`, parent-stamped docs-only fast path writing no stamp, fail-closed `check_hidden`) and `scripts/review-pack.sh` (`--full`, `check_hidden`, `lm-gate` inside `$stage/files`), plus `internal/coord/verify.go` rationale (`"to keep this checkout clean of stray files"`), both scripts ignoring unrelated dirty or untracked worktree files. | Built (2026-12-19 Amendment) |
 | `3a-1a-3` | Planned: `scripts/gate.sh --head`, scoped `scripts/hooks/pre-commit.sh` (`git add <paths>` hint), `scripts/hooks/pre-push.sh` (annotated tag peeling, `ZERO_SHA` skipped only for Tier 2/freeze selection while `verify-push` still refuses deletions, `v*` tags on `--full`, max `2` unique target commit SHAs, fail-closed `--show-object-format`), and `scripts/hooks/post-commit.sh` timeout `7720 s` (`verify-push` `300 + 10 = 310 s` + `freeze` `70 + 10 = 80 s` = `390 s`, plus `2` unique SHAs × `2` Tier 2 attempts × `(1800 + 10 = 1810 s)` = `2 × 3620 = 7240 s`, total `7630 s` + `90 s` margin = `7720 s`). | Planned |
 | `3a-1b` | Planned: retire and ban sibling clones (`leviathan-meanders-<agent>`), `scripts/coord-clone.sh`, and `.cache` symlinks or junctions inside the single main checkout (`leviathan-meanders`). | Planned |
 
 ## Cost
 
-- `3a-1a-1` (built): caps default Windows shards and `-parallel` to reduce concurrent child-process contention while keeping the exact same test set and coverage floor; wall-time improvement is unmeasured in this pack.
-- `3a-1a-2` through `3a-1b` (planned): more edge-case tests and script logic to keep pinned and reviewed, offset by fewer clone-drift errors and zero `.cache` junction failures.
+- `3a-1a-1` (built 2026-12-18): caps default Windows shards and `-parallel` to reduce concurrent child-process contention while keeping the exact same test set and coverage floor; wall-time improvement is unmeasured in this pack.
+- `3a-1a-2` (built 2026-12-19 Amendment) through `3a-1b` (planned): more edge-case tests and script logic to keep pinned and reviewed, offset by fewer clone-drift errors and zero `.cache` junction failures.
 - No extra disk, RAM, VRAM, or third-party dependencies are added.
 
 ## Alternatives considered
@@ -44,10 +45,16 @@ Roll out the approved changes in four small commits in dependency order. Only sl
 
 ## Consequences
 
-- On this commit, `REQ-00-131` and `scripts/go-shards.sh` reflect the Windows shard cap and unconditional `-parallel=$threads`.
-- `scripts/tier2.sh`, `scripts/review-pack.sh`, `scripts/gate.sh`, the hooks, `scripts/coord-clone.sh`, the rulebooks (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`), and requirements `REQ-00-002`, `REQ-00-013`, `REQ-00-114`, `REQ-00-132`, `REQ-00-133`, and `REQ-00-139` stay on their existing rules until planned slices `3a-1a-2`, `3a-1a-3`, and `3a-1b` land.
+- On the 2026-12-18 commit, `REQ-00-131` and `scripts/go-shards.sh` reflected the Windows shard cap and unconditional `-parallel=$threads`.
+- As of the 2026-12-18 snapshot (superseded for `3a-1a-2` by the 2026-12-19 Amendment below), `scripts/tier2.sh`, `scripts/review-pack.sh`, `scripts/gate.sh`, the hooks, `scripts/coord-clone.sh`, the rulebooks (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`), and requirements `REQ-00-002`, `REQ-00-013`, `REQ-00-114`, `REQ-00-132`, `REQ-00-133`, and `REQ-00-139` stayed on their existing rules until planned slices `3a-1a-2`, `3a-1a-3`, and `3a-1b` landed.
 
 ## Rollback
 
 - To undo `3a-1a-1`, revert the `3a-1a-1` commit on `main`, re-pin `gate-pins.txt` with `scripts/pin-gate.sh`, and run Tier 1 (`scripts/gate.sh`) and Tier 2 (`scripts/tier2.sh`). No vault data or schema changes are involved.
-- Each planned slice (`3a-1a-2`, `3a-1a-3`, `3a-1b`) can be reverted in reverse order the same way.
+- Each remaining slice (`3a-1a-2` built 2026-12-19, planned `3a-1a-3` and `3a-1b`) can be reverted in reverse order the same way.
+
+## Amendment (2026-12-19): slice `3a-1a-2` built
+
+- Slice `3a-1a-2` is now built in this commit: scoped `scripts/tier2.sh` (`--full`, `--ref REF`, index-mode fail-closed `check_hidden()`, graft/shallow/commit-graph guards, `--raw` `100644` docs-only fast path with no stamp write, `FORCE_FULL=1` on any non-missing `TREE` stamp failure, and `recheck_tree()`), scoped `scripts/review-pack.sh` (`--full` forwarded to `needed` and `needed --paths`, `check_hidden()`, `lm-gate` in `$stage/files`), `internal/coord/verify.go` rationale (`"to keep this checkout clean of stray files"`), rulebooks (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`), docs, and `specs/00-gates.md` (`REQ-00-114`, `REQ-00-132`, `REQ-00-133`).
+- Only slices `3a-1a-3` and `3a-1b` remain planned.
+- To roll back `3a-1a-2`, revert its commit on `main`, re-pin with `scripts/pin-gate.sh`, and run Tier 1 (`scripts/gate.sh`) and Tier 2 (`scripts/tier2.sh`).

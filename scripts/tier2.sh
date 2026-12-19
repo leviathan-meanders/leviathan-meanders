@@ -3,11 +3,31 @@
 # Tier 2: vet, tests, and 95% coverage for the gate and coord packages.
 # Race tests run in Tier 3 (heavy.yml).
 set -u
-unset GIT_INDEX_FILE GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GODEBUG
+die() {
+  echo "TIER2 FAIL: $1" >&2
+  [ -n "${2:-}" ] && echo "  fix: $2" >&2
+  exit 1
+}
+# Mirror internal/gate/tree.go:safeEnv() case-insensitively (L-082).
+_lc="${LC_ALL-}"; _lcp="${LC_ALL+1}"; LC_ALL=C
+_erc=0; _ek="$(compgen -e)" || _erc=$?
+[ "$_erc" -le 1 ] || die "cannot read env." "restart Git Bash, then retry."
+while IFS= read -r _k; do
+  [ -n "$_k" ] || continue
+  case "${_k^^}" in
+    GIT_INDEX_FILE|GIT_DIR|GIT_WORK_TREE|GIT_COMMON_DIR|GODEBUG|\
+    GIT_GRAFT_FILE|GIT_SHALLOW_FILE|GIT_REPLACE_REF_BASE|GIT_CONFIG|\
+    GIT_ATTR_SOURCE|GIT_OBJECT_DIRECTORY|GIT_NAMESPACE|GIT_EXEC_PATH|\
+    GIT_ALTERNATE_OBJECT_DIRECTORIES|GIT_TEMPLATE_DIR|\
+    GIT_EXTERNAL_DIFF|GIT_CONFIG_*) unset -v "$_k" ;;
+  esac
+done <<< "$_ek"
+[ -n "$_lcp" ] && LC_ALL="$_lc" || unset LC_ALL
+unset _k _lc _lcp _ek _erc
 export GIT_NO_REPLACE_OBJECTS=1
+git_ng() { git -c core.commitGraph=false "$@"; }
 
-# WSL refusal (ADR-0010). Keep in sync with scripts/gate.sh and
-# scripts/ci-check.sh.
+# WSL refusal (ADR-0010); sync with gate.sh and ci-check.sh.
 if [ -n "${WSL_DISTRO_NAME:-}" ] || [ -n "${WSL_INTEROP:-}" ] ||
   grep -qi microsoft /proc/sys/kernel/osrelease 2>/dev/null; then
   echo "GATE FAIL: WSL is banned (ADR-0010)." >&2
@@ -15,17 +35,29 @@ if [ -n "${WSL_DISTRO_NAME:-}" ] || [ -n "${WSL_INTEROP:-}" ] ||
   exit 1
 fi
 
+FULL=0
+REF=""
+usage() { echo "usage: tier2.sh [--full] [--ref REF]" >&2; exit 64; }
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --full) FULL=1; shift ;;
+    --ref)
+      [ "$#" -ge 2 ] && [ -n "$2" ] || usage
+      REF="$2"
+      shift 2
+      ;;
+    *) usage ;;
+  esac
+done
+
 ROOT="$(git rev-parse --show-toplevel)" || exit 1
 cd "$ROOT" || exit 1
 mkdir -p "$ROOT/.cache" || exit 1
-# Resolve a clone's .cache link once, so Go temp and Git see the real folder.
-# A failed resolve stops here, before any Go test, and never falls
-# back to the system temp folder (TC-140).
+# Resolve a clone's .cache link once (TC-140); never fall back to /tmp.
 if ! CACHE_REAL="$(realpath "$ROOT/.cache")" || [ -z "$CACHE_REAL" ]
 then
-  echo "TIER2 FAIL: cannot resolve the real path of .cache." >&2
-  echo "  fix: repair the .cache folder or link, then retry." >&2
-  exit 1
+  die "cannot resolve the real path of .cache." \
+    "repair the .cache folder or link, then retry."
 fi
 mkdir -p "$CACHE_REAL/tmp" || exit 1
 export TMPDIR="$CACHE_REAL/tmp"
@@ -51,13 +83,8 @@ export GO111MODULE=on
 export GOEXPERIMENT=
 export CGO_ENABLED=0
 
-# One private run directory holds the exported tree, a private copy
-# of .git, and temp files. Signals exit via EXIT so cleanup stops the
-# heartbeat and shards, closes fd 9, and removes the run directory.
-WORK=""
-HB=""
-SHARDS=""
-TSTAGE=""
+# Private run dir (export + .git copy); signals clean up via EXIT.
+WORK="" HB="" SHARDS="" TSTAGE=""
 cleanup() {
   trap '' INT TERM HUP
   if [ -n "$HB" ]; then
@@ -85,50 +112,165 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 trap 'exit 129' HUP
 
-# Refuse unstaged edits, untracked files, and hidden index flags so
-# Tier 2 always tests the exact index tree (TC-140, REQ-00-114).
-check_clean() {
-  local dirty untracked hidden
-  dirty="$(git diff --name-only --ignore-submodules=none)" || exit 1
-  if [ -n "$dirty" ]; then
-    echo "TIER2 FAIL: unstaged edits exist: $dirty" >&2
-    exit 1
-  fi
-  untracked="$(git ls-files --others --exclude-standard)" || exit 1
-  if [ -n "$untracked" ]; then
-    echo "TIER2 FAIL: untracked files exist: $untracked" >&2
-    exit 1
-  fi
-  hidden="$(git ls-files -v | grep -v '^H ' || true)"
+# Standalone copy (pre-push runs one blob); index-mode hidden check.
+check_hidden() {
+  local flags hidden rc=0
+  local fix="repair the Git index or repository, then retry."
+  flags="$(git ls-files -v)" || die "cannot inspect index flags." "$fix"
+  [ -n "$flags" ] || return 0
+  hidden="$(printf '%s\n' "$flags" | grep -v '^H ')" || rc=$?
+  [ "$rc" -le 1 ] || die "cannot inspect index flags." "$fix"
   if [ -n "$hidden" ]; then
-    echo "TIER2 FAIL: hidden index flags exist: $hidden" >&2
-    exit 1
+    die "hidden index flags exist: $hidden" \
+      "clear assume-unchanged or skip-worktree flags, then retry."
   fi
 }
 
-check_clean
-TREE="$(git write-tree)" || exit 1
+# Stricter subset of freeze_rules.go:isDocPath (same 4 extensions, narrow
+# allowlist, excludes Go-test-read docs); standalone blob (see above).
+is_docs_only() {
+  local changed="$1" meta p om nm st low any=0
+  if [ -z "$changed" ]; then
+    echo "Tier 2 scoped: full run (empty diff)."
+    return 1
+  fi
+  while IFS=$'\t' read -r meta p; do
+    [ -n "$meta" ] || continue
+    any=1
+    read -r om nm _ _ st <<< "${meta#:}"
+    case "${meta:0:1}$st:$om:$nm" in
+      :A:000000:100644 | :M:100644:100644 | :D:100644:000000) ;;
+      *) echo "Tier 2 scoped: full run (non-regular mode)." ; return 1 ;;
+    esac
+    case "$p" in "" | '"'* | *\\*)
+      echo "Tier 2 scoped: full run (quoted path)."
+      return 1 ;;
+    esac
+    low="$(printf '%s' "$p" | LC_ALL=C tr 'A-Z' 'a-z')"
+    case "$low" in
+      specs/* | agents.md | claude.md | gemini.md | \
+        readme.md | roadmap.md | \
+        docs/adr/0005-lefthook-replaces-githooks.md | \
+        docs/adr/0018-move-fast-release-hard.md | \
+        docs/agent-watchdog.md | docs/lessons.md | \
+        docs/review-protocol.md | docs/skills-merge.md | \
+        docs/spec-rewrite-plan.md | docs/user-manual.md | \
+        docs/waivers/2026-12-12-final-canary-round.md)
+        echo "Tier 2 scoped: full run (protected doc)."
+        return 1 ;;
+      changelog.md | docs/*.md | docs/*.txt | docs/*.rst | \
+        docs/*.adoc) ;;
+      *)
+        echo "Tier 2 scoped: full run (non-doc path)."
+        return 1 ;;
+    esac
+  done <<< "$changed"
+  if [ "$any" -eq 0 ]; then
+    echo "Tier 2 scoped: full run (empty diff)."
+    return 1
+  fi
+}
+
+# Resolve PARENT_TREE and --raw CHANGED inside frozen $WORK/src, never $ROOT.
+changed_paths() {
+  local parents commit p1 extra gpath spath
+  PARENT_TREE=""
+  CHANGED=""
+  if [ -n "$REF" ]; then
+    gpath="$(git_ng rev-parse --git-path info/grafts)" || exit 1
+    spath="$(git_ng rev-parse --git-path shallow)" || exit 1
+    if [ -e "$gpath" ] || [ -e "$spath" ]; then
+      echo "Tier 2 scoped: full run (grafts or shallow history)."
+      return 1
+    fi
+    parents="$(git_ng rev-list --parents -n 1 "$REF_COMMIT")" || exit 1
+    read -r commit p1 extra <<< "$parents"
+    if [ -z "${commit:-}" ] || [ -z "${p1:-}" ] || [ -n "${extra:-}" ]
+    then
+      echo "Tier 2 scoped: full run (no single parent)."
+      return 1
+    fi
+    PARENT_TREE="$(git_ng rev-parse --verify "${p1}^{tree}")" || exit 1
+    CHANGED="$(git_ng -c core.quotePath=false diff-tree --no-renames \
+      --ignore-submodules=none --no-commit-id --raw -r \
+      "$p1" "$REF_COMMIT")" || exit 1
+    return 0
+  fi
+  local herr="$WORK/head-err" ref sr=0
+  if ! p1="$(LC_ALL=C git_ng rev-parse --verify HEAD 2> "$herr")"; then
+    ref="$(git_ng symbolic-ref -q HEAD 2>/dev/null)" || ref=""
+    if [ -n "$ref" ] &&
+      grep -qx 'fatal: Needed a single revision' "$herr"; then
+      git_ng show-ref --verify -q "$ref" 2>/dev/null || sr=$?
+      if [ "$sr" -eq 1 ]; then
+        rm -f "$herr"
+        echo "Tier 2 scoped: full run (unborn HEAD)."
+        return 1
+      fi
+    fi
+    cat "$herr" >&2; rm -f "$herr"; exit 1
+  fi
+  rm -f "$herr"
+  PARENT_TREE="$(git_ng rev-parse --verify "${p1}^{tree}")" || exit 1
+  CHANGED="$(git_ng -c core.quotePath=false diff --cached --no-renames \
+    --ignore-submodules=none --raw --diff-filter=ACMRTUXBD HEAD)" || exit 1
+}
+
+stamp_ok() {
+  local target="$1" chkerr="$WORK/stamp-err" rc=0 got
+  local miss='Tier 2 runs in full: no Tier 2 stamp for this tree.'
+  STAMP_COV="" FORCE_FULL=0
+  STAMP_COV="$(go run ./cmd/lm-gate --root "$ROOT" tier2-stamp check \
+    "$target" "$CTX" 2> "$chkerr")" || rc=$?
+  got="$(grep -vx 'exit status 1' "$chkerr" || true)"
+  [ -z "$got" ] || printf '%s\n' "$got" >&2
+  rm -f "$chkerr"
+  if [ "$rc" -ne 0 ]; then
+    [ "$rc" -eq 1 ] && [ "$got" = "$miss" ] || FORCE_FULL=1
+    return 1
+  fi
+  printf '%s\n' "$STAMP_COV" | grep -Eqx '[0-9]{1,3}\.[0-9]' ||
+    { FORCE_FULL=1; return 1; }
+  awk -v c="$STAMP_COV" 'BEGIN { exit !(c + 0 >= 95) }' ||
+    { FORCE_FULL=1; return 1; }
+}
+
+recheck_tree() {
+  local now_tree
+  if [ -n "$REF" ]; then
+    now_tree="$(git_ng -C "$ROOT" rev-parse --verify --end-of-options \
+      "${REF}^{tree}")" || exit 1
+  else
+    cd "$ROOT" || exit 1
+    check_hidden
+    now_tree="$(git write-tree)" || exit 1
+    cd "$WORK/src" || exit 1
+  fi
+  if [ "$now_tree" != "$TREE" ]; then
+    die "tree changed during Tier 2 ($TREE -> $now_tree)" \
+      "leave the index and target ref unchanged during Tier 2, then retry."
+  fi
+}
+
+REF_COMMIT=""
+if [ -n "$REF" ]; then
+  REF_COMMIT="$(git_ng -C "$ROOT" rev-parse --verify --end-of-options \
+    "${REF}^{commit}")" || exit 1
+  TREE="$(git_ng -C "$ROOT" rev-parse --verify --end-of-options \
+    "${REF_COMMIT}^{tree}")" || exit 1
+else
+  check_hidden
+  TREE="$(git write-tree)" || exit 1
+fi
 echo "Tier 2 tree: $TREE"
 
-# A signed stamp from an earlier pass on this exact tree, Go, and
-# platform means nothing changed, so the push does not run the same
-# suite twice (spec 00 section 3.1.1, REQ-00-132). Any other state
-# runs Tier 2 in full. Example: a ticket stamped once lets you back in.
-# The check's stderr goes to a temp file, so go run's own
-# "exit status 1" line for a missing stamp does not look like a failure.
-# The context also names the git and Bash versions, since the tests
-# run both. Each character outside [0-9A-Za-z._+-] becomes _, and the
-# whole context is cut to 200 characters. Example: 5.2.37(1)-release
-# becomes 5.2.37_1_-release.
+# Reuse signed stamp (same tree/OS/Go/git/Bash; [0-9A-Za-z._+-], <=200).
 ctx_part() { printf "%s" "$1" | tr -c "0-9A-Za-z._+-" "_"; }
 GOCTX="$(go env GOOS)-$(go env GOARCH)-$(go env GOVERSION)" || exit 1
 GITV="$(git --version)" || exit 1
 CTX="$(ctx_part "$GOCTX-$GITV-$BASH_VERSION")" || exit 1
 CTX="${CTX:0:200}"
-# A run killed by SIGKILL skips its EXIT trap. Remove run folders such
-# runs left more than an hour ago; make them writable first, since the
-# .git copy holds read-only objects. Keep in sync with gate.sh and
-# ci-check.sh.
+# Sweep tier2.* run folders left over >1h ago (e.g. after SIGKILL).
 now="$(date +%s)" || exit 1
 for old in "$CACHE_REAL"/tier2.*; do
   [ -d "$old" ] || continue
@@ -143,11 +285,17 @@ mkdir -p "$WORK/src" || exit 1
 git archive "$TREE" > "$WORK/tree.tar" || exit 1
 (cd "$WORK" && tar -xf tree.tar -C src) || exit 1
 rm -f "$WORK/tree.tar"
-# Tests that read the Git index need a repo here, never a parent one.
+if [ -L "$ROOT/.git" ] || [ ! -d "$ROOT/.git" ]; then
+  die ".git must be a real directory, not a link or pointer file." \
+    "run Tier 2 from a normal checkout with a .git directory."
+fi
 cp -a "$ROOT/.git" "$WORK/src/.git" || exit 1
-# Git objects are read-only, and the cache prune keeps a unit that
-# holds a read-only file, so make the copy writable at once.
+# Git objects are read-only; make the copy writable for cache prune.
 chmod -R u+w "$WORK/src/.git" || exit 1
+rm -f "$WORK/src/.git/index.lock" "$WORK/src/.git/HEAD.lock"
+if [ -n "$REF" ]; then
+  git -C "$WORK/src" read-tree "$TREE" || exit 1
+fi
 COPY_TREE="$(git -C "$WORK/src" write-tree)" || COPY_TREE=""
 if [ "$COPY_TREE" != "$TREE" ]; then
   echo "TIER2 FAIL: the private .git copy is not at tree $TREE" \
@@ -161,54 +309,37 @@ if [ -f "$CACHE_REAL/go-shards/times.txt" ]; then
   cp "$CACHE_REAL/go-shards/times.txt" \
     "$WORK/src/.cache/go-shards/times.txt" || exit 1
 fi
-CHKERR="$WORK/stamp-err"
-cov=""
-chk_status=0
-cov="$(go run ./cmd/lm-gate --root "$ROOT" tier2-stamp check \
-  "$TREE" "$CTX" 2> "$CHKERR")" || chk_status=$?
-grep -vx 'exit status 1' "$CHKERR" >&2
-rm -f "$CHKERR"
-if [ "$chk_status" -eq 0 ] && printf "%s\n" "$cov" |
-  grep -Eqx '[0-9]{1,3}\.[0-9]'; then
-  if awk -v c="$cov" 'BEGIN { exit !(c + 0 >= 95) }'; then
-    echo "Tier 2 passed with $cov% coverage for tree $TREE" \
+if [ "$FULL" -eq 0 ]; then
+  if stamp_ok "$TREE"; then
+    echo "Tier 2 passed with $STAMP_COV% coverage for tree $TREE" \
       "(signed stamp of an earlier full run)."
     exit 0
   fi
-  echo "Tier 2 runs in full: the stamped coverage is below the floor."
+  if [ "$FORCE_FULL" -eq 1 ]; then
+    echo "Tier 2 scoped: full run (invalid or low tree stamp)."
+  elif changed_paths && is_docs_only "$CHANGED"; then
+    if stamp_ok "$PARENT_TREE"; then
+      recheck_tree
+      echo "Tier 2 scoped: docs-only diff; skipping Go tests."
+      exit 0
+    fi
+    echo "Tier 2 scoped: full run (no valid parent stamp)."
+  fi
 fi
 
-# One test run gives both the pass/fail result and the coverage of the
-# gate and coord packages. The profile is private to this run.
+# TIER2_HEARTBEAT_SECONDS overrides the 30 s gap (1..3600).
+HB_SECS="${TIER2_HEARTBEAT_SECONDS:-30}"
+HB_FIX="set TIER2_HEARTBEAT_SECONDS to 1..3600 (no leading zero)."
+case "$HB_SECS" in
+  "" | *[!0-9]* | 0* | ?????*) die "bad heartbeat seconds." "$HB_FIX" ;;
+esac
+[ "$HB_SECS" -le 3600 ] || die "bad heartbeat seconds." "$HB_FIX"
+# One test run gives pass/fail and gate+coord coverage (private file).
 COV="$WORK/cover.out"
 EVENTS="$WORK/cover.json"
 go vet ./... || exit 1
-# -timeout stays below WATCH_MAX (1740 s) and the 1800 s outer stop
-# in scripts/hooks/pre-push.sh, so a hung test binary ends on its own
-# (spec 00 section 3.1). On the sequential path of a small machine,
-# go-shards.sh gives the gate shards and the other packages half the
-# timeout each, so 13m + 13m.
-# This official run is the authority on skipped Go tests: the -json
-# events are read by lm-gate gotest, which prints every failure,
-# refuses every skipped test by name, and refuses every declared test
-# that never ran.
-# The tests run as parallel shards (scripts/go-shards.sh); gotest
-# below still checks every declared test ran (REQ-00-131).
-# The shards collect output in EVENTS, so the log is quiet for minutes.
-# Print a heartbeat to keep a watchdog log growing (E-143, REQ-00-134).
-# TIER2_HEARTBEAT_SECONDS overrides the 30 s gap for tests; it must be
-# a whole number from 1 to 3600.
-HB_SECS="${TIER2_HEARTBEAT_SECONDS:-30}"
-case "$HB_SECS" in
-  "" | *[!0-9]* | 0* | ?????*)
-    echo "TIER2 FAIL: bad heartbeat seconds." >&2
-    exit 1
-    ;;
-esac
-if [ "$HB_SECS" -gt 3600 ]; then
-  echo "TIER2 FAIL: bad heartbeat seconds." >&2
-  exit 1
-fi
+# -timeout < WATCH_MAX (1740 s) / 1800 s outer stop; parallel shards
+# via go-shards.sh, checked by lm-gate gotest (REQ-00-131, REQ-00-134).
 mkfifo "$WORK/hb.fifo" || exit 1
 exec 9<>"$WORK/hb.fifo" || exit 1
 heartbeat() {
@@ -222,8 +353,7 @@ heartbeat() {
 heartbeat &
 HB=$!
 status=0
-# LM_T2_SHARDS (digits, or empty for automatic) is set only by the
-# pre-push retry, which runs a stopped Tier 2 in smaller batches.
+# LM_T2_SHARDS is set only by pre-push retry (smaller batches).
 "$BASH" "$WORK/src/scripts/go-shards.sh" "$EVENTS" "$COV" 26m \
   ${LM_T2_SHARDS:+"$LM_T2_SHARDS"} 9>&- &
 SHARDS=$!
@@ -233,15 +363,13 @@ kill "$HB" 2>/dev/null || true
 wait "$HB" 2>/dev/null || true
 HB=""
 exec 9>&-
-if ! go run ./cmd/lm-gate --root "$ROOT" gotest "$EVENTS"; then
-  echo "TIER2 FAIL: the official Go run failed or skipped a test." >&2
-  echo "  fix: make every test run and pass; never skip one." >&2
-  exit 1
+if ! go run ./cmd/lm-gate --root "$WORK/src" gotest "$EVENTS"; then
+  die "the official Go run failed or skipped a test." \
+    "make every test run and pass; never skip one."
 fi
 if [ "$status" -ne 0 ]; then
-  echo "TIER2 FAIL: go test exited with status $status." >&2
-  echo "  fix: read the output above and fix the build or test." >&2
-  exit 1
+  die "go test exited with status $status." \
+    "read the output above and fix the build or test."
 fi
 if [ -f "$WORK/src/.cache/go-shards/times.txt" ]; then
   mkdir -p "$CACHE_REAL/go-shards" || exit 1
@@ -257,24 +385,13 @@ fi
 
 cov="$(go tool cover -func="$COV" | tail -1 |
   awk '{ print $3 }' | tr -d '%')"
-if [ -z "$cov" ]; then
-  echo "TIER2 FAIL: cannot read coverage." >&2
-  exit 1
-fi
+[ -n "$cov" ] || die "cannot read coverage." \
+  "check go tool cover output above, then retry."
 if ! awk -v c="$cov" 'BEGIN { exit !(c + 0 >= 95) }'; then
-  echo "TIER2 FAIL: coverage $cov% is below 95%." >&2
-  echo "  fix: add tests, do not lower the gate." >&2
-  exit 1
+  die "coverage $cov% is below 95%." "add tests, do not lower the gate."
 fi
 
-cd "$ROOT" || exit 1
-check_clean
-NOW_TREE="$(git write-tree)" || exit 1
-if [ "$NOW_TREE" != "$TREE" ]; then
-  echo "TIER2 FAIL: tree changed during Tier 2 ($TREE -> $NOW_TREE)" >&2
-  exit 1
-fi
-cd "$WORK/src" || exit 1
+recheck_tree
 if ! go run ./cmd/lm-gate --root "$ROOT" tier2-stamp write "$TREE" \
   "$cov" "$CTX"; then
   echo "TIER2 NOTE: Tier 2 passed, but no stamp was written;" \

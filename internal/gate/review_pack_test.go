@@ -192,32 +192,21 @@ func TestReviewPackRefuses(t *testing.T) {
 	}
 }
 
-// The pack refuses an unstaged edit and an untracked file.
-func TestReviewPackRefusesDirty(t *testing.T) {
+// Unstaged edits and untracked files are allowed in the worktree and
+// never copied into the pack's files/ tree.
+func TestReviewPackAllowsDirtyWorktree(t *testing.T) {
 	t.Parallel()
-	run := func(t *testing.T, dir string) error {
-		t.Helper()
-		cmd := exec.Command(gitBash(t), repoScript(t, "review-pack.sh"),
-			filepath.Join(dir, "tier1.txt"),
-			filepath.Join(dir, "tier2.txt"))
-		cmd.Dir = dir
-		return cmd.Run()
-	}
-	dir := t.TempDir()
-	runGit(t, dir, "init", "-q")
-	writeAt(t, dir, "a.go", "package a\n")
-	writeAt(t, dir, ".gitignore", ".cache/\n")
-	writeAt(t, dir, "tier1.txt", "t1\n")
-	writeAt(t, dir, "tier2.txt", "t2\n")
-	runGit(t, dir, "add", "-A")
+	dir, _ := reviewPackRepo(t)
 	writeAt(t, dir, "a.go", "package a\n\n// edit\n")
-	if err := run(t, dir); err == nil {
-		t.Fatal("an unstaged edit must be refused")
-	}
-	runGit(t, dir, "add", "a.go")
 	writeAt(t, dir, "z.go", "package z\n")
-	if err := run(t, dir); err == nil {
-		t.Fatal("an untracked file must be refused")
+	runPack(t, dir)
+	pack := packDirs(t, dir)[0]
+	if got := strings.TrimSpace(packRead(t, pack, "files/a.go")); got !=
+		"package a" {
+		t.Fatalf("files/a.go = %q, want staged copy", got)
+	}
+	if _, err := os.Stat(filepath.Join(pack, "files", "z.go")); err == nil {
+		t.Fatal("untracked z.go must not be in files/")
 	}
 }
 
@@ -377,9 +366,9 @@ func TestReviewPackConcurrentCreateRace(t *testing.T) {
 	binDir := filepath.Join(t.TempDir(), "bin")
 	fakeGo := "#!/bin/bash\n" +
 		"set -euo pipefail\n" +
-		"mkdir -p .cache/" + packName + "\n" +
-		"printf 'keep-existing\\n' > .cache/" + packName +
-		"/existing.txt\n" +
+		"pack=" + filepath.ToSlash(packDir) + "\n" +
+		"mkdir -p \"$pack\"\n" +
+		"printf 'keep-existing\\n' > \"$pack/existing.txt\"\n" +
 		"printf 'stub\\n'\n"
 	writeExec(t, filepath.Join(binDir, "go"), fakeGo)
 	cmd := exec.Command(gitBash(t), repoScript(t, "review-pack.sh"),

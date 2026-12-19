@@ -136,9 +136,10 @@ spec 00 3.10).
 
 ## The review pack
 
-`scripts/review-pack.sh TIER1_FILE TIER2_FILE` writes
+`scripts/review-pack.sh [--full] TIER1_FILE TIER2_FILE` writes
 `.cache/review-pack-<tree8>/`, where `tree8` is the first 8 characters
-of the Git tree hash, with:
+of the Git tree hash (`--full` passes `--full` to both `lm-gate needed`
+and `lm-gate needed --paths`), with:
 
 - `tree.txt`: the Git tree hash;
 - `review-tree.txt`: the receipt tree hash from `lm-gate tree`, the
@@ -164,10 +165,13 @@ of the Git tree hash, with:
 - `tier1.txt` and `tier2.txt`: the machine evidence;
 - `findings.md`: `.cache/review-findings-<tree8>.md`, when it exists.
 
-The script refuses an unstaged change, an untracked file outside
-`.gitignore`, or an existing pack. Reviewers read the pack, never the
-live repository or the live Git index. The pack is built from the
-staged tree, so an edit after the build cannot change what they see.
+The script exports the staged index tree (`git write-tree`), ignores
+unrelated dirty or untracked worktree files, runs `lm-gate` from
+`$stage/files`, and refuses hidden index flags (`assume-unchanged` or
+`skip-worktree`), an existing pack, a symlink, or a mid-build index
+change. Reviewers read the pack, never the live repository or the live
+Git index. The pack is built from the staged tree, so an edit after the
+build cannot change what they see.
 
 ## Independence
 
@@ -202,11 +206,23 @@ The coordinator arms a live timer (`schedule`, `180s`,
 
 ## Author sequence
 
-1. Freeze the tree: the working tree equals the index.
+1. Freeze the target tree: keep the staged index unchanged with no hidden
+   index flags (`assume-unchanged` or `skip-worktree`); unrelated dirty
+   or untracked worktree files are ignored.
 2. Run Tier 1 and Tier 2. Fix any failure and start again. Tier 2 runs
-   the tests as parallel shards and, on a pass, writes a signed stamp,
-   so the pre-push hook does not run the same suite again on the same
-   tree (spec 00 §3.1.1).
+   the tests as parallel shards and, on a pass, attempts to write a
+   signed stamp (a failed write prints `TIER2 NOTE` and exits `0` so the
+   push runs Tier 2 again), so the pre-push hook does not run the same
+   suite again on the same tree (spec 00 §3.1.1). For a scoped docs-only
+   diff, `scripts/tier2.sh` skips Go tests and writes no stamp, but only
+   for a single-parent diff (staged index against `HEAD`, or `--ref REF`)
+   with regular `100644` allowed doc paths, a plain missing `TREE` stamp
+   (`FORCE_FULL=0`), and a parent tree that already has a valid signed
+   `>= 95.0%` Tier 2 stamp in the current context; it excludes specs,
+   rulebooks, non-doc files, non-`100644` modes, and the 11 docs read by
+   Go tests (`README.md`, `ROADMAP.md`, and the 9 `docs/` files listed
+   in spec 00 §3.1.1). Passing `--full` always runs the full suite and
+   attempts to write a signed stamp.
 3. Build the review pack.
 4. Start the 14 canary reviewers (Wave 1) through a workflow (the
    Workflow tool or another scripted orchestration, never one by one by

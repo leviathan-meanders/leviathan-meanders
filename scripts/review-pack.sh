@@ -1,15 +1,47 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
 # Build a read-only pack for one review round (docs/review-protocol.md).
-# Usage: review-pack.sh TIER1_FILE TIER2_FILE
+# Usage: review-pack.sh [--full] TIER1_FILE TIER2_FILE
 # It writes .cache/review-pack-<tree8>/ and prints the folder.
 set -euo pipefail
 
-[ "$#" -eq 2 ] || {
-  echo "usage: review-pack.sh TIER1_FILE TIER2_FILE" >&2
+usage() {
+  echo "usage: review-pack.sh [--full] TIER1_FILE TIER2_FILE" >&2
   exit 64
 }
-unset GIT_DIR GIT_INDEX_FILE GIT_WORK_TREE GIT_COMMON_DIR GODEBUG
+FULL=0
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --full)
+      [ "$FULL" -eq 0 ] || usage
+      FULL=1
+      shift
+      ;;
+    -*) usage ;;
+    *) break ;;
+  esac
+done
+[ "$#" -eq 2 ] || usage
+# Mirror internal/gate/tree.go:safeEnv() case-insensitively (L-082).
+_lc="${LC_ALL-}"; _lcp="${LC_ALL+1}"; LC_ALL=C
+_erc=0; _ek="$(compgen -e)" || _erc=$?
+if [ "$_erc" -gt 1 ]; then
+  echo "cannot read env" >&2
+  echo "  fix: restart Git Bash, then retry." >&2
+  exit 1
+fi
+while IFS= read -r _k; do
+  [ -n "$_k" ] || continue
+  case "${_k^^}" in
+    GIT_INDEX_FILE|GIT_DIR|GIT_WORK_TREE|GIT_COMMON_DIR|GODEBUG|\
+    GIT_GRAFT_FILE|GIT_SHALLOW_FILE|GIT_REPLACE_REF_BASE|GIT_CONFIG|\
+    GIT_ATTR_SOURCE|GIT_OBJECT_DIRECTORY|GIT_NAMESPACE|GIT_EXEC_PATH|\
+    GIT_ALTERNATE_OBJECT_DIRECTORIES|GIT_TEMPLATE_DIR|\
+    GIT_EXTERNAL_DIFF|GIT_CONFIG_*) unset -v "$_k" ;;
+  esac
+done <<< "$_ek"
+[ -n "$_lcp" ] && LC_ALL="$_lc" || unset LC_ALL
+unset _k _lc _lcp _ek _erc
 export GIT_NO_REPLACE_OBJECTS=1
 export GOTOOLCHAIN=auto
 export GOPROXY=off
@@ -31,14 +63,31 @@ root=$(git rev-parse --show-toplevel) || exit 1
 cd "$root"
 export GOCACHE="$root/.cache/go-build"
 export GOMODCACHE="$root/.cache/go-mod"
-git diff --quiet --ignore-submodules=none || {
-  echo "the worktree differs from the index; freeze it first" >&2
-  exit 1
+# Standalone copy: runs outside lm-gate before export and after build.
+# Refuse hidden index flags so the pack always sees the real index.
+check_hidden() {
+  local flags hidden rc=0
+  local fix="repair the Git index or repository, then retry."
+  flags=$(git ls-files -v) || {
+    echo "cannot inspect index flags" >&2
+    echo "  fix: $fix" >&2
+    exit 1
+  }
+  [ -n "$flags" ] || return 0
+  hidden=$(printf '%s\n' "$flags" | grep -v '^H ') || rc=$?
+  if [ "$rc" -gt 1 ]; then
+    echo "cannot inspect index flags" >&2
+    echo "  fix: $fix" >&2
+    exit 1
+  fi
+  if [ -n "$hidden" ]; then
+    echo "hidden index flags exist: $hidden" >&2
+    echo "  fix: clear assume-unchanged or skip-worktree flags," \
+      "then retry." >&2
+    exit 1
+  fi
 }
-if [ -n "$(git ls-files --others --exclude-standard)" ]; then
-  echo "an untracked file is outside the pack; remove or stage it" >&2
-  exit 1
-fi
+check_hidden
 tree=$(git write-tree) || exit 1
 tree8=${tree:0:8}
 out=".cache/review-pack-$tree8"
@@ -80,16 +129,22 @@ while IFS= read -r spec; do
     exit 1
   }
 done < "$stage/specs-files.txt"
-git diff --cached --binary --ignore-submodules=none > "$stage/diff.patch"
+git diff --cached --binary --no-ext-diff --ignore-submodules=none \
+  > "$stage/diff.patch"
 git ls-files -s > "$stage/index.txt"
 printf '%s\n' "$tree" > "$stage/tree.txt"
-if [ -d cmd/lm-gate ]; then
-  go run ./cmd/lm-gate --root . tree > "$stage/review-tree.txt" ||
-    exit 1
-  go run ./cmd/lm-gate --root . needed > "$stage/needed-skills.txt" ||
-    exit 1
+if [ -d "$stage/files/cmd/lm-gate" ]; then
+  extra=()
+  [ "$FULL" -eq 1 ] && extra=(--full)
+  ( cd "$stage/files" &&
+    go run ./cmd/lm-gate --root "$root" tree ) \
+    > "$stage/review-tree.txt" || exit 1
+  ( cd "$stage/files" && go run ./cmd/lm-gate --root "$root" \
+    needed ${extra[@]+"${extra[@]}"} ) \
+    > "$stage/needed-skills.txt" || exit 1
   # Each reviewer's own changed paths (spec 00 REQ-00-133).
-  go run ./cmd/lm-gate --root . needed --paths \
+  ( cd "$stage/files" && go run ./cmd/lm-gate --root "$root" \
+    needed ${extra[@]+"${extra[@]}"} --paths ) \
     > "$stage/needed-paths.txt" || exit 1
 fi
 cp "$tier1" "$stage/tier1.txt"
@@ -103,6 +158,7 @@ if [ "$now" != "$tree" ]; then
   echo "the index changed while the pack was built; retry" >&2
   exit 1
 fi
+check_hidden
 if [ -e "$out" ] || [ -L "$out" ]; then
   echo "the pack already exists; remove it or use another tree" >&2
   exit 1

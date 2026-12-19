@@ -194,7 +194,13 @@ special areas, and the 8 newer canary skills) plus 6 builder skills
   or settings file outside the security reviewer's areas, goes to the
   security and bug-hunting reviewers, so nothing goes unchecked.
 - The tests run in parallel groups, and a passed test run leaves a
-  signed stamp. On Windows, the test runner (`scripts/go-shards.sh`)
+  signed stamp. `scripts/tier2.sh` exports and tests the staged index
+  (refusing hidden index flags in index mode only) or `--ref REF`,
+  ignoring unrelated dirty or untracked worktree files. Without
+  `--full`, a single-parent docs-only diff over a validly stamped
+  parent skips Go tests and writes no stamp (specs, rulebooks, the 11
+  docs read by Go tests, and non-`100644` modes always run in full).
+  On Windows, the test runner (`scripts/go-shards.sh`)
   starts at most `3` parallel test groups for the gate package by
   default so Windows does not spawn too many helper programs at once.
   Each group on Windows runs one test per CPU thread (half of the
@@ -208,8 +214,10 @@ special areas, and the 8 newer canary skills) plus 6 builder skills
   later, the push reads the stamp instead of running the same test
   suite again. A stamp works like a ticket stub: same version, same
   stub, no need to queue twice.
-  Any edit, another Go, git, or Bash version, another platform, or a
-  bad stamp runs the full suite.
+  Any edit (except the allowed docs-only fast path above when `--full`
+  is omitted, the current tree has no bad stamp, and the parent tree
+  holds a valid stamp), another Go, git, or Bash version, another
+  platform, or a bad stamp runs the full suite.
 - A change to graphics-card (CUDA) code, a changed shortcut link or
   submodule, or a file name the gate cannot trust (for example a Windows
   short name like `ENGINE~1`) fails closed and checks all 52 skills plus

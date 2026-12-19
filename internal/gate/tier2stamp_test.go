@@ -57,6 +57,12 @@ func TestTier2StampRoundTripAndRefusals(t *testing.T) {
 	refuse("forged coverage", tree, ctx, "signature is wrong")
 	writeAt(t, filepath.Dir(p), filepath.Base(p), "junk\n")
 	refuse("junk stamp", tree, ctx, "does not match")
+	dirTree := strings.Repeat("f", 64)
+	if err := os.MkdirAll(tier2StampPath(root, dirTree),
+		0o700); err != nil {
+		t.Fatal(err)
+	}
+	refuse("unreadable dir stamp", dirTree, ctx, "cannot be read")
 }
 
 // TC-222: bad values are never written, and no key means no stamp.
@@ -160,4 +166,10 @@ func TestVerifyTier2Tree(t *testing.T) {
 	refuse("forged context", tree, "signature is wrong")
 	writeAt(t, filepath.Dir(p), filepath.Base(p), "junk\n")
 	refuse("junk stamp", tree, "does not match")
+	dirTree := strings.Repeat("f", 64)
+	if err := os.MkdirAll(tier2StampPath(root, dirTree),
+		0o700); err != nil {
+		t.Fatal(err)
+	}
+	refuse("unreadable dir stamp", dirTree, "cannot be read")
 }

@@ -96,7 +96,7 @@ func overlapsAny(p string, list []string) bool {
 // VerifyStaged runs in the agent's own clone. It checks that the
 // agent holds the commit lock, that something is staged, that every
 // staged path lies inside its claims, that no path is unstaged or
-// untracked (the gate needs the tree to equal the index), and that
+// untracked (to keep this checkout clean of stray files), and that
 // HEAD already contains origin/main.
 func VerifyStaged(root, agent string, v View, git GitRunner) error {
 	if l, ok := v.Locks[LockCommit]; !ok || l.Holder != agent {
@@ -121,9 +121,9 @@ func VerifyStaged(root, agent string, v View, git GitRunner) error {
 		return err
 	}
 	if len(dirty) > 0 {
-		return fmt.Errorf("unstaged edit or untracked file %s; the "+
-			"gate needs the tree to equal the index; stage it (if "+
-			"claimed) or move it aside", dirty[0])
+		return fmt.Errorf("unstaged edit or untracked file %s; "+
+			"to keep this checkout clean of stray files; "+
+			"stage it (if claimed) or move it aside", dirty[0])
 	}
 	return checkUpToDate(root, git)
 }

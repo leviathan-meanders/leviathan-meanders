@@ -425,26 +425,147 @@ lanes, and do not make a shopper queue twice for the same basket.
   | `TIMEOUT` (caller-supplied) | `26m` (Tier 2) / `18m` (CI) | `1s` | `999999m` |
   | `cleanup()` TERM-to-KILL grace wait | 2 s | 2 s | 2 s (fixed) |
 
-- **Stamp (REQ-00-132).** After a full Tier 2 pass, `tier2.sh` runs
-  `lm-gate tier2-stamp write TREE COV CTX`. The stamp,
+- **Stamp and scoped runs (REQ-00-132, REQ-00-114).** `scripts/tier2.sh
+  [--full] [--ref REF]` exports and tests the frozen target tree
+  (`git write-tree` in index mode, or `REF^{commit}` / `REF^{tree}`
+  with `--ref REF`), ignoring unrelated unstaged or untracked worktree
+  files (`internal/coord/verify.go` still keeps agent clones clean of
+  stray files). Inputs: `--full`, `--ref REF`, `TIER2_HEARTBEAT_SECONDS`,
+  `LM_T2_SHARDS` (set only by pre-push retry to run a stopped Tier 2 in
+  smaller batches), and the frozen tree (plus `.cache/go-shards/times.txt`
+  if present). Outputs: `Tier 2 tree: $TREE`, shard heartbeats, coverage,
+  optional signed stamp, and updated `times.txt`. Limits: `$WORK/src`
+  and its private `.git` copy live inside `{CACHE_ROOT}` under ADR-0003's
+  4,000,000,000-byte cache cap. CLI contract: `usage: tier2.sh [--full]
+  [--ref REF]`; any unknown flag, missing or empty `--ref`, or extra
+  argument exits `64`; repeated `--full` or `--ref` flags are allowed
+  (last `--ref` wins). Near startup, `tier2.sh` and
+  `scripts/review-pack.sh` mirror `internal/gate/tree.go:safeEnv()`
+  case-insensitively (upper-casing each key from `compgen -e` under
+  `LC_ALL=C` with `${_k^^}` so lowercase and mixed-case variants are
+  dropped on Windows too), unsetting `GIT_INDEX_FILE`, `GIT_DIR`,
+  `GIT_WORK_TREE`, `GIT_COMMON_DIR`, `GODEBUG`, `GIT_GRAFT_FILE`,
+  `GIT_SHALLOW_FILE`, `GIT_REPLACE_REF_BASE`, `GIT_CONFIG`,
+  `GIT_ATTR_SOURCE`, `GIT_OBJECT_DIRECTORY`,
+  `GIT_ALTERNATE_OBJECT_DIRECTORIES`, `GIT_NAMESPACE`, `GIT_EXEC_PATH`,
+  `GIT_TEMPLATE_DIR`, `GIT_EXTERNAL_DIFF`, and every `GIT_CONFIG_*`
+  variable (and `review-pack.sh` passes `--no-ext-diff` to `git diff`).
+  `tier2.sh` routes every
+  commit/tree `rev-parse`, `rev-list`, `diff-tree`, and `diff --cached`
+  call through `git_ng` (`git -c core.commitGraph=false`). In **index
+  mode only** (`--ref` reads commit objects, not the index),
+  `check_hidden()` runs before starting and inside `recheck_tree()`,
+  failing closed if `git ls-files -v` fails or `grep` exits `> 1`
+  (`TIER2 FAIL: cannot inspect index flags.`, `fix: repair the Git index
+  or repository, then retry.`, exit `1`), or if any hidden flag exists
+  (`TIER2 FAIL: hidden index flags exist: $hidden`, `fix: clear
+  assume-unchanged or skip-worktree flags, then retry.`, exit `1`).
+  `scripts/review-pack.sh` mirrors the same `cannot inspect index flags`
+  and `fix:` output on both `git ls-files -v` failure and `grep` exit
+  `> 1`. `recheck_tree()` also checks `now_tree == TREE` before exiting
+  `0` on the fast path and before writing a stamp (`TIER2 FAIL: tree
+  changed during Tier 2 ($TREE -> $now_tree)`, `fix: leave the index and
+  target ref unchanged during Tier 2, then retry.`, exit `1`).
+  `scripts/tier2.sh` keeps standalone copies of `check_hidden()` and
+  `is_docs_only()` because `pre-push.sh` runs `tier2.sh` as one blob
+  outside `scripts/`.
+  After a full Tier 2 pass, `tier2.sh` runs `lm-gate --root "$ROOT"
+  tier2-stamp write TREE COV CTX`. The stamp,
   `.cache/tier2/<tree>.stamp`, is HMAC-SHA256 over a version, the
   tree, the coverage, and a context (GOOS, GOARCH, the Go version, the
   `git` version, and the Bash version, joined with `-`; every other
   character than `0-9A-Za-z._+-` becomes `_`, and the context is cut
-  to 200 characters),
-  signed with the vault key that signs receipts. At its next start on
-  the same tree and context, `tier2.sh` asks `lm-gate tier2-stamp
-  check TREE CTX`; a valid stamp ends Tier 2 at once and prints the
-  stamped coverage. So the pre-push hook does not run the suite again
-  that the author ran minutes before on the same tree. A missing,
-  unreadable, forged, or mismatched stamp, a missing key, an answer
-  that is not a coverage number, or a coverage below the 95.0% floor
-  runs Tier 2 in full; `tier2-stamp write` also refuses a coverage
-  below the floor, so no stamp can carry one. A failed write
-  only means the push runs Tier 2 again. The tree hash covers every
-  tracked file, `tier2.sh`, `go-shards.sh`, and `go.mod` included, so
-  any edit runs the suite again. CI holds no key and always runs its
-  tests.
+  to 200 characters), signed with the vault key that signs receipts.
+  With `--full`, `tier2.sh` bypasses both stamp reuse and the docs-only
+  fast path, always running full Tier 2 (using `--root "$ROOT"` for
+  `tier2-stamp write` only; `tier2-stamp check` is not called under
+  `--full`). Without `--full`, `tier2.sh` asks `lm-gate --root "$ROOT"
+  tier2-stamp check TREE CTX` (accepting stdout only when it matches
+  `^[0-9]{1,3}\.[0-9]$` and `>= 95.0`); a valid `>= 95.0%` stamp ends
+  Tier 2 at once and prints the stamped coverage. Against real
+  `cmd/lm-gate/stamp.go` and `internal/gate/tier2stamp.go` (which checks
+  `errors.Is(err, fs.ErrNotExist)` before returning `"no Tier 2 stamp for
+  this tree"` and otherwise returns `"the Tier 2 stamp cannot be read:
+  ..."`), `stamp_ok()` keeps `FORCE_FULL=0` **only** when exit code is
+  `1` and single-line stderr (after filtering `exit status 1`) equals
+  `Tier 2 runs in full: no Tier 2 stamp for this tree.`. Any other exit
+  code, extra stderr line, or stamp failure on `TREE` (below `95.0%`,
+  unreadable, forged, mismatched, missing key, or non-numeric stdout)
+  sets `FORCE_FULL=1`, prints `Tier 2 scoped: full run (invalid or low
+  tree stamp).`, and runs Tier 2 in full without entering the `elif`
+  fast path.
+  When `--full` is omitted and `FORCE_FULL=0`, `changed_paths()` runs
+  inside frozen `$WORK/src` (in `--ref` mode refusing `info/grafts` or
+  `shallow` via `git_ng rev-parse --git-path`; in index mode detecting a
+  real unborn `HEAD` via `fatal: Needed a single revision`, `symbolic-ref
+  -q HEAD`, and `show-ref --verify -q` exit `1` to run full Tier 2 with
+  `unborn HEAD` and exit `0` on pass; every other Git error in
+  `rev-list`, `rev-parse`, `diff-tree`, or `diff` exits `1` with no tests
+  or stamp). A single-parent `--raw` diff (accepting only
+  `A:000000:100644`, `M:100644:100644`, and `D:100644:000000` and
+  rejecting symlinks `120000`, gitlinks `160000`, executables `100755`,
+  typechanges `T`, and empty/quoted/backslash paths) passes
+  `is_docs_only()`—a stricter subset of `freeze_rules.go:isDocPath`
+  sharing its four extensions (`.md`, `.txt`, `.rst`, `.adoc`) on
+  `changelog.md` and `docs/*` while excluding `specs/*`, `agents.md`,
+  `claude.md`, `gemini.md`, `readme.md`, `roadmap.md`, and the 9 `docs/`
+  files read by Go tests (`docs/adr/0005-lefthook-replaces-githooks.md`,
+  `docs/adr/0018-move-fast-release-hard.md`, `docs/agent-watchdog.md`,
+  `docs/lessons.md`, `docs/review-protocol.md`, `docs/skills-merge.md`,
+  `docs/spec-rewrite-plan.md`, `docs/user-manual.md`, and
+  `docs/waivers/2026-12-12-final-canary-round.md`)—and skips Go tests
+  with no stamp written only when `PARENT_TREE` has a valid `>= 95.0%`
+  stamp in `$CTX`. Decline messages are exact: `Tier 2 scoped: full run
+  (<reason>).` with `<reason>` one of `invalid or low tree stamp`,
+  `grafts or shallow history`, `no single parent`, `unborn HEAD`,
+  `empty diff`, `non-regular mode`, `quoted path`, `protected doc`,
+  `non-doc path`, or `no valid parent stamp`. Additional exact failure
+  and note lines:
+  - `TIER2 FAIL: cannot resolve the real path of .cache.` (exit `1`) —
+    `fix: repair the .cache folder or link, then retry.`
+  - `TIER2 FAIL: cannot read env.` (exit `1`, `compgen -e` exit `> 1`) —
+    `fix: restart Git Bash, then retry.`
+  - `TIER2 FAIL: .git must be a real directory, not a link or pointer file.`
+    (exit `1`) — `fix: run Tier 2 from a normal checkout with a .git
+    directory.`
+  - `TIER2 FAIL: the private .git copy is not at tree $TREE (got ${COPY_TREE:-nothing}).`
+    (exit `1`) — `fix: stop other Git writes in this checkout, then
+    retry.`
+  - `TIER2 FAIL: bad heartbeat seconds.` (exit `1`) — `fix: set
+    TIER2_HEARTBEAT_SECONDS to 1..3600 (no leading zero).`
+  - `TIER2 FAIL: the official Go run failed or skipped a test.` (exit
+    `1`) — `fix: make every test run and pass; never skip one.`
+  - `TIER2 FAIL: go test exited with status $status.` (exit `1`) —
+    `fix: read the output above and fix the build or test.`
+  - `TIER2 FAIL: cannot read coverage.` (exit `1`) — `fix: check go
+    tool cover output above, then retry.`
+  - `TIER2 FAIL: coverage $cov% is below 95%.` (exit `1`) — `fix: add
+    tests, do not lower the gate.`
+  - `TIER2 NOTE: Tier 2 passed, but no stamp was written; the push runs
+    it again.` (stderr, exit `0`).
+
+  Scoped Tier 2 knobs:
+
+  | Knob | Default | Floor | Ceiling |
+  |---|---|---|---|
+  | Stamp coverage floor | `95.0%` | `95.0%` (fixed) | `100.0%` |
+  | Stamp `CTX` length | dynamic | 1 char | 200 chars (fixed) |
+  | `TIER2_HEARTBEAT_SECONDS` | `30` s | `1` s (no leading zero) | `3600` s |
+  | Stale `tier2.*` sweep age | `3600` s | `3600` s (fixed) | n/a |
+  | `go test` timeout | `26m` | `26m` (fixed in script) | `< 1740 s` watch limit |
+  | `LM_T2_SHARDS` retry override | omitted (`auto`) | 1 | `max(1, cores - extra)` |
+  | Cache root cap (ADR-0003) | 4,000,000,000 bytes | 4,000,000,000 bytes (fixed) | 4,000,000,000 bytes (fixed) |
+
+  `tier2-stamp write` also
+  refuses a coverage below the floor, so no stamp can carry one. A
+  failed write only means the push runs Tier 2 again. The tree hash
+  covers every tracked file, `tier2.sh`, `go-shards.sh`, and `go.mod`
+  included, so any edit misses the stamp for that tree and runs the
+  suite again unless `--full` is omitted, `FORCE_FULL=0` (plain missing
+  `TREE` stamp), and the single-parent regular `100644` diff holds only
+  allowed docs over a validly stamped parent (`REQ-00-132`). `lm-gate gotest` runs
+  with `--root "$WORK/src"` so it inspects the frozen export. CI holds
+  no key and always runs its tests.
 
 ### 3.2 The skill gate
 
@@ -597,13 +718,23 @@ skill and why it is needed (TC-165). The rules are:
   tracked `specs/` file plus every changed path, never `*` when the
   change list is known, and it reads the whole change (`*`) only when
   the change list is unknown. Pinned builders read nothing.
-  `scripts/review-pack.sh` writes each reviewer's list to
-  `needed-paths.txt`, and each reviewer reads only its own paths plus
-  the shared evidence. The review pack always includes all tracked
-  `specs/` files: the whole-tree `files/` export holds every tracked
-  `specs/` file in full, changed or not, and `specs-files.txt` is the
-  manifest of every tracked spec, each checked present in `files/`.
-  `scripts/review-pack.sh` checks both tier files up front, refuses any
+  `scripts/review-pack.sh [--full] TIER1_FILE TIER2_FILE` exports the
+  staged index tree (`git write-tree`), ignores unrelated dirty or
+  untracked worktree files, runs `lm-gate` from `$stage/files` with
+  `--root "$root"` (forwarding `--full` to both `lm-gate needed` and
+  `lm-gate needed --paths`), and writes each reviewer's list to
+  `needed-paths.txt`. It runs a standalone fail-closed `check_hidden()`
+  (both before building and after checking `now == tree` before
+  publishing, with `fix: clear assume-unchanged or skip-worktree flags,
+  then retry.` and `cannot inspect index flags` on `grep` exit `> 1`),
+  because it executes outside `lm-gate`. Each reviewer reads only its
+  own paths plus the shared evidence. The review pack always includes
+  all tracked `specs/` files: the whole-tree `files/` export holds
+  every tracked `specs/` file in full, changed or not, and
+  `specs-files.txt` is the manifest of every tracked spec, each checked
+  present in `files/`.
+  `scripts/review-pack.sh` checks both tier files up front (bad or
+  repeated flags exit `64`), refuses any
   existing path or symlink at `$out` (`[ -e "$out" ] || [ -L "$out" ]`),
   stages the pack atomically under `.cache/.review-pack-<tree8>.XXXXXX`
   before publishing atomically with `mv -T "$stage" "$out"` so
@@ -615,6 +746,23 @@ skill and why it is needed (TC-165). The rules are:
   `TestReviewPackRefusesDanglingLink`,
   `TestReviewPackConcurrentCreateRace`,
   `TestReviewPackPartialFailureAndSignalCleanup`).
+  `scripts/review-pack.sh` exact failure modes:
+  - `usage: review-pack.sh [--full] TIER1_FILE TIER2_FILE` (exit `64`) —
+    bad flag, repeated `--full`, or wrong argument count.
+  - `tier 1 file is missing: $tier1` / `tier 2 file is missing: $tier2`
+    (exit `1`).
+  - `cannot read env` (exit `1`, `compgen -e` exit `> 1`) — `fix:
+    restart Git Bash, then retry.`
+  - `cannot inspect index flags` (exit `1`) — on both `git ls-files -v`
+    failure and `grep` exit `> 1`, with `fix: repair the Git index or
+    repository, then retry.`
+  - `hidden index flags exist: $hidden` (exit `1`) — with `fix: clear
+    assume-unchanged or skip-worktree flags, then retry.`
+  - `refusing to write outside .cache` (exit `1`).
+  - `the pack already exists; remove it or use another tree` (exit `1`,
+    checked before building and before `mv -T`).
+  - `the review pack is missing $spec` (exit `1`).
+  - `the index changed while the pack was built; retry` (exit `1`).
   `lm-gate needed --full` lists all 52 skills (plus
   `misra-safety-rules/review` when triggered).
 - An A1A8 receipt on a commit at or before the receipt-format baseline
@@ -752,14 +900,12 @@ the staged diff, the spec paths, and the ADR paths. A reviewer that
 gets no results, or results for another tree, reports `FAIL` (E-77). Untrusted input (below) is not reviewed this
 way: it follows its own procedure (§3.2.1), and until the slice for
 its kind is built it is refused. Tier 2 runs on an immutable
-`git archive` export of the staged index tree (`TREE`) in a private
-run directory, and enforces that the original working tree equals the
-index before and after the run: no unstaged change and no untracked
-file outside `.gitignore`. `scripts/tier2.sh` enforces this
-clean-worktree rule before tests run, prints and labels its output
-with the `git write-tree` hash, and re-checks the original checkout
-after the run so any mid-run change fails and names the file
-(`TC-140`).
+`git archive` export of the staged index tree (`TREE`) or `--ref REF`
+in a private run directory, ignoring unrelated unstaged or untracked
+worktree files. `scripts/tier2.sh` checks hidden index flags in index
+mode only, prints and labels its output with the `TREE` hash, and runs
+`recheck_tree()` to confirm `now_tree == TREE` (plus hidden index flags
+in index mode) before fast-path exit or stamp write (`TC-140`).
 
 Untrusted input is never run on the developer PC before it is
 reviewed; GitHub CI runs a fork pull request's non-secret checks on a
@@ -1399,8 +1545,10 @@ stops unless its `git write-tree` equals `TREE`), prints a heartbeat
 while the shards run so a watchdog log keeps growing, runs `go vet`, the test shards,
 `lm-gate gotest`, and coverage from that immutable export, and keeps
 its temporary files there (`TestTier2TestsExportedTree`,
-`TestTier2Heartbeat`); it rechecks the original checkout is clean and
-still at `TREE` before writing the stamp. The heartbeat gap is
+`TestTier2Heartbeat`); it runs `recheck_tree()` (checking hidden index
+flags in index mode only and `now_tree == TREE`, ignoring unrelated
+dirty or untracked worktree files) before fast-path exit or writing
+the stamp. The heartbeat gap is
 `TIER2_HEARTBEAT_SECONDS`: 30 by default, a whole number from 1 to
 3600 with no leading zero; any other value (0, 01, 3601, letters, 5
 digits) exits 1 with "bad heartbeat seconds" before any test. A run
@@ -2899,15 +3047,17 @@ Tier 2 (push) runs the full test suite (with parallelized `internal/gate`
 tests via `t.Parallel()`, per-root `sync.Map` `vaultOverrides` in
 `text.go`, and `sync.Once` fixture template caching in
 `tpl_cache_test.go`, SHA-256 bare-remote hook E2E tests in
-`hook_bare_e2e_test.go`, and the home-write cache unit audit), enforces
-clean working-tree equality and `git write-tree` hash labeling in
+`hook_bare_e2e_test.go`, and the home-write cache unit audit), runs
+scoped frozen-export checks (`git write-tree` or `--ref REF`, ignoring
+unrelated dirty or untracked worktree files, checking hidden index
+flags in index mode only) and `TREE` hash labeling in
 `scripts/tier2.sh` (`TC-140`), and checks 95% statement coverage for
 `internal/gate` and `internal/coord`, counted together (§3.4 Coverage
 row). It runs vet, tests, and coverage from an immutable
 `git archive` export of `TREE` with a private `.git` copy in a private
 run directory, prints a heartbeat every 30 s while the shards run, and
-rechecks the original checkout is clean and still at `TREE` before
-writing the stamp.
+runs `recheck_tree()` (index-mode `check_hidden()` and `now_tree ==
+TREE`) before fast-path exit or writing the stamp.
 
 Tier 3 (nightly and on demand/release, ADR-0020) runs the built
 checks on Ubuntu in full mode (§3.9.3):
@@ -3296,8 +3446,8 @@ the same gate as everyone else. Two locks keep this safe:
   check fails when the agent does not hold the commit lock, when
   nothing is staged, when a staged path is outside the agent's live
   claims, when any file is changed but not staged or is untracked
-  (inside or outside a claim; the gate needs the tree to equal the
-  index), or when the clone's `HEAD` does not contain `origin/main`
+  (inside or outside a claim; to keep this checkout clean of stray
+  files), or when the clone's `HEAD` does not contain `origin/main`
   as the agent's `git pull --rebase` under the commit lock fetched
   it (a stale base is caught again by the push, which then fails). The agent then runs the gate and the reviews, commits, lets
   the post-commit hook push, calls `coord_release` for the task, and
@@ -3619,7 +3769,7 @@ file needs its row in the same change.
 | CODE-00-223 | `internal/gate/receipt_test.go` | REQ-00-029, REQ-00-030, REQ-00-031 | Tests tree hashing, receipt signing round trip, missing key, and missing receipt |
 | CODE-00-224 | `internal/gate/receipt_verify.go` | REQ-00-031, REQ-00-029, REQ-00-112 | Verifies signed receipt against skill pins, needed skills, record shape, tree and wave |
 | CODE-00-225 | `internal/gate/report.go` | REQ-00-076, REQ-00-056 | Collects gate findings and warnings and prints them with sensitive paths redacted |
-| CODE-00-226 | `internal/gate/review_pack_test.go` | REQ-00-027, REQ-00-133, REQ-00-164, REQ-00-120 | Tests review-pack.sh builds frozen pack with specs, refuses dirty trees and existing folders, files, or dangling symlinks (`TestReviewPackRefusesExisting`, `TestReviewPackRefusesExistingFile`, `TestReviewPackRefusesDanglingLink`), publishes atomically with `mv -T` without nesting (`TestReviewPackConcurrentCreateRace`), and cleans up on failure or signal (`TestReviewPackPartialFailureAndSignalCleanup`) |
+| CODE-00-226 | `internal/gate/review_pack_test.go` | REQ-00-027, REQ-00-133, REQ-00-164, REQ-00-120 | Tests review-pack.sh builds frozen pack with specs, allows dirty/untracked worktree files (`TestReviewPackAllowsDirtyWorktree`), refuses existing folders, files, or dangling symlinks (`TestReviewPackRefusesExisting`, `TestReviewPackRefusesExistingFile`, `TestReviewPackRefusesDanglingLink`), publishes atomically with `mv -T` without nesting (`TestReviewPackConcurrentCreateRace`), and cleans up on failure or signal (`TestReviewPackPartialFailureAndSignalCleanup`) |
 | CODE-00-227 | `internal/gate/root.go` | REQ-00-136 | Finds the Git repository root with a hard time limit on the Git call |
 | CODE-00-228 | `internal/gate/round10_rust_test.go` | REQ-00-104 | Tests Rust suppression rules read the code view, macro fragments, and non-rs Rust |
 | CODE-00-229 | `internal/gate/round10_scripts_test.go` | REQ-00-106, REQ-00-104 | Tests scripts clear inherited Go settings and pin-gate pins files in any case |
@@ -3687,7 +3837,7 @@ file needs its row in the same change.
 | CODE-00-291 | `internal/gate/text_consts_mut2_test.go` | REQ-00-022, REQ-00-021 | Pins text check messages and patterns to exact values to kill mutants |
 | CODE-00-292 | `internal/gate/text_test.go` | REQ-00-010, REQ-00-011, REQ-00-015, REQ-00-022 | Tests encoding, geometry, license, shebang, shell, suppression, secret, and deny-list checks |
 | CODE-00-293 | `internal/gate/tier2_stamp_flow_test.go` | REQ-00-131, REQ-00-132, REQ-00-114, REQ-00-134, REQ-00-099, REQ-00-084, REQ-00-153 | Tests Tier 2 stamp failure handling, heartbeat upper limit, times.txt restore, atomic save, failure cleanup, `$TSTAGE` signal cleanup during `times.txt` atomic save (`TestTier2TimesStageSignalCleanup`), `scripts/tier2.sh` WSL refusal (`TestTier2RefusesWSL`), and `TestTier2GotestEmptyCoverAndStampFail` (`gotest` fail, empty cover, and non-zero `tier2-stamp check`) |
-| CODE-00-294 | `internal/gate/tier2_tree_test.go` | REQ-00-114, REQ-00-131, REQ-00-132 | Tests tier2.sh refuses dirty or changing trees using a fake go binary |
+| CODE-00-294 | `internal/gate/tier2_tree_test.go` | REQ-00-114, REQ-00-131, REQ-00-132 | Tests tier2.sh exports the frozen tree ignoring unrelated worktree edits, refuses hidden index flags and mid-run `TREE` changes, and provides `runTier2WithArgs` with a fake `go` binary |
 | CODE-00-295 | `internal/gate/tier2stamp.go` | REQ-00-132, REQ-00-169 | Writes and checks the vault-signed Tier 2 stamp for one exact tree |
 | CODE-00-296 | `internal/gate/tier2stamp_test.go` | REQ-00-132, REQ-00-169 | Tests stamp round trip, refusals, forgery, and the 95 percent coverage floor |
 | CODE-00-297 | `internal/gate/toml_path.go` | REQ-00-104, REQ-00-022 | Tracks the TOML key path stack for the bounded suppression reader |
@@ -3731,9 +3881,9 @@ file needs its row in the same change.
 | CODE-00-335 | `scripts/hooks/stubs.sh` | REQ-00-123, REQ-00-121 | Writes the four hook files that run only the hash-checked pinned Lefthook binary |
 | CODE-00-336 | `scripts/mutate-shard.sh` | REQ-00-021 | Prints exclude flags so each mutation shard gets a balanced share of package files |
 | CODE-00-337 | `scripts/pin-gate.sh` | REQ-00-106, REQ-00-074 | Rewrites the vault pins for the staged tree and journals every re-pin run |
-| CODE-00-338 | `scripts/review-pack.sh` | REQ-00-120, REQ-00-133, REQ-00-114 | Builds the read-only review pack folder for one review round of the frozen tree, refusing existing or symlink targets, publishing atomically with `mv -T`, and cleaning up on `EXIT`/`INT`/`TERM`/`HUP` |
+| CODE-00-338 | `scripts/review-pack.sh` | REQ-00-120, REQ-00-133, REQ-00-114 | Builds the read-only review pack folder from the frozen index (`--full` forwarded to `needed` and `needed --paths`), runs `lm-gate` from `$stage/files`, enforces fail-closed `check_hidden()` before build and publish, refuses existing or symlink targets, publishes atomically with `mv -T`, and cleans up on `EXIT`/`INT`/`TERM`/`HUP` |
 | CODE-00-339 | `scripts/review-sync.sh` | REQ-00-119, REQ-00-118 | Syncs review findings from standard input to GitHub issues with status checks, signal traps, and post-create deduplication |
-| CODE-00-340 | `scripts/tier2.sh` | REQ-00-114, REQ-00-131, REQ-00-132, REQ-00-020 | Runs Tier 2 vet, sharded tests, and 95 percent coverage, then writes a signed stamp |
+| CODE-00-340 | `scripts/tier2.sh` | REQ-00-114, REQ-00-131, REQ-00-132, REQ-00-020 | Exports frozen index or `--ref REF` (ignoring unrelated dirty/untracked worktree files), enforces index-mode fail-closed `check_hidden()`, graft/shallow/commit-graph guards, `--full`, `FORCE_FULL=1` on non-missing `TREE` stamp failures, parent-stamped `--raw` `100644` docs-only fast path (no stamp written), `recheck_tree()`, vet, sharded tests, and 95 percent coverage, then attempts to write a signed stamp |
 | CODE-00-341 | `scripts/watch-run.sh` | REQ-00-134, REQ-00-142 | Runs a command under a watchdog with hard and idle limits that stops the whole tree |
 | CODE-00-342 | `internal/gate/cutoff.go` | REQ-00-168 | Blocks an empty spec or code file and a file or spec that stops part way |
 | CODE-00-343 | `internal/gate/cutoff_test.go` | REQ-00-168 | Tests empty, blank, unended, and cut-off spec and code files block and whole ones pass |
@@ -3749,6 +3899,10 @@ file needs its row in the same change.
 | CODE-00-353 | `internal/gate/review_sync_test.go` | REQ-00-119, REQ-00-118 | Tests review-sync.sh post-create deduplication, existing-issue and update failure paths (`TestReviewSyncExistingAndUpdateFailures`), verified close, bad URL refusal, and signal cleanup |
 | CODE-00-354 | `internal/gate/review_pack_specs_test.go` | REQ-00-133 | Tests `scripts/review-pack.sh` mixed-case `SPECS/` inclusion in `specs-files.txt` and missing-spec extraction refusal with staging cleanup |
 | CODE-00-355 | `internal/gate/go_shards_win_test.go` | REQ-00-131 | Tests `go-shards.sh` caps default Windows gate shards at 3 (`MINGW*`, `MSYS*`, `CYGWIN*`, empty `$4`, 8- and 10-core boundaries, 1-core sequential split, and explicit `$4` over cap), sets `-parallel` equal to threads unconditionally on Windows, honors explicit `$4`, guards 6-digit `SHARDS` overflow (`TestGoShardsBoundsAndOverflow`), verifies every failure and `fix:` Repair line (`TestGoShardsFailureMessages`, `TestGoShardsMergeFailures`), fails closed on failing/empty `uname`, and keeps non-Windows defaults |
+| CODE-00-356 | `internal/gate/tier2_scoped_test.go` | REQ-00-114, REQ-00-132 | Tests `scripts/tier2.sh` `--full`, `--ref REF`, bad flags (`64`), docs-only fast path with no stamp write, `lm-gate gotest --root "$WORK/src"`, protected/non-doc/mixed/rename/unborn/root/merge/unstamped-parent full runs, and mid-run swap |
+| CODE-00-357 | `internal/gate/tier2_scoped_edges_test.go` | REQ-00-114, REQ-00-132 | Tests `scripts/tier2.sh` real-stderr invalid/low `TREE` stamps (`FORCE_FULL=1`), below-floor parent stamps, mid-run swaps during `PARENT_TREE` check on a docs-only diff, fail-closed `check_hidden()` (`ls-files`, `grep`, `--skip-worktree`, mid-run `--assume-unchanged`), non-`100644` modes under `docs/` (`120000`, `160000`, `100755`, typechange), quoted paths, and `is_docs_only()` parity across `internal/gate/*_test.go` (`readRepoFile` literals, `counts_test.go`, `lefthook3_test.go`, and `CHANGELOG.md`) |
+| CODE-00-358 | `internal/gate/review_pack_full_test.go` | REQ-00-114, REQ-00-133 | Tests `scripts/review-pack.sh` bad/repeated `--full` flags (`64`), `--full` forwarded to both `needed` and `needed --paths`, `lm-gate` run from `$stage/files`, pre-build `--assume-unchanged`, mid-build index and `--skip-worktree` changes, failing `git ls-files -v` / `grep` exit `2` with `fix:` lines, all 16 `safeEnv()` vars (case-insensitively) plus `GIT_CONFIG_*` and repo-local `diff.external` blocked by `--no-ext-diff` (`TestReviewPackIgnoresSafeEnvVars`), and no `< <(` plus fail-closed `compgen` (`TestSafeEnvNoProcSubAndCompgenFail`) |
+| CODE-00-359 | `internal/gate/tier2_scoped_more_test.go` | REQ-00-114, REQ-00-132 | Tests `scripts/tier2.sh` `M`/`D` allowed docs (skip with no stamp), `D` protected doc (`protected doc`), empty diff on an unstamped `HEAD` (non-matching `STAMP_TREE`; `empty diff`), `--ref HEAD` ignoring `--assume-unchanged` and `--skip-worktree`, `info/grafts` (1-parent graft) and `shallow` refused (`grafts or shallow history`), all 16 `safeEnv()` vars (case-insensitively) plus `GIT_CONFIG_*` and `-c core.commitGraph=false` on `rev-parse` and repeated `--ref` (`TestTier2ScopedEnvAndRepeatFlags`), stamped repeated `--full` (`TestTier2ScopedRepeatedFullStamps`), fail-closed `changed_paths()` errors (`TestTier2ScopedChangedPathsFailClosed`), and refusing a `gitdir:` pointer file or linked `.git` (`TestTier2ScopedRejectsGitDirAndSymlink`) |
 
 ## 4. Test cases
 
@@ -3901,7 +4055,7 @@ file needs its row in the same change.
 | TC-137 | Start the reviewers for a trusted change without Tier 1 and Tier 2 results, or with results for another tree hash | Each reviewer returns `VERDICT: FAIL` | 0 |
 | TC-138 | Commit a Rust change with the local advisory database 2 days old and the network up; 8 days old and no network; 3 days old and no network | The first fetches a fresh copy and passes; the second is blocked, naming the fetch command; the third: the advisory check passes offline with a warning, but the commit itself is not made, because the freeze cannot read GitHub (E-09, TC-163) and the commit-msg hook refuses it | 1 |
 | TC-139 | A fork pull request arrives before slice 2 of the untrusted-input procedure (§3.2.1) is built, adding a hook script under `scripts/hooks/` and a `build.rs` that writes a file | It is closed with a note; nothing of it is fetched into the working tree or run on the developer PC; nothing is written there | 0 |
-| TC-140 | Run the fast checks for a review with an unstaged edit or an untracked `.go` file, once with a file that changes during the run, Tier 2 in a checkout whose `.cache` links to another folder, Tier 2 when resolving the cache path fails, Tier 2 with a tracked file edited and restored during the run, Tier 2 for longer than the heartbeat gap and at the 3600 s upper limit, Tier 2 with old and fresh run folders left in the cache, Tier 2 interrupted by `INT`, `TERM`, or `HUP` while shards run, Tier 2 `times.txt` restore, atomic save, `cp`/`mv` failure cleanup, and `$TSTAGE` cleanup on `TERM`, and `gotest` fail, empty cover, and non-zero `tier2-stamp check` (`TestTier2TreeCleanAndTmp`, `TestTier2LinkedCacheRealPath`, `TestTier2CacheRealPathFailure`, `TestTier2TestsExportedTree`, `TestTier2Heartbeat`, `TestTier2HeartbeatUpperLimit`, `TestTier2StaleRunSwept`, `TestTier2SignalStopsHeartbeatAndCleansWork`, `TestTier2TimesRoundTripAndFailure`, `TestTier2TimesStageSignalCleanup`, `TestTier2GotestEmptyCoverAndStampFail`) | The author does not use results that do not match the frozen tree; the Tier 2 script refuses a dirty or mid-run change, names the file, and labels its results with the `git write-tree` hash it tested; with a linked `.cache`, `TMPDIR`, `TMP`, `TEMP`, and `GOTMPDIR` resolve under the real folder's `tmp` and `GIT_CEILING_DIRECTORIES` is the real folder, so Go's temp path does not follow the link; a failed cache-path resolution exits 1 before Go tests and never falls back to `/tmp`; Tier 2 runs on the immutable exported `TREE` with a private `.git` copy, whose `git write-tree` equals `TREE`, so a restored edit cannot change what tests read and tests that read the Git index see the frozen export; printing a heartbeat every 30 s while the shards run keeps the watchdog log growing, so a healthy quiet run is not stopped at an idle limit, bad heartbeat values (0, 01, 3601, letters, 5 digits) are refused before any test while `3600` is accepted, and the private run directory is removed on exit; `INT`, `TERM`, and `HUP` exit `130`, `143`, and `129` through the `EXIT` cleanup, stopping `$HB` and `$SHARDS` (with `$SHARDS` child stop verification), closing fd 9, and removing `$WORK`; `times.txt` restore into the export, atomic save staged to `.times.$$.part` and renamed with `mv -f`, `cp`/`mv` failure cleanup leaving no `.times.*.part` file, and `$TSTAGE` cleanup on `TERM` (`TestTier2TimesStageSignalCleanup`) are tested; `TestTier2GotestEmptyCoverAndStampFail` fails closed on `gotest` fail, empty cover, or non-zero `tier2-stamp check` without writing a stamp; a run folder older than one hour, even one holding read-only Git objects, is made writable and removed at start, and a fresh one is kept (E-187) | 0, 2 |
+| TC-140 | Run Tier 2 with an unstaged edit or an untracked `.go` file, once with a file staged or swapped during the run, with `--full` and `--ref REF`, with a docs-only diff over a stamped/unstamped/below-floor parent, with `FORCE_FULL=1` (below-floor/invalid/non-numeric) on `TREE`, with non-`100644` modes (`120000`, `160000`, `100755`, typechange) under `docs/`, with hidden index flags (`--assume-unchanged`, `--skip-worktree`, failing `ls-files -v`, `grep` exit `2`, mid-run hide), Tier 2 in a checkout whose `.cache` links to another folder, Tier 2 when resolving the cache path fails, Tier 2 with a tracked file edited and restored during the run, Tier 2 for longer than the heartbeat gap and at the 3600 s upper limit, Tier 2 with old and fresh run folders left in the cache, Tier 2 interrupted by `INT`, `TERM`, or `HUP` while shards run, Tier 2 `times.txt` restore, atomic save, `cp`/`mv` failure cleanup, and `$TSTAGE` cleanup on `TERM`, and `gotest` fail, empty cover, and non-zero `tier2-stamp check` (`TestTier2TreeCleanAndTmp`, `TestTier2TreeDirtyWorktree`, `TestTier2LinkedCacheRealPath`, `TestTier2CacheRealPathFailure`, `TestTier2TestsExportedTree`, `TestTier2Heartbeat`, `TestTier2HeartbeatUpperLimit`, `TestTier2StaleRunSwept`, `TestTier2SignalStopsHeartbeatAndCleansWork`, `TestTier2TimesRoundTripAndFailure`, `TestTier2TimesStageSignalCleanup`, `TestTier2GotestEmptyCoverAndStampFail`, `TestTier2ScopedBadArgsExit64`, `TestTier2ScopedDocsOnlySkips`, `TestTier2ScopedFullIgnoresDocsAndStamp`, `TestTier2ScopedRefHeadAndLock`, `TestTier2ScopedGotestRoot`, `TestTier2ScopedTestReadDocsNeverSkip`, `TestTier2ScopedNonDocUnderDocsRunsFull`, `TestTier2ScopedMixedDiffRunsFull`, `TestTier2ScopedMoveCodeDocRunsFull`, `TestTier2ScopedBadRefAndGitDiffFail`, `TestTier2ScopedUnbornRootMergeRunFull`, `TestTier2ScopedUnstampedParentRunsFull`, `TestTier2ScopedMidRunSwapDoesNotSkip`, `TestTier2ScopedLowStampNeverSkips`, `TestTier2ScopedBelowFloorParentStampRunsFull`, `TestTier2ScopedMidRunSwapOnDocsFastPath`, `TestTier2ScopedCheckHiddenErrorsAndMidRun`, `TestTier2ScopedUnsafeModesRunFull`, `TestTier2ScopedDocsOnlyParity`, `TestTier2ScopedModDelAndEmpty`, `TestTier2ScopedRefIgnoresHiddenFlags`, `TestTier2ScopedGraftedMergeRunsFull`, `TestTier2ScopedEnvAndRepeatFlags`, `TestTier2ScopedRepeatedFullStamps`, `TestTier2ScopedChangedPathsFailClosed`, `TestTier2ScopedRejectsGitDirAndSymlink`) | Tier 2 exports and tests the frozen `TREE` ignoring unrelated dirty or untracked worktree files, runs `lm-gate gotest --root "$WORK/src"`, checks hidden index flags in index mode only (failing closed on `ls-files -v`, `grep` exit `> 1`, `--assume-unchanged`, or `--skip-worktree` with `fix: clear assume-unchanged or skip-worktree flags, then retry.`), refuses any mid-run `TREE` change (including during `PARENT_TREE` check on a docs-only diff) with `fix: leave the index and target ref unchanged during Tier 2, then retry.`, and skips Go tests with no stamp written only for a single-parent `--raw` `100644` docs-only diff (stricter subset of `isDocPath`, printing `Tier 2 scoped: full run (<reason>).` on decline) when `--full` is omitted, `FORCE_FULL=0` (plain missing `TREE` stamp), and `PARENT_TREE` holds a valid `>= 95.0%` stamp; with a linked `.cache`, `TMPDIR`, `TMP`, `TEMP`, and `GOTMPDIR` resolve under the real folder's `tmp` and `GIT_CEILING_DIRECTORIES` is the real folder, so Go's temp path does not follow the link; a failed cache-path resolution exits 1 before Go tests and never falls back to `/tmp`; Tier 2 runs on the immutable exported `TREE` with a private `.git` copy, whose `git write-tree` equals `TREE`, so a restored edit cannot change what tests read and tests that read the Git index see the frozen export; printing a heartbeat every 30 s while the shards run keeps the watchdog log growing, so a healthy quiet run is not stopped at an idle limit, bad heartbeat values (0, 01, 3601, letters, 5 digits) are refused before any test while `3600` is accepted, and the private run directory is removed on exit; `INT`, `TERM`, and `HUP` exit `130`, `143`, and `129` through the `EXIT` cleanup, stopping `$HB` and `$SHARDS` (with `$SHARDS` child stop verification), closing fd 9, and removing `$WORK`; `times.txt` restore into the export, atomic save staged to `.times.$$.part` and renamed with `mv -f`, `cp`/`mv` failure cleanup leaving no `.times.*.part` file, and `$TSTAGE` cleanup on `TERM` (`TestTier2TimesStageSignalCleanup`) are tested; `TestTier2GotestEmptyCoverAndStampFail` fails closed on `gotest` fail, empty cover, or non-zero `tier2-stamp check` without writing a stamp; a run folder older than one hour, even one holding read-only Git objects, is made writable and removed at start, and a fresh one is kept (E-187) | 0, 2 |
 | TC-141 | Commit a Rust change after a fresh clone, once with the network up and once offline; then prune the pinned Rust toolchain and commit again, online and offline, and once killing the restore mid-unpack | Online: `cargo fetch --locked` and one warm-up build run first under the 30-minute limit, then the check passes; offline: blocked, naming `cargo fetch --locked`  (or `rustup toolchain install` for a missing toolchain); after the kill: the leftover folder is deleted and the restore runs again; when built | 1 |
 | TC-142 | Stage a change that adds a third-party crate to `Cargo.lock` before slice 3 of the untrusted-input procedure (§3.2.1) is built | The author stops before staging and tells the owner; nothing is staged, built, or checked; if it is staged anyway, every reviewer reports FAIL | 0 |
 | TC-143 | During packaging, move the tag; edit a file and undo the edit; once kill packaging | The package is built from the recorded commit; the moved tag fails `--after`; the kill leaves no partial output in the release folder; when built (after spec 28 is approved, §3.9.2) | Release |
@@ -3937,7 +4091,7 @@ file needs its row in the same change.
 | TC-178 | Return a BLOCK finding with no file, a NOTE finding, and a `VERDICT: PASS` with no evidence | The BLOCK is returned for evidence; the NOTE does not block; the bare verdict is refused | 0 |
 | TC-179 | Have five reviewers name one root cause; then re-report a fixed finding with no new evidence | One table row and one fix; the re-report is ignored until new evidence on the new tree | 0 |
 | TC-180 | Fail the canary a third time on the same area | Refused: the step re-specifies or splits the change and tells the owner | 0 |
-| TC-181 | Give a reviewer no pack, and once a pack for another tree; run `scripts/review-pack.sh` with a missing tier file, an existing folder, file, or dangling symlink at `$out`, concurrent target creation, mid-build failure, or `INT`/`TERM`/`HUP` (`TestReviewPackRefusesExisting`, `TestReviewPackRefusesExistingFile`, `TestReviewPackRefusesDanglingLink`, `TestReviewPackConcurrentCreateRace`, `TestReviewPackPartialFailureAndSignalCleanup`) | Both bad packs return `VERDICT: FAIL`; `scripts/review-pack.sh` checks tier files up front, refuses any existing path or symlink at `$out` (`[ -e "$out" ] \|\| [ -L "$out" ]`), stages atomically under `.cache/.review-pack-<tree8>.XXXXXX`, publishes atomically with `mv -T "$stage" "$out"` so concurrent creation fails closed without nesting, and cleans up on `EXIT`/`INT`/`TERM`/`HUP` (`130`/`143`/`129`) leaving no half-built pack or staging folder | 0, 2 |
+| TC-181 | Give a reviewer no pack, and once a pack for another tree; run `scripts/review-pack.sh [--full]` with a missing tier file, bad or repeated `--full` flags, dirty/untracked worktree files, an unstaged failing `cmd/lm-gate`, hidden index flags before building (`--assume-unchanged`) or mid-build (`--skip-worktree`), failing `git ls-files -v` or `grep` exit `2`, an existing folder, file, or dangling symlink at `$out`, concurrent target creation, mid-build index change, mid-build failure, or `INT`/`TERM`/`HUP` (`TestReviewPackAllowsDirtyWorktree`, `TestReviewPackRefusesExisting`, `TestReviewPackRefusesExistingFile`, `TestReviewPackRefusesDanglingLink`, `TestReviewPackConcurrentCreateRace`, `TestReviewPackPartialFailureAndSignalCleanup`, `TestReviewPackFullBadFlagExit64`, `TestReviewPackFullPassesFlagToNeeded`, `TestReviewPackRunsStagedGateFromFiles`, `TestReviewPackRefusesHiddenIndexFlag`, `TestReviewPackRefusesMidBuildIndexChange`, `TestReviewPackRefusesMidBuildSkipWorktree`, `TestReviewPackCheckHiddenErrors`) | Both bad packs return `VERDICT: FAIL`; `scripts/review-pack.sh` checks tier files up front (bad/repeated flags exit `64`), ignores unrelated dirty/untracked worktree files, runs `lm-gate` from `$stage/files` with `--root "$root"` forwarding `--full` to both `lm-gate needed` and `lm-gate needed --paths`, fails closed on hidden index flags before building and before publishing (or on `ls-files -v` / `grep` exit `> 1`), refuses any existing path or symlink at `$out` (`[ -e "$out" ] \|\| [ -L "$out" ]`), stages atomically under `.cache/.review-pack-<tree8>.XXXXXX`, publishes atomically with `mv -T "$stage" "$out"` so concurrent creation fails closed without nesting, and cleans up on `EXIT`/`INT`/`TERM`/`HUP` (`130`/`143`/`129`) leaving no half-built pack or staging folder | 0, 2 |
 | TC-182 | Reuse a reviewer session, or show one reviewer another reviewer's verdict | Refused: sessions must be distinct and verdicts are independent | 0 |
 | TC-183 | Present an A1A5 or A1A4 receipt carrying a record no gate version needs, and an A1A4 receipt with exactly the needed records | The first is refused, naming the skill and the gate; the second passes | 2 |
 | TC-187 | Stage a file under `.githooks/`, in any letter case | Blocked: "the .githooks folder is retired; lefthook.yml owns the hooks"; a doc that names the folder passes | 1 |
@@ -4108,7 +4262,7 @@ receipt records the review run and session IDs so a human can audit it.
 | E-74 | A heavy run fails while an agent has unfinished edits | The fix comes first, in a commit that holds only the fix; the unfinished edits are kept, not lost, and not committed with it; releases stay blocked |
 | E-75 | A Rust function that a Lean theorem names is renamed or deleted | Commit blocked until the theorem and both links are updated |
 | E-76 | A heavy run is started on the developer PC by mistake | Refused before it starts; CUDA work (GPU tests, compute-sanitizer runs, and kernel benchmarks) is the only exception |
-| E-77 | A reviewer gets no Tier 1 and Tier 2 results, or results for another tree or a dirty working tree | It reports FAIL; the author runs the fast checks on the frozen tree and restarts the review. Untrusted input (E-80, E-82) is refused until the slice for its kind exists (§3.2.1), so it is never staged for review; if one is staged anyway, every reviewer reports FAIL. Once slices 2 and 3 exist, the Tier 2 evidence for an untrusted tree is the GitHub CI run (fork pull request) or the `dep-probe` run (dependency) for the exact head commit, labelled "untrusted runner", never a run on the developer PC; the `--no-compile` report stands in for Tier 1 |
+| E-77 | A reviewer gets no Tier 1 and Tier 2 results, or results for another tree (or hidden index flags in index mode) | It reports FAIL; the author runs the fast checks on the frozen tree and restarts the review. Untrusted input (E-80, E-82) is refused until the slice for its kind exists (§3.2.1), so it is never staged for review; if one is staged anyway, every reviewer reports FAIL. Once slices 2 and 3 exist, the Tier 2 evidence for an untrusted tree is the GitHub CI run (fork pull request) or the `dep-probe` run (dependency) for the exact head commit, labelled "untrusted runner", never a run on the developer PC; the `--no-compile` report stands in for Tier 1 |
 | E-78 | A slowdown lands in an earlier commit of the same day | The guard compares with its parent today; comparing with the last green heavy-run commit is planned (4b; TC-146), so the whole day is measured once it is built |
 | E-79 | The advisory database in `{CACHE_ROOT}` is missing or older than 7 days, or the network is down at commit | The language check fetches a fresh copy when the network is up; with no network it uses a copy up to 7 days old, and fails closed with the fetch command named when the copy is older or missing; with no network the commit itself is still not made, because the freeze cannot read GitHub (E-09) |
 | E-80 | A fork pull request arrives before slice 2 of the untrusted-input procedure is built (Baby Step 4b, §3.2.1) | It is closed with a note; nothing of it is fetched into the working tree or run on the developer PC (GitHub CI still runs its non-secret checks); it can be sent again once slice 2 exists. Slice 1 (`--no-compile`) alone does not take it in |
@@ -4180,7 +4334,7 @@ receipt records the review run and session IDs so a human can audit it.
 | E-146 | Two agents claim overlapping paths, such as `docs/` and `docs/ideas/x.md`, at the same moment | The board takes one request at a time; the second claim is refused naming the first agent and both paths (REQ-00-138) |
 | E-147 | An agent crashes or its session ends while it holds a claim or the commit lock | The lease runs out (15 minutes, or the test run's hard limit plus 5 minutes) and the board frees it with a note naming the silent agent; nothing waits forever (REQ-00-138) |
 | E-148 | A web page in the owner's browser tries to call the board on `127.0.0.1:7790`, directly or through a DNS name that points at the loopback address | The `Origin` and `Host` checks refuse it with HTTP 403 before the token is read (REQ-00-137) |
-| E-149 | A stray edit or untracked file sits in an agent's clone, inside or outside its claims, when it stages its commit | `lm-coord verify-staged` refuses the commit naming the file, because the gate run needs the tree to equal the index (REQ-00-139) |
+| E-149 | A stray edit or untracked file sits in an agent's clone, inside or outside its claims, when it stages its commit | `lm-coord verify-staged` refuses the commit naming the file, to keep this checkout clean of stray files (REQ-00-139) |
 | E-150 | An agent sends requests under another agent's name, such as the coordinator's, to claim a protected path | The board cannot tell, because every agent shares one user and one token; the change is still refused at commit by the gate pins, the owner's written yes, and the reviews (REQ-00-137) |
 | E-151 | Two agents finish at the same time and both want to commit | Each works in its own clone, so neither has the other's edits in its tree; they commit one after the other under the commit lock, and the second rebases onto the first before its gate run (REQ-00-139) |
 | E-152 | A `.cache` link points somewhere other than the main checkout's `.cache`, or sits in a folder that is not a clone; an accepted clone link is used by Tier 2 | The gate refuses a bad link, so the one cache root and its 4,000,000,000-byte cap cannot be split or escaped; Tier 2 resolves an accepted link once to its real folder for `TMPDIR`, `TMP`, `TEMP`, `GOTMPDIR`, and `GIT_CEILING_DIRECTORIES` (REQ-00-139, ADR-0003) |
@@ -4475,7 +4629,10 @@ the path, and the owner re-authors any wanted change by hand.
 Given the author ran `scripts/tier2.sh` and it passed on tree T,
 When the commit is pushed and the pre-push hook runs Tier 2 on T,
 Then the signed stamp for T ends Tier 2 at once with the stamped
-coverage, and any edit, other Go version, or bad stamp runs it in full.
+coverage, and any edit (except the `REQ-00-132`/`BDD-68` allowed
+docs-only fast path when `--full` is omitted, `FORCE_FULL=0`, and the
+parent tree holds a valid stamp), other Go version, or bad stamp runs
+it in full.
 
 **BDD-38: The tests run as balanced shards.**
 Given the last passing run's test times,
@@ -4718,6 +4875,16 @@ When the optional fourth `SHARDS` argument is omitted or empty,
 Then on Windows default gate shards cap at 3 (`4` runs total, `threads`/`par` = `3/3` on 12 cores and `2/2` on 10 cores), while on non-Windows (for example Linux) default gate shards stay `min(max(1, floor(cores / 2) - 1), cap)` (`5` gate shards, `6` runs total, `threads`/`par` = `2/4` on 12 cores).
 When an explicit fourth `SHARDS` argument such as `6` is supplied on 12-core Windows,
 Then gate shards are `min(6, cap) = 6` (`7` runs total) and `-parallel` stays equal to `$threads` (`1/1`) unconditionally (REQ-00-131, TC-224).
+
+**BDD-68: Scoped Tier 2 skips only clean regular docs-only diffs over a stamped parent.**
+Given unrelated dirty or untracked files sit in the worktree and `scripts/tier2.sh` runs without `--full`,
+When the frozen single-parent diff holds only regular `100644` allowed doc paths (excluding `specs/*`, rulebooks, and Go-test-read docs), `FORCE_FULL=0` (plain missing `TREE` stamp), and `PARENT_TREE` has a valid `>= 95.0%` stamp in `$CTX`,
+Then `tier2.sh` re-checks `now_tree == TREE` (and hidden index flags in index mode), skips Go tests, and writes no stamp; any decline prints `Tier 2 scoped: full run (<reason>).` and runs Tier 2 in full (REQ-00-114, REQ-00-132, TC-140).
+
+**BDD-69: Scoped review pack runs `lm-gate` from `$stage/files` and forwards `--full`.**
+Given unrelated dirty or untracked files sit in the worktree and `scripts/review-pack.sh --full` runs,
+When no hidden index flag exists before build or before publish and `write-tree` stays unchanged,
+Then `review-pack.sh` exports the staged index, runs `lm-gate` from `$stage/files` with `--root "$root"`, forwards `--full` to both `lm-gate needed` and `lm-gate needed --paths`, and ignores the untracked worktree files (REQ-00-114, REQ-00-133, TC-181).
 
 ## 7. Clean-room implementation notes
 
@@ -5209,6 +5376,14 @@ Cheriton 1989 (leases), Baker 1995 (finding duplication), and Broder
 | SRC-00-388 | doc | `https://www.gnu.org/software/coreutils/manual/html_node/uname-invocation.html` | REQ-00-131 | GNU coreutils `uname -s` specification defining kernel-name printing and non-zero exit status on failure |
 | SRC-00-389 | doc | `https://cygwin.com/git/?p=newlib-cygwin.git;a=blob_plain;f=winsup/cygwin/uname.cc;hb=HEAD` | REQ-00-131 | Cygwin upstream `winsup/cygwin/uname.cc` source showing `uname -s` formats `name->sysname` with prefix `CYGWIN_` |
 | SRC-00-390 | doc | `https://raw.githubusercontent.com/msys2/msys2-runtime/msys2-3.6.12/winsup/cygwin/uname.cc` | REQ-00-131 | MSYS2 `msys2-runtime` (`msys2-3.6.12`) `winsup/cygwin/uname.cc` source showing `get_sysname()` maps `MSYSTEM` to `MSYS`, `CYGWIN`, `MINGW32`, or `MINGW64` before `uname_x` formats `%s_%s-%u` |
+| SRC-00-391 | decision | docs/adr/0027-scoped-workflow-windows-caps-and-clone-ban.md | REQ-00-114, REQ-00-132, REQ-00-133 | Owner approval on 2026-12-18 for scoped Tier 2, scoped review-pack, index-mode hidden-flag checks, and ignoring unrelated dirty or untracked worktree files |
+| SRC-00-392 | doc | `https://git-scm.com/docs/git-ls-files` | REQ-00-114, REQ-00-133 | Official Git documentation for `git ls-files -v` tag letters marking hidden `assume-unchanged` and `skip-worktree` index entries |
+| SRC-00-393 | doc | `https://git-scm.com/docs/git-archive` | REQ-00-114, REQ-00-132, REQ-00-133 | Official Git documentation for `git archive` exporting an exact tree object without touching unrelated worktree edits |
+| SRC-00-394 | doc | `https://git-scm.com/docs/git-rev-list` | REQ-00-132 | Official Git documentation for `git rev-list --parents -n 1` inspecting commit parents to reject root and merge commits |
+| SRC-00-395 | doc | `https://git-scm.com/docs/git-diff-tree` | REQ-00-132 | Official Git documentation for `git diff-tree --raw --no-renames` emitting file modes, statuses, and unrenamed paths between two trees |
+| SRC-00-396 | doc | `https://git-scm.com/docs/git-rev-parse` | REQ-00-114, REQ-00-132 | Official Git documentation for `git rev-parse --verify --end-of-options` and `--git-path` resolving refs, `info/grafts`, and `shallow` safely |
+| SRC-00-397 | doc | `https://git-scm.com/docs/git-config` | REQ-00-132 | Official Git documentation for `core.quotePath=false` path output and `core.commitGraph=false` bypassing cached commit-graph reads |
+| SRC-00-398 | doc | `https://git-scm.com/docs/git-update-index` | REQ-00-114, REQ-00-133 | Official Git documentation for `assume-unchanged` and `skip-worktree` index bits and Git index modes `100644`, `100755`, `120000`, and `160000` |
 
 ## 8. Requirement IDs and trace
 
@@ -5327,7 +5502,7 @@ Cheriton 1989 (leases), Baker 1995 (finding duplication), and Broder
 | REQ-00-111 | Kani checks every FFI entry point, parser, frame decoder, and supported first-party hot-path function in Tier 3; exclusions are listed in spec 01 with substitute evidence and owner approval; a failure blocks the release | TC-132 | E-73 |
 | REQ-00-112 | Commit, signing, and push refuse a receipt without a `PASS` from every needed skill (up to all 52 skills, including `spec-depth-review` on every change and release); a change to CUDA code (`engine_cuda`, a `.cu` or `.cuh` file), a changed link or submodule, a doubtful path, or an unknown change fails closed to all 52 skills plus `misra-safety-rules/review`; a record not needed is refused, naming it | TC-133, TC-165, TC-166, TC-167, TC-168, TC-169, TC-170, TC-171, TC-172, TC-183, TC-267 | E-27, E-100, E-101, E-102, E-103, E-104, E-105, E-106, E-177 |
 | REQ-00-113 | Heavy runs never run on the developer PC; CUDA tests, sanitizer runs, and kernel benchmarks run locally with an alert before and after | TC-134, TC-135, TC-156, TC-157 | E-76, E-93, E-94 |
-| REQ-00-114 | Reviewers get the Tier 1 and Tier 2 results for the frozen, clean tree (with `scripts/tier2.sh` refusing a dirty tree or mid-run tree change and printing the `git write-tree` hash) before they start and record heavy evidence as checked at release; untrusted input (a fork pull request or a third-party dependency change) is refused until the slice of its review procedure is built (§3.2.1: slice 1, `--no-compile`, is built; slices 2 and 3 are planned, 4b) | TC-137, TC-139, TC-140, TC-142, TC-149, TC-150, TC-152, TC-153, TC-154 | E-77, E-80, E-82, E-89, E-91, E-187 |
+| REQ-00-114 | Reviewers get the Tier 1 and Tier 2 results for the frozen target tree (`scripts/tier2.sh` exports the frozen index or `--ref REF`, ignores unrelated worktree edits, checks hidden index flags in index mode only, refuses mid-run `TREE` changes, and prints the target `TREE` hash (`git write-tree` in index mode, or `REF_COMMIT^{tree}` with `--ref REF`)) before they start and record heavy evidence as checked at release; untrusted input (a fork pull request or a third-party dependency change) is refused until the slice of its review procedure is built (§3.2.1: slice 1, `--no-compile`, is built; slices 2 and 3 are planned, 4b) | TC-137, TC-139, TC-140, TC-142, TC-149, TC-150, TC-152, TC-153, TC-154 | E-77, E-80, E-82, E-89, E-91, E-187 |
 | REQ-00-115 | The benchmark guard compares with its parent today; comparing with the last green heavy-run commit is planned (4b; TC-146), and the same job records a comparison with the last released commit for the release gate (planned, 4b; TC-146); the local CUDA run compares kernel benchmarks with the last released commit's CUDA record | TC-136, TC-146, TC-159 | E-78, E-95, E-96 |
 | REQ-00-116 | Tier 3 heavy checks run nightly (`schedule`), on demand (`workflow_dispatch`), and at release in full mode (ADR-0020); `lm-gate heavy-scope` still computes package scopes cleanly (an unreadable Git input runs everything, while an unreadable package input fails closed); each failed job opens its own `ci-failure` issue; a release needs a nightly or hand-started run on the release commit | TC-173, TC-174, TC-175, TC-176, TC-18 | E-107, E-108, E-109, E-188 |
 | REQ-00-117 | The 14 canary reviewers run first; if all pass, the required follow-on reviewers (up to the other 32) run at once on the same tree; any edit restarts the canary; the list is fixed | TC-177, TC-180 | E-110, E-112 |
@@ -5343,8 +5518,8 @@ Cheriton 1989 (leases), Baker 1995 (finding duplication), and Broder
 | REQ-00-127 | Before adopt, an untrusted candidate is read only from Git objects in a bare scratch repository under `{CACHE_ROOT}/untrusted/`, twice and byte-identical, without filters; it is never checked out or archived, the working tree is never used as a fallback, and an unsafe name, link, submodule, or tracked cache is refused | TC-204, TC-206, TC-207, TC-208 | E-128 |
 | REQ-00-130 | `lm-gate check --no-compile` exit 0 means "pre-review clean" and is never a receipt pass; its report lists every skipped and deferred check, and no receipt is read or written | TC-209 | E-77 |
 | REQ-00-131 | Tier 2 and the CI `test` job run the Go tests as balanced parallel shards (`scripts/go-shards.sh`), with no CPU overcommit; `uname -s` detection fails closed, `SHARDS` accepts only 1 to 6 base-10 digits (`1..999999`) before `10#` arithmetic, on Windows default gate shards cap at 3 when `$4` is omitted or empty (an explicit `$4` still wins up to `max(1, cores - extra)`), and `-parallel` equals `$threads` unconditionally (`2 × $threads` on non-Windows, for example Linux); times only move tests between shards, and `lm-gate gotest` still refuses a failed, skipped, or missing test | TC-224, TC-221 | E-134, E-135, E-139 |
-| REQ-00-132 | A full Tier 2 pass writes a vault-key-signed stamp for the tree, the coverage, and the context of §3.1.1 (platform and Go, git, and Bash versions); a valid stamp ends a later Tier 2 on the same tree at once, and any other state runs it in full | TC-221, TC-222 | E-136 |
-| REQ-00-133 | Gate A1A9 wakes each reviewer only for changed paths in its own domain, gives each reviewer its own paths (`lm-gate needed --paths`, `needed-paths.txt`) except `spec-depth-review`, which always lists every tracked `specs/` file plus every changed path; sends a path in no domain to the security and defect reviewers; keeps the frozen A1A8, A1A7, and A1A6 rules for their receipts at or before the baseline; and the review pack always holds every tracked `specs/` file in the whole-tree `files/` export and `specs-files.txt` | TC-223, TC-225, TC-226, TC-268 | E-137, E-138, E-178 |
+| REQ-00-132 | A full Tier 2 pass writes a vault-key-signed stamp for the tree, the coverage, and the context of §3.1.1 (platform and Go, git, and Bash versions); a valid `>= 95.0%` stamp ends a later Tier 2 on the same tree at once when `--full` is omitted; without `--full` and with `FORCE_FULL=0` (plain missing `TREE` stamp), a single-parent `--raw` `100644` docs-only diff over a validly stamped parent skips Go tests and writes no stamp; any other state runs Tier 2 in full | TC-221, TC-222, TC-140 | E-136 |
+| REQ-00-133 | Gate A1A9 wakes each reviewer only for changed paths in its own domain, gives each reviewer its own paths (`lm-gate needed --paths`, `needed-paths.txt`) except `spec-depth-review`, which always lists every tracked `specs/` file plus every changed path; sends a path in no domain to the security and defect reviewers; keeps the frozen A1A8, A1A7, and A1A6 rules for their receipts at or before the baseline; and `scripts/review-pack.sh [--full]` exports the staged index (forwarding `--full` to both `needed` and `needed --paths`, running `lm-gate` from `$stage/files`), always holding every tracked `specs/` file in `files/` and `specs-files.txt` | TC-223, TC-225, TC-226, TC-268, TC-181 | E-137, E-138, E-178 |
 | REQ-00-134 | Every long step, on the developer PC, on GitHub, and in an agent's background shell, can run under `scripts/watch-run.sh` with a hard limit under its outer stop and an idle limit above its longest normal silence; a hit limit stops the whole process tree and fails with a plain-English line, never silently; agents start every long background shell command through it, and the 3/6/10-minute watchdog of rulebook section 14.1 covers every background task (shell commands, workflow runs, and CI watches), not only subagents; and no agent cancels a heavy run by hand (§3.9.1, a Tier 0 review-process rule) | TC-229 | E-110, E-143 |
 | REQ-00-135 | Every Lean theorem's doc comment states its scope (what it covers and what it does not) and every assumption it takes on trust (each axiom it uses and each outside result it cites); no theorem name or comment claims more than its statement proves; `spec-compliance-review` checks this when a change touches `proofs/` or a Rust function a theorem names; a machine check that the `#print axioms` list equals the doc comment's list is planned with `proofs/` (§3.5.4) | TC-230, TC-231, TC-145 | E-144 |
 | REQ-00-136 | Every Git call the gate makes, except the freeze check's `git fetch` (which keeps its §3.9.1 limit), has a hard time limit (60 s for one call, below every hook's hard stop; up to 100 s for a `git cat-file --batch` read, below the Tier 1 stop, while in the 70 s freeze hook a large batch read may meet the hook's own stop first, which also fails closed); a call stopped by its limit fails closed with a plain message naming the call and the limit and keeping Git's first error line, and is never read as an answer, even where its exit status equals a normal one | TC-232 | E-145 |

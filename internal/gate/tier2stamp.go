@@ -6,6 +6,7 @@ import (
 	"crypto/hmac"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -18,9 +19,10 @@ import (
 // already passed (spec 00 §3.1.1, REQ-00-132). The stamp is signed with
 // the vault key and names the tree, the coverage, and a context: GOOS,
 // GOARCH, the Go version, and the git and Bash versions. The tree hash
-// already covers tier2.sh, go-shards.sh, and go.mod, so any edit runs
-// the suite again. A coverage below the 95.0% floor is never written
-// or accepted.
+// covers tier2.sh, go-shards.sh, and go.mod, so any edit misses the
+// stamp for that tree and runs the suite again unless tier2.sh takes
+// the REQ-00-132 parent-stamped docs-only fast path. A coverage below
+// the 95.0% floor is never written or accepted.
 // Example: a receipt for this exact basket; change one item and you
 // pay at the till again.
 
@@ -108,7 +110,10 @@ func checkTier2StampVault(
 	}
 	data, err := os.ReadFile(tier2StampPath(root, tree))
 	if err != nil {
-		return "", errors.New("no Tier 2 stamp for this tree")
+		if errors.Is(err, fs.ErrNotExist) {
+			return "", errors.New("no Tier 2 stamp for this tree")
+		}
+		return "", fmt.Errorf("the Tier 2 stamp cannot be read: %w", err)
 	}
 	parts := strings.Split(strings.TrimSpace(string(data)), "|")
 	if len(parts) != 5 || parts[0] != tier2StampVersion ||
@@ -142,7 +147,10 @@ func VerifyTier2TreeVault(root, vault, tree string) (string, error) {
 	}
 	data, err := os.ReadFile(tier2StampPath(root, tree))
 	if err != nil {
-		return "", errors.New("no Tier 2 stamp for this tree")
+		if errors.Is(err, fs.ErrNotExist) {
+			return "", errors.New("no Tier 2 stamp for this tree")
+		}
+		return "", fmt.Errorf("the Tier 2 stamp cannot be read: %w", err)
 	}
 	parts := strings.Split(strings.TrimSpace(string(data)), "|")
 	if len(parts) != 5 {

@@ -93,7 +93,7 @@ func verifyCases() []verifyCase {
 		{"untracked outside", "ann", map[string]string{
 			"diff --cached":     "docs/a.md\x00",
 			"ls-files --others": "notes/x\x00"}, nil, nil,
-			"untracked file notes/x; the gate needs the tree"},
+			"untracked file notes/x; to keep this checkout clean"},
 		{"other claim dirty", "ann", map[string]string{
 			"diff --cached":     "docs/a.md\x00",
 			"ls-files --others": "lib/new.go\x00"}, nil, nil,

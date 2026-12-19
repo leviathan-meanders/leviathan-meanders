@@ -74,8 +74,8 @@ func TestTier2StampBelowFloorRunsFull(t *testing.T) {
 	dir, envLog := newTier2Repo(t)
 	out, code := runTier2Script(t, dir, envLog, "STAMP_OUT=50.0")
 	if code != 0 || strings.Contains(out, "signed stamp") ||
-		!strings.Contains(out, "Tier 2 runs in full: the stamped"+
-			" coverage is below the floor.") {
+		!strings.Contains(out, "Tier 2 scoped: full run"+
+			" (invalid or low tree stamp).") {
 		t.Fatalf("a low stamp must run Tier 2 in full: exit %d\n%s",
 			code, out)
 	}

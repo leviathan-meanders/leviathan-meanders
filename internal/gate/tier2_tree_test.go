@@ -15,14 +15,13 @@ import (
 
 // fakeTier2Go stands in for go. It answers go env, the lm-gate
 // tier2-stamp calls (STAMP_OUT is what check prints; empty fails it;
-// STAMP_CHKFAIL echoes 98.0 and fails check; STAMP_NOISE adds go run's
-// "exit status 1" line to stderr; write lines go to STAMP_LOG, and
-// STAMP_WRITEFAIL fails the write), gotest (STAMP_GOTESTFAIL fails it),
-// go list, and scripts/go-shards.sh runs (STAMP_TESTFAIL fails them;
-// STAMP_COVER sets coverage; STAMP_EMPTYCOVER prints nothing). The one
-// -list call logs env, cwd, and tree and makes MIDRUN edits once while
-// Tier 2 runs; MIDRUN_RESTORE edits main.go in the checkout, logs what
-// the export holds (SEEN), and restores it. SLOW_TEST sleeps per shard.
+// STAMP_TREE limits check hits to one tree; STAMP_CHKFAIL echoes 98.0
+// and fails check; STAMP_NOISE adds go run's "exit status 1" line to
+// stderr; write lines go to STAMP_LOG; STAMP_WRITEFAIL fails the write),
+// gotest (STAMP_GOTESTFAIL fails it), go vet (logs VET=1), go list, and
+// scripts/go-shards.sh (STAMP_TESTFAIL fails; STAMP_COVER sets coverage;
+// STAMP_EMPTYCOVER prints nothing). MIDRUN_SWAP_DOCS swaps the checkout
+// to docs-only during check; MIDRUN edits run in -list. SLOW_TEST sleeps.
 const fakeTier2Go = `#!/bin/bash
 set -eu
 case "${1:-} ${2:-}" in
@@ -33,6 +32,27 @@ esac
 if [ "${1:-}" = "run" ]; then
   case " $* " in
     *" tier2-stamp check "*)
+      if [ -n "${MIDRUN_SWAP_DOCS:-}" ] &&
+        [ ! -f "$REPO_DIR/docs/swapped.md" ]; then
+        if [ "$MIDRUN_SWAP_DOCS" = "swapref" ]; then
+          git -C "$REPO_DIR" reset -q --hard HEAD~1
+        else
+          git -C "$REPO_DIR" reset -q --hard HEAD
+        fi
+        mkdir -p "$REPO_DIR/docs"
+        printf '# swap\n' > "$REPO_DIR/docs/swapped.md"
+        git -C "$REPO_DIR" add docs/swapped.md
+        if [ "$MIDRUN_SWAP_DOCS" = "swapref" ]; then
+          git -C "$REPO_DIR" commit -q -m "swap docs"
+        fi
+      fi
+      if [ -n "${STAMP_TREE:-}" ]; then
+        case " $* " in
+          *" check ${STAMP_TREE} "*) ;;
+          *) echo "Tier 2 runs in full: no Tier 2 stamp for this tree." >&2
+             exit 1 ;;
+        esac
+      fi
       if [ -n "${STAMP_CHKFAIL:-}" ]; then echo "98.0"; exit 1; fi
       if [ -n "${STAMP_NOISE:-}" ]; then
         echo "tier2-stamp: no stamp" >&2
@@ -43,8 +63,16 @@ if [ "${1:-}" = "run" ]; then
     *" tier2-stamp write "*)
       [ -z "${STAMP_WRITEFAIL:-}" ] || exit 1
       echo "$*" >> "$STAMP_LOG"; exit 0 ;;
-    *" gotest "*) [ -z "${STAMP_GOTESTFAIL:-}" ] || exit 1; exit 0 ;;
+    *" gotest "*)
+      if [ -n "${ENV_LOG:-}" ]; then
+        printf 'GOTEST_ARGS=%s\n' "$*" >> "$ENV_LOG"
+      fi
+      [ -z "${STAMP_GOTESTFAIL:-}" ] || exit 1; exit 0 ;;
   esac
+  exit 0
+fi
+if [ "${1:-}" = "vet" ]; then
+  [ -z "${ENV_LOG:-}" ] || printf 'VET=1\n' >> "$ENV_LOG"
   exit 0
 fi
 if [ "${1:-}" = "list" ]; then echo example.com/x; exit 0; fi
@@ -59,7 +87,7 @@ if [ "${1:-}" = "test" ]; then
   if [ -n "$list" ]; then
     printf 'TMPDIR=%s\nGOTMPDIR=%s\nGIT_CEILING_DIRECTORIES=%s\n' \
       "${TMPDIR:-}" "${GOTMPDIR:-}" \
-      "${GIT_CEILING_DIRECTORIES:-}" > "$ENV_LOG"
+      "${GIT_CEILING_DIRECTORIES:-}" >> "$ENV_LOG"
     printf 'TMP=%s\nTEMP=%s\nRUN_DIR=%s\nRUN_TREE=%s\n' "${TMP:-}" \
       "${TEMP:-}" "$(pwd)" "$(git write-tree)" >> "$ENV_LOG"
   fi
@@ -131,9 +159,9 @@ func newTier2Repo(t *testing.T) (string, string) {
 	return dir, filepath.Join(root, "env.log")
 }
 
-// runTier2Script executes scripts/tier2.sh inside dir with the fake go
-// binary first on PATH and returns the combined output and exit code.
-func runTier2Script(t *testing.T, dir, envLog string,
+// runTier2WithArgs executes scripts/tier2.sh inside dir with CLI args
+// and extra env using the fake go binary first on PATH.
+func runTier2WithArgs(t *testing.T, dir, envLog string, args []string,
 	extra ...string) (string, int) {
 	t.Helper()
 	bin := filepath.Join(filepath.Dir(dir), "bin")
@@ -155,7 +183,8 @@ func runTier2Script(t *testing.T, dir, envLog string,
 	// prevents spurious timeouts while still bounding a hung script.
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, gitBash(t), script)
+	cmd := exec.CommandContext(ctx, gitBash(t),
+		append([]string{script}, args...)...)
 	cmd.Dir = dir
 	cmd.Env = env
 	cmd.WaitDelay = waitDelay
@@ -165,9 +194,17 @@ func runTier2Script(t *testing.T, dir, envLog string,
 	if errors.As(err, &exit) {
 		code = exit.ExitCode()
 	} else if err != nil {
-		t.Fatalf("tier2.sh: %v", err)
+		t.Fatalf("tier2.sh %v: %v", args, err)
 	}
 	return string(out), code
+}
+
+// runTier2Script executes scripts/tier2.sh inside dir with the fake go
+// binary first on PATH and returns the combined output and exit code.
+func runTier2Script(t *testing.T, dir, envLog string,
+	extra ...string) (string, int) {
+	t.Helper()
+	return runTier2WithArgs(t, dir, envLog, nil, extra...)
 }
 
 // gitTreeHash returns the current index tree hash for dir.
@@ -212,31 +249,33 @@ func TestTier2TreeCleanAndTmp(t *testing.T) {
 	}
 }
 
-// TestTier2TreeDirtyWorktree verifies Tier 2 refuses unstaged edits,
-// untracked .go files, and hidden index flags before running tests
-// (TC-140, REQ-00-114).
+// TestTier2TreeDirtyWorktree verifies Tier 2 allows unrelated unstaged
+// edits and untracked .go files by testing only the frozen tree, while
+// still refusing hidden index flags (TC-140, REQ-00-114).
 func TestTier2TreeDirtyWorktree(t *testing.T) {
 	t.Parallel()
 	dir1, log1 := newTier2Repo(t)
+	tree1 := gitTreeHash(t, dir1)
 	writeAt(t, dir1, "main.go", "package main\n\nfunc dirty() {}\n")
 	out, code := runTier2Script(t, dir1, log1)
-	if code == 0 || !strings.Contains(out, "unstaged edits") ||
-		!strings.Contains(out, "main.go") {
+	if code != 0 || !strings.Contains(out, "Tier 2 tree: "+tree1) {
 		t.Fatalf("unstaged edit: exit %d\n%s", code, out)
 	}
-	if _, err := os.Stat(log1); err == nil {
-		t.Fatal("go test must not run when worktree has unstaged edits")
+	if seen := readTier2Env(t, log1); seen["RUN_TREE"] != tree1 {
+		t.Fatalf("unstaged edit: RUN_TREE=%q, want %q",
+			seen["RUN_TREE"], tree1)
 	}
 
 	dir2, log2 := newTier2Repo(t)
+	tree2 := gitTreeHash(t, dir2)
 	writeAt(t, dir2, "extra.go", "package main\n")
 	out, code = runTier2Script(t, dir2, log2)
-	if code == 0 || !strings.Contains(out, "untracked files") ||
-		!strings.Contains(out, "extra.go") {
+	if code != 0 || !strings.Contains(out, "Tier 2 tree: "+tree2) {
 		t.Fatalf("untracked .go: exit %d\n%s", code, out)
 	}
-	if _, err := os.Stat(log2); err == nil {
-		t.Fatal("go test must not run when untracked .go exists")
+	if seen := readTier2Env(t, log2); seen["RUN_TREE"] != tree2 {
+		t.Fatalf("untracked .go: RUN_TREE=%q, want %q",
+			seen["RUN_TREE"], tree2)
 	}
 
 	dir3, log3 := newTier2Repo(t)
@@ -251,17 +290,17 @@ func TestTier2TreeDirtyWorktree(t *testing.T) {
 	}
 }
 
-// TestTier2TreeMidRunChange verifies Tier 2 fails, and writes no stamp,
-// if a file is edited or staged during go test (TC-140, TC-221).
+// TestTier2TreeMidRunChange verifies an unstaged mid-run edit still
+// passes on the frozen export, while a mid-run stage fails and writes
+// no stamp (TC-140, TC-221).
 func TestTier2TreeMidRunChange(t *testing.T) {
 	t.Parallel()
 	dir1, log1 := newTier2Repo(t)
+	tree1 := gitTreeHash(t, dir1)
 	out, code := runTier2Script(t, dir1, log1, "MIDRUN_EDIT=1")
-	if code == 0 || !strings.Contains(out, "unstaged edits") ||
-		!strings.Contains(out, "main.go") {
+	if code != 0 || !strings.Contains(out, "for tree "+tree1+".") {
 		t.Fatalf("mid-run edit: exit %d\n%s", code, out)
 	}
-	assertNoStampWrite(t, dir1)
 
 	dir2, log2 := newTier2Repo(t)
 	out, code = runTier2Script(t, dir2, log2, "MIDRUN_STAGE=1")
