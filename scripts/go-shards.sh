@@ -10,10 +10,11 @@
 #   COVER   coverage profile to write, or "" for no coverage
 #   TIMEOUT go test -timeout value, <N>m or <N>s, for example 18m
 #   SHARDS  how many shards split internal/gate. Default: cores/2 - 1
-#           (at least 1), so with the others shard every process gets
-#           2 threads and together they use every core. Example: 12
-#           cores give 5 gate shards + the others shard = 6 x 2 threads.
-#           A given SHARDS still wins, and is still capped to the cores.
+#           (at least 1, capped at 3 on Windows), so with the others
+#           shard every process fits the cores. Example: 12 cores give
+#           5 gate shards on Linux, or 3 on Windows, plus the others
+#           shard. A given SHARDS still wins, capped to cores - 1 when
+#           other packages exist (at least 1).
 # internal/gate is split by test name; every other package runs whole
 # in one more shard. lm-gate gotest then checks that every declared
 # test ran, so a test left out of every shard fails the run.
@@ -25,6 +26,8 @@ EVENTS="${1:?events file}"
 COVER="${2-}"
 TIMEOUT="${3:?timeout}"
 SPLIT="./internal/gate"
+# Windows default gate shard cap (spec 00 REQ-00-131).
+readonly WIN_DEFAULT_SHARD_CAP=3
 # The Go settings every gate script pins before it runs go.
 export GOFLAGS=
 export GOENV=off
@@ -34,15 +37,30 @@ export GO111MODULE=on
 cores="$(nproc 2>/dev/null || echo 1)"
 case "$cores" in "" | *[!0-9]*) cores=1 ;; esac
 [ "$cores" -ge 1 ] || cores=1
+win=0
+if ! os_name="$(uname -s)" || [ -z "$os_name" ]; then
+  echo "SHARD FAIL: cannot detect OS (uname -s failed)." >&2
+  echo "  fix: install coreutils on PATH, then retry." >&2
+  exit 1
+fi
+case "$os_name" in
+  MINGW*|MSYS*|CYGWIN*) win=1 ;;
+esac
 auto=$(( cores / 2 - 1 ))
 [ "$auto" -ge 1 ] || auto=1
+if [ "$win" -eq 1 ] && [ -z "${4:-}" ] && \
+  [ "$auto" -gt "$WIN_DEFAULT_SHARD_CAP" ]; then
+  auto="$WIN_DEFAULT_SHARD_CAP"
+fi
 shards="${4:-$auto}"
-# SHARDS is digits only, read as base 10 so a leading zero is not
-# octal, and at least 1. Example: 08 gives 8; 00 is refused.
-case "$shards" in "" | *[!0-9]*) shards=0 ;; esac
+# SHARDS is 1 to 6 base-10 digits (1 to 999999), read as base 10 so a
+# leading zero is not octal and 64-bit math never wraps.
+# Example: 08 gives 8; 00 and 1000000 are refused.
+case "$shards" in "" | *[!0-9]* | ???????*) shards=0 ;; esac
 shards=$(( 10#$shards ))
 if [ "$shards" -lt 1 ]; then
   echo "SHARD FAIL: bad shard count." >&2
+  echo "  fix: pass a whole number from 1 to 999999 for SHARDS." >&2
   exit 64
 fi
 # TIMEOUT is <N>m or <N>s with N from 1 to 999999; any other form is
@@ -56,12 +74,17 @@ esac
 case "$tnum" in "" | *[!0-9]* | ???????*) tnum="" ;; esac
 if [ -z "$tnum" ] || [ "$(( 10#$tnum ))" -eq 0 ]; then
   echo "SHARD FAIL: bad timeout." >&2
+  echo "  fix: pass <N>m or <N>s with N from 1 to 999999." >&2
   exit 64
 fi
 half=$(( 10#$tnum * tmul / 2 ))
 [ "$half" -ge 1 ] || half=1
 
-work="$(mktemp -d "${TMPDIR:-/tmp}/go-shards.XXXXXX")" || exit 1
+if ! work="$(mktemp -d "${TMPDIR:-/tmp}/go-shards.XXXXXX")"; then
+  echo "SHARD FAIL: cannot create temp folder." >&2
+  echo "  fix: check TMPDIR permissions and disk space, then retry." >&2
+  exit 1
+fi
 times_stage=""
 pids=()
 cleaned=0
@@ -98,15 +121,21 @@ if ! go test -list '^(Test|Fuzz|Example)' "$SPLIT" > "$work/list" \
   2> "$work/list.err"; then
   cat "$work/list.err" "$work/list" >&2
   echo "SHARD FAIL: cannot list the tests of $SPLIT." >&2
+  echo "  fix: fix the compile error above, then retry." >&2
   exit 1
 fi
 grep -E '^(Test|Fuzz|Example)[A-Za-z0-9_]*$' "$work/list" \
   > "$work/names"
 if [ ! -s "$work/names" ]; then
   echo "SHARD FAIL: $SPLIT lists no tests." >&2
+  echo "  fix: add or restore tests in $SPLIT, then retry." >&2
   exit 1
 fi
-go list ./... > "$work/pkgs" || exit 1
+if ! go list ./... > "$work/pkgs"; then
+  echo "SHARD FAIL: cannot list Go packages." >&2
+  echo "  fix: fix the Go error above, then retry." >&2
+  exit 1
+fi
 mapfile -t others < <(grep -v '/internal/gate$' "$work/pkgs")
 
 # No CPU overcommit: every process at once x GOMAXPROCS <= cores. The
@@ -137,8 +166,13 @@ fi
 threads=$(( cores / slots ))
 [ "$threads" -ge 1 ] || threads=1
 # Most gate tests wait on child git and bash processes, not the CPU,
-# so each shard runs 2 parallel tests per Go thread.
-par=$(( threads * 2 ))
+# so non-Windows runs 2 parallel tests per thread; Windows caps to
+# threads so child git and bash processes do not pile up.
+if [ "$win" -eq 1 ]; then
+  par="$threads"
+else
+  par=$(( threads * 2 ))
+fi
 
 # plan_shards TIMES DIR N THREADS writes DIR/s0..s(N-1): longest test
 # first, each to the shard with the least time so far. A parallel test
@@ -233,10 +267,12 @@ else
     if [ "${#pat}" -gt 30000 ] && [ "$capped" -eq 1 ]; then
       echo "SHARD FAIL: the test-name pattern is too long;" \
         "the shard count is capped at $shards by the cores." >&2
+      echo "  fix: use a host with more cores or shorten test names." >&2
       exit 1
     elif [ "${#pat}" -gt 30000 ]; then
       echo "SHARD FAIL: the test-name pattern is too long;" \
         "raise the shard count." >&2
+      echo "  fix: pass a higher SHARDS value (up to your core cap)." >&2
       exit 1
     fi
     printf '%s' "$pat" > "$work/pat${f##*/s}"
@@ -262,14 +298,32 @@ if [ "$extra" -eq 1 ] && [ "$later" -eq 1 ]; then
   pids=()
 fi
 cat "$work"/err* >&2
-cat "$work"/ev* > "$EVENTS" || exit 1
+if ! cat "$work"/ev* > "$EVENTS"; then
+  echo "SHARD FAIL: cannot write merged events file." >&2
+  echo "  fix: check EVENTS permissions and disk space, then retry." >&2
+  exit 1
+fi
 [ "$status" -eq 0 ] && save_times "$EVENTS"
 if [ -n "$COVER" ]; then
   # One mode line, then every block; go tool cover adds up the same
   # block seen by different shards.
-  head -1 "$work/cov0" > "$COVER" || exit 1
+  if [ ! -f "$work/cov0" ]; then
+    echo "SHARD FAIL: missing shard 0 coverage file." >&2
+    echo "  fix: inspect the failing shard output in EVENTS, then retry." \
+      >&2
+    exit 1
+  fi
+  if ! head -1 "$work/cov0" > "$COVER"; then
+    echo "SHARD FAIL: cannot write merged coverage file." >&2
+    echo "  fix: check COVER permissions and disk space, then retry." >&2
+    exit 1
+  fi
   for c in "$work"/cov*; do
-    tail -n +2 "$c" >> "$COVER" || exit 1
+    if ! tail -n +2 "$c" >> "$COVER"; then
+      echo "SHARD FAIL: cannot write merged coverage file." >&2
+      echo "  fix: check COVER permissions and disk space, then retry." >&2
+      exit 1
+    fi
   done
 fi
 exit "$status"

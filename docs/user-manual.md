@@ -194,10 +194,20 @@ special areas, and the 8 newer canary skills) plus 6 builder skills
   or settings file outside the security reviewer's areas, goes to the
   security and bug-hunting reviewers, so nothing goes unchecked.
 - The tests run in parallel groups, and a passed test run leaves a
-  signed stamp. When the same version is pushed minutes later, the push
-  reads the stamp instead of running the same test suite again. A
-  stamp works like a ticket stub: same version, same stub, no need to
-  queue twice.
+  signed stamp. On Windows, the test runner (`scripts/go-shards.sh`)
+  starts at most `3` parallel test groups for the gate package by
+  default so Windows does not spawn too many helper programs at once.
+  Each group on Windows runs one test per CPU thread (half of the
+  non-Windows rate, such as Linux, of two per thread), whether you use
+  the default or pick a group count yourself. Passing a non-empty
+  fourth group-count argument overrides the default (at most `3`,
+  REQ-00-131) up to your CPU core count minus one when other packages
+  exist (leaving one slot for those packages, at least `1`). An empty
+  fourth argument keeps the default (at most `3`). When the same
+  version is pushed minutes
+  later, the push reads the stamp instead of running the same test
+  suite again. A stamp works like a ticket stub: same version, same
+  stub, no need to queue twice.
   Any edit, another Go, git, or Bash version, another platform, or a
   bad stamp runs the full suite.
 - A change to graphics-card (CUDA) code, a changed shortcut link or

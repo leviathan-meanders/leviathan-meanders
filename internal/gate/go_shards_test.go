@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -15,13 +16,10 @@ import (
 	"time"
 )
 
-// fakeShardGo stands in for go. go test -list prints TESTS and
-// LONG_TESTS names (TestLong + LONG_W digits, default 100); go list
-// prints two packages. A shard logs -run to its own RUN_LOG.* file
-// (a long line shared by shards that run at once can mix on Windows),
-// and its start, end and flags to PROC_LOG (a pattern over 64 chars
-// logs as a short checksum key), writes a cover profile, passes unless
-// FAIL_PAT is in its pattern, and with HANG_MARK waits on pids.<pid>.
+// fakeShardGo stands in for go: -list prints TESTS + LONG_TESTS
+// (LONG_W digits, default 100); list prints 2 packages. Runs write
+// per-shard RUN_LOG.*, PROC_LOG (patterns >64 chars hashed), cover,
+// pass events (failing on FAIL_PAT), and wait on pids.* if HANG_MARK.
 const fakeShardGo = `#!/bin/bash
 set -eu
 if [ "${1:-}" = "list" ]; then
@@ -92,14 +90,16 @@ done
 exit "$code"
 `
 
-// runShards runs go-shards.sh with fake go and nproc, fails on a left
-// times.new.* file, and returns folder, output, exit code, patterns.
-func runShards(t *testing.T, times string, args []string,
-	extra ...string) (string, string, int, []string) {
+// runShardsIn runs go-shards.sh in dir with fake go/nproc plus stubs,
+// checks for left times.new.*, and returns dir, output, code, patterns.
+func runShardsIn(t *testing.T, dir, times string, stubs map[string]string,
+	args []string, extra ...string) (string, string, int, []string) {
 	t.Helper()
-	dir := t.TempDir()
 	writeAt(t, dir, "bin/go", fakeShardGo)
 	writeAt(t, dir, "bin/nproc", fakeNproc)
+	for name, body := range stubs {
+		writeAt(t, dir, "bin/"+name, body)
+	}
 	if times != "" {
 		writeAt(t, dir, ".cache/go-shards/times.txt", times)
 	}
@@ -132,13 +132,16 @@ func runShards(t *testing.T, times string, args []string,
 	return dir, string(out), code, runs
 }
 
-// TC-224: every listed test runs in exactly one shard, with or
-// without a times file, the other packages run in one more shard, and
-// the shard coverage merges under one mode line (REQ-00-131). The
-// 90 s test gets its own shard. With 2 shards of 2 threads (6 cores),
-// the parallel TestB 60 weighs 30: TestC 40 and TestB take one shard
-// each, TestD 25 joins TestB (55), and the 1 s rest join TestC. Sub-
-// 0.01 s entries use the 0.01 s floor so TestA (0.05) pairs with TestF.
+func runShards(t *testing.T, times string, args []string,
+	extra ...string) (string, string, int, []string) {
+	t.Helper()
+	return runShardsIn(t, t.TempDir(), times, nil, args, extra...)
+}
+
+// TC-224: every test runs once, other packages share one shard, and
+// coverage merges under one mode line (REQ-00-131). Weighted plan:
+// TestB (60 P -> 30) takes TestD (25), TestC (40) takes the 1 s rest,
+// and sub-0.01 s entries use the 0.01 s floor.
 func TestGoShardsPlanEveryTestOnce(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
@@ -182,10 +185,9 @@ func TestGoShardsPlanEveryTestOnce(t *testing.T) {
 	}
 }
 
-// TC-224: a failing gate shard, or a failing others shard (FAIL_PAT
-// .* matches only its pattern) run beside the gate shards (8 cores)
-// or after them (1 core), fails the run and saves no times; a pass
-// saves the times, and a bad shard count is refused before any test.
+// TC-224: a failing gate or others shard (beside on 8 cores or after
+// on 1 core) fails and skips saving times; a pass saves times, and a
+// bad shard count exits 64 before any test runs.
 func TestGoShardsFailAndRefuse(t *testing.T) {
 	t.Parallel()
 	for _, c := range [][2]string{{"TestB", "8"}, {".*", "8"}, {".*", "1"}} {
@@ -215,20 +217,16 @@ func TestGoShardsFailAndRefuse(t *testing.T) {
 	}
 }
 
-// shardProcs replays DIR/proc.log. It fails when the processes running
-// at once hold more than CORES GOMAXPROCS threads, when a run's
-// GOMAXPROCS is not THREADS, -parallel is not 2 x GOMAXPROCS, or
-// -timeout is not TO, or when the others shard (.*) runs without -p 1.
-// It reports whether the others shard overlapped a gate shard (TC-224,
-// REQ-00-131).
-func shardProcs(t *testing.T, dir string, cores, threads int,
+// shardProcs checks DIR/proc.log for thread caps, GOMAXPROCS, -parallel,
+// -timeout, and -p 1 on .*. Returns whether others overlapped a gate shard.
+func shardProcs(t *testing.T, dir string, cores, threads, wantPar int,
 	to string) bool {
 	t.Helper()
 	raw, err := os.ReadFile(filepath.Join(dir, "proc.log"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	live, sum, overlap := map[string]int{}, 0, false
+	live, sum, seen, overlap := map[string]int{}, 0, 0, false
 	for _, line := range strings.Split(string(raw), "\n") {
 		f := strings.Fields(line)
 		switch {
@@ -236,12 +234,13 @@ func shardProcs(t *testing.T, dir string, cores, threads int,
 			sum -= live[f[1]]
 			delete(live, f[1])
 		case len(f) == 6 && f[0] == "start":
+			seen++
 			if f[5] != to {
 				t.Errorf("want -timeout=%s: %q", to, line)
 			}
 			gmp, e1 := strconv.Atoi(f[2])
 			par, e2 := strconv.Atoi(f[3])
-			if e1 != nil || e2 != nil || gmp != threads || par != 2*gmp {
+			if e1 != nil || e2 != nil || gmp != threads || par != wantPar {
 				t.Errorf("bad flags: %q", line)
 			}
 			if f[1] == ".*" && f[4] != "1" {
@@ -261,24 +260,27 @@ func shardProcs(t *testing.T, dir string, cores, threads int,
 			t.Errorf("bad proc log line: %q", line)
 		}
 	}
+	if seen == 0 {
+		t.Fatal("proc.log had no start entries")
+	}
 	return overlap
 }
 
-// TC-224: the shard count is capped so the gate shards and the others
-// shard fit the cores, the threads at once never pass the cores, and
-// on one core the others shard runs after the gate shards, with each
-// phase given half the timeout (1m gives 30s), so the run still ends
-// within the timeout. With no SHARDS argument, cores/2 - 1 gate shards
-// and the others shard run at 2 threads each: 12 cores give 6
-// processes and 4 cores give 2. The largest timeout, 999999s, runs.
+// TC-224: shards cap to cores; 1 core runs others after with half
+// timeout (30s). Default 12 cores: 6x2 (4x3 on Windows); 4 cores: 2x2.
 func TestGoShardsNoOvercommit(t *testing.T) {
 	t.Parallel()
+	def12Runs, def12Th, parMult := 6, 2, 2
+	if runtime.GOOS == "windows" {
+		def12Runs, def12Th, parMult = 4, 3, 1
+	}
 	for _, c := range []struct {
 		cores, runs, threads int
 		later                bool
 		shards, arg, to      string
 	}{{8, 4, 2, false, "3", "1m", "1m"}, {2, 2, 1, false, "3", "1m", "1m"},
-		{1, 2, 1, true, "3", "1m", "30s"}, {12, 6, 2, false, "", "1m", "1m"},
+		{1, 2, 1, true, "3", "1m", "30s"},
+		{12, def12Runs, def12Th, false, "", "1m", "1m"},
 		{4, 2, 2, false, "", "1m", "1m"}, {8, 8, 1, false, "08", "1m", "1m"},
 		{8, 4, 2, false, "3", "999999s", "999999s"}} {
 		args := []string{"ev.json", "", c.arg, c.shards}
@@ -291,7 +293,8 @@ func TestGoShardsNoOvercommit(t *testing.T) {
 			t.Fatalf("cores %d: exit %d runs %v\n%s", c.cores, code,
 				runs, out)
 		}
-		overlap := shardProcs(t, dir, c.cores, c.threads, c.to)
+		overlap := shardProcs(t, dir, c.cores, c.threads,
+			parMult*c.threads, c.to)
 		if c.later && overlap {
 			t.Errorf("cores %d: the others shard must run after the "+
 				"gate shards", c.cores)
@@ -337,14 +340,13 @@ func TestGoShardsKillStopsShards(t *testing.T) {
 			"1m", "2"}, "HANG_MARK="+mark, "KILL_AFTER=3", "KILL_SIG="+sig)
 		raw, err := os.ReadFile(filepath.Join(dir, "proc.log"))
 		if err != nil || strings.Count(string(raw), "start ") != 3 {
-			t.Fatalf("%s: want 3 started shards: %q %v\n%s", sig, raw,
-				err, out)
+			t.Fatalf("%s: want 3 started: %q %v\n%s", sig, raw, err, out)
 		}
 		left, _ := filepath.Glob(filepath.Join(dir, "go-shards.*"))
 		if code != want || strings.Contains(out, "alive") ||
 			strings.Contains(string(raw), "end ") || len(left) != 0 {
-			t.Fatalf("%s: exit %d work %v log %q\n%s", sig, code, left,
-				raw, out)
+			t.Fatalf("%s: exit %d work %v log %q\n%s",
+				sig, code, left, raw, out)
 		}
 	}
 }
@@ -386,13 +388,12 @@ func TestGoShardsBadTimeout(t *testing.T) {
 	t.Parallel()
 	for _, to := range []string{"20x", "m", "0m", "1h", "-5s", "1.5m",
 		"1000000m"} {
-		dir, out, code, runs := runShards(t, "", []string{"ev.json", "",
-			to, "3"})
+		dir, out, code, runs := runShards(t, "",
+			[]string{"ev.json", "", to, "3"})
 		if _, err := os.Stat(filepath.Join(dir, "proc.log")); code != 64 ||
 			len(runs) != 0 || err == nil ||
 			!strings.Contains(out, "SHARD FAIL: bad timeout.") {
-			t.Errorf("timeout %q: exit %d runs %v\n%s", to, code, runs,
-				out)
+			t.Errorf("to %q: exit %d runs %v\n%s", to, code, runs, out)
 		}
 	}
 }

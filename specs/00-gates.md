@@ -3,7 +3,7 @@
 ## 1. Status, owner, and related specs
 
 Status: Approved by the owner (2026-12-11; updated 2026-12-13,
-2026-12-14, 2026-12-15, 2026-12-16). The 2026-12-11 changes add the changed-files heavy scope
+2026-12-14, 2026-12-15, 2026-12-16, 2026-12-18). The 2026-12-11 changes add the changed-files heavy scope
 and the canary review protocol; the 2026-12-13 update adds path-scoped
 reviews (gate A1A6, Medium profile) and `wordpress-connector-review`;
 the 2026-12-14 update records the Lefthook migration (§3.6.1,
@@ -329,27 +329,59 @@ lowering any gate. Two changes do it. Example: open more checkout
 lanes, and do not make a shopper queue twice for the same basket.
 
 - **Shards (REQ-00-131).** `scripts/go-shards.sh EVENTS COVER TIMEOUT
-  [SHARDS]` runs the Go tests as parallel processes. `internal/gate`
-  is split by top-level test name into SHARDS processes (by default
-  cores / 2 − 1, at least 1, so the processes fill every core with 2
-  threads each: 12 cores give 5 shards and the other packages);
-  every other package runs whole in one more, with `-p 1`. The
-  process count is shards + 1, shards are capped so it fits the cores,
-  and each process gets `GOMAXPROCS` = cores / (shards + 1), at least 1,
-  so the processes never overcommit the CPU; on a machine too small for
-  even two processes, the other packages run after the gate shards
-  instead of beside them, and each of the two phases gets half the
-  timeout, so the total stays within it. The timeout must look like
-  `20m` or `600s`; any other form exits 64 before any test runs. `-parallel` is 2 × `GOMAXPROCS`, because
-  most gate tests wait on child `git` and `bash` processes. When `SHARDS`
-  is `1`, the single gate shard uses `^(Test|Fuzz|Example)` directly so a
+  [SHARDS]` runs the Go tests as parallel processes. It checks `uname
+  -s` before shard planning and fails closed on error or empty output; any name
+  matching `MINGW*`, `MSYS*`, or `CYGWIN*` counts as Windows (`win=1`),
+  and every other non-empty name counts as non-Windows (`win=0`).
+  Inputs: `EVENTS` (output file path for merged `go test -json`
+  events; `lm-gate gotest` reads up to 64,000,000 bytes), `COVER`
+  (coverage profile path, or `""` for no coverage), `SHARDS` (optional
+  4th argument, empty `""` treated as omitted) as 1 to 6 base-10
+  digits with numeric value `1` to `999999` (leading zeros allowed if
+  non-zero, e.g. `08` gives `8`, `000001` gives `1`; `00`, `1000000`,
+  `9223372036854775808`, and `18446744073709551617` exit `64` before
+  `10#` arithmetic so signed 64-bit Bash math never wraps),
+  `TIMEOUT` as `<N>m` or `<N>s` with `N` of 1 to 6 base-10 digits and
+  numeric value `1` to `999999` (leading zeros allowed if non-zero,
+  e.g. `000001s`; value `0` and 7+ digits refused), `cores` from
+  `nproc` (falling back to `1` when empty, non-digit, or `< 1`),
+  `uname -s` (matching `MINGW*`, `MSYS*`, `CYGWIN*`), test and package
+  discovery (`go test -list '^(Test|Fuzz|Example)' ./internal/gate` and
+  `go list ./...`), and `.cache/go-shards/times.txt` holding 3-field
+  `<TestName> <seconds> <P|S>` lines (bad lines ignored).
+  Outputs: merged `EVENTS` stream, optional merged `COVER` profile
+  (one mode line plus all shard blocks), `.cache/go-shards/times.txt`
+  updated atomically (recording `P` when `"Action":"pause"` occurred)
+  only when `status == 0`, and exit codes `0`, `1`, `64`, `129`, `130`,
+  or `143`.
+  Let `extra = 1` when packages outside `internal/gate` exist (else
+  `0`), `auto = max(1, floor(cores / 2) - 1)` (further capped at `3`
+  when `win = 1` and `$4` is omitted or empty), `cap = max(1, cores -
+  extra)`, and `shards = min(requested_or_auto, cap)`. On non-Windows
+  (for example Linux), 12 cores give 5 gate shards plus the other
+  packages; on Windows, when `$4` is omitted or empty, default gate
+  shards cap at 3 so child `git` and `bash` spawns do not thrash (an
+  explicit `$4` still wins up to `cap`). Every other package runs
+  whole in one more process with `-p 1`. Normally `slots = shards +
+  extra` (`later = 0`); when `slots > cores` (e.g. 1 core with `extra
+  = 1`), the other packages run after the gate shards (`later = 1`,
+  `slots = shards`), and each phase gets `half = max(1,
+  floor(timeout_seconds / 2))` seconds. Each process gets `GOMAXPROCS
+  = threads = max(1, floor(cores / slots))`, so processes never
+  overcommit the CPU. `-parallel` (`par`) is `$threads` (`1 ×
+  GOMAXPROCS`) unconditionally on Windows (even when `$4` is given)
+  and `2 × GOMAXPROCS` on non-Windows (for example Linux), because
+  most non-Windows gate tests wait on child `git` and `bash`
+  processes. When the effective (core-capped) shard count is `1`, the
+  single gate shard uses `^(Test|Fuzz|Example)` directly so a
   large suite never hits Windows's 32,767-character command-line cap.
   With `2` or more shards, a shard whose `-run` name pattern would pass
   30,000 characters fails before any test runs. The plan deals the longest test
   first to the emptiest shard, using the test times of the last passing
   run in `.cache/go-shards/times.txt` (with a 0.01 s floor so zero-second
-  tests spread across shards instead of piling onto one); a parallel test weighs its time
-  divided by its shard's threads, and a test with no time weighs 1 s.
+  tests spread across shards instead of piling onto one; weight is
+  `max(v, 0.01 s)` where `v` is time for `S` or time / `threads` for
+  `P`, and an unknown test weighs `1 s`).
   The times only move tests between shards. They never decide which
   tests run: `lm-gate gotest` still reads the merged `-json` events
   and refuses a run where any declared test failed, skipped, or never
@@ -362,6 +394,37 @@ lanes, and do not make a shopper queue twice for the same basket.
   waits up to 2 s, sends `KILL`, waits on every shard PID, and removes
   `$work`. It stages `.cache/go-shards/times.txt` updates through
   `.cache/go-shards/times.new.*` before renaming atomically.
+
+  Failure modes (`SHARD FAIL:` on stderr, plus Bash `:?` errors):
+  - unset or empty `$1` (`EVENTS`) or `$3` (`TIMEOUT`): Bash prints `<script>: line <N>: 1: events file` or `<script>: line <N>: 3: timeout` and exits `1` — Repair: pass a non-empty `EVENTS` file path and `TIMEOUT` (`<N>m` or `<N>s`).
+  - `cannot create temp folder.` (exit `1`, `mktemp -d`) — `fix: check TMPDIR permissions and disk space, then retry.`
+  - `cannot list Go packages.` (exit `1`, `go list ./...`) — `fix: fix the Go error above, then retry.`
+  - `cannot write merged events file.` (exit `1`, `cat "$work"/ev* > "$EVENTS"`) — `fix: check EVENTS permissions and disk space, then retry.`
+  - `missing shard 0 coverage file.` (exit `1`, `$work/cov0` missing when `$COVER` is non-empty) — `fix: inspect the failing shard output in EVENTS, then retry.`
+  - `cannot write merged coverage file.` (exit `1`, `head`/`tail` merge into `$COVER`) — `fix: check COVER permissions and disk space, then retry.`
+  - `save_times` failure is soft-skipped (`times.txt` is only a balancing hint; never decides pass/fail).
+  - `cannot detect OS (uname -s failed).` (exit `1`) — `fix: install coreutils on PATH, then retry.`
+  - `bad shard count.` (exit `64`) — `fix: pass a whole number from 1 to 999999 for SHARDS.`
+  - `bad timeout.` (exit `64`) — `fix: pass <N>m or <N>s with N from 1 to 999999.`
+  - `cannot list the tests of ./internal/gate.` (exit `1`) — `fix: fix the compile error above, then retry.`
+  - `./internal/gate lists no tests.` (exit `1`) — `fix: add or restore tests in ./internal/gate, then retry.`
+  - `the test-name pattern is too long; the shard count is capped at $shards by the cores.` (exit `1`, core-capped) — `fix: use a host with more cores or shorten test names.`
+  - `the test-name pattern is too long; raise the shard count.` (exit `1`, uncapped) — `fix: pass a higher SHARDS value (up to your core cap).`
+
+  Shard knobs:
+
+  | Knob | Default | Floor (> 0) | Ceiling |
+  |---|---|---|---|
+  | Windows default gate shard cap (fixed policy cap) | 3 | 3 (fixed) | 3 (fixed) |
+  | Default gate shard count | `min(auto, cap)` | 1 | `max(1, cores - extra)` |
+  | `SHARDS` argument override | omitted / `""` (`auto`) | 1 | `999999` (1-6 digits input; clamped to `max(1, cores - extra)`) |
+  | `-parallel` factor | 1 (Windows) / 2 (non-Windows) | 1 | 2 |
+  | Shard weight floor (fixed safety clamp) | 0.01 s | 0.01 s | 0.01 s (fixed) |
+  | Unknown-test default weight (fixed) | 1 s | 1 s | 1 s (fixed) |
+  | `-run` pattern length limit (fixed safety cap) | 30,000 chars | n/a (empty list exits earlier) | 30,000 chars |
+  | `TIMEOUT` (caller-supplied) | `26m` (Tier 2) / `18m` (CI) | `1s` | `999999m` |
+  | `cleanup()` TERM-to-KILL grace wait | 2 s | 2 s | 2 s (fixed) |
+
 - **Stamp (REQ-00-132).** After a full Tier 2 pass, `tier2.sh` runs
   `lm-gate tier2-stamp write TREE COV CTX`. The stamp,
   `.cache/tier2/<tree>.stamp`, is HMAC-SHA256 over a version, the
@@ -3473,7 +3536,7 @@ file needs its row in the same change.
 | CODE-00-140 | `internal/gate/github_settings_test.go` | REQ-00-156 | Tests the GitHub settings check passes good settings and refuses each wrong one |
 | CODE-00-141 | `internal/gate/go_layout.go` | REQ-00-084 | Refuses Go files placed where the official go test run would silently skip them |
 | CODE-00-142 | `internal/gate/go_shards_log_test.go` | REQ-00-131 | Test helper reading per-shard run logs so two Go test shards never share a file |
-| CODE-00-143 | `internal/gate/go_shards_test.go` | REQ-00-131 | Tests go-shards.sh runs every test once, without CPU overcommit, and stops cleanly |
+| CODE-00-143 | `internal/gate/go_shards_test.go` | REQ-00-131 | Tests go-shards.sh runs every test once, without CPU overcommit, verifies `-parallel` per OS, and stops cleanly |
 | CODE-00-144 | `internal/gate/gotest.go` | REQ-00-084, REQ-00-019 | Reads the official go test JSON stream and reports skipped, failed, or unfinished tests |
 | CODE-00-145 | `internal/gate/gotest_expect.go` | REQ-00-084 | Lists every declared Go test and refuses any that the official run never ran |
 | CODE-00-146 | `internal/gate/gotest_rules.go` | REQ-00-084, REQ-00-022 | Text rules that warn early about skipped, hidden, or platform-excluded Go tests |
@@ -3650,7 +3713,7 @@ file needs its row in the same change.
 | CODE-00-317 | `scripts/cpu-plan.sh` | REQ-00-131 | Prints how many parallel jobs fit the cores so heavy runs never overcommit the CPU |
 | CODE-00-318 | `scripts/docs-tools.sh` | REQ-00-154, REQ-00-155, REQ-00-088 | Downloads the pinned Vale and rumdl docs checkers into the cache and verifies their hashes |
 | CODE-00-319 | `scripts/gate.sh` | REQ-00-074, REQ-00-069, REQ-00-099 | Checks the vault pins, then builds and runs the commit gate from the index |
-| CODE-00-320 | `scripts/go-shards.sh` | REQ-00-131 | Runs Go tests as balanced parallel shards and merges their events and coverage |
+| CODE-00-320 | `scripts/go-shards.sh` | REQ-00-131 | Runs Go tests as balanced parallel shards with a Windows default cap, `-parallel=$threads` on Windows (`2 × $threads` on non-Windows), and fail-closed OS detection |
 | CODE-00-321 | `scripts/heavy-bench.sh` | REQ-00-116, REQ-00-042 | Runs each scoped package's benchmarks once in the heavy run on GitHub |
 | CODE-00-322 | `scripts/heavy-diff.sh` | REQ-00-153, REQ-00-116 | Runs the base versus candidate differential test comparison in the heavy run on GitHub |
 | CODE-00-323 | `scripts/heavy-fuzz.sh` | REQ-00-116, REQ-00-113 | Fuzzes every target in every scoped package during the heavy run on GitHub |
@@ -3685,6 +3748,7 @@ file needs its row in the same change.
 | CODE-00-352 | `cmd/lm-coord/proof_test.go` | REQ-00-169 | Tests `lm-coord serve` Tier 2 stamp proof wiring on `op=done` with an owner-only test vault key |
 | CODE-00-353 | `internal/gate/review_sync_test.go` | REQ-00-119, REQ-00-118 | Tests review-sync.sh post-create deduplication, existing-issue and update failure paths (`TestReviewSyncExistingAndUpdateFailures`), verified close, bad URL refusal, and signal cleanup |
 | CODE-00-354 | `internal/gate/review_pack_specs_test.go` | REQ-00-133 | Tests `scripts/review-pack.sh` mixed-case `SPECS/` inclusion in `specs-files.txt` and missing-spec extraction refusal with staging cleanup |
+| CODE-00-355 | `internal/gate/go_shards_win_test.go` | REQ-00-131 | Tests `go-shards.sh` caps default Windows gate shards at 3 (`MINGW*`, `MSYS*`, `CYGWIN*`, empty `$4`, 8- and 10-core boundaries, 1-core sequential split, and explicit `$4` over cap), sets `-parallel` equal to threads unconditionally on Windows, honors explicit `$4`, guards 6-digit `SHARDS` overflow (`TestGoShardsBoundsAndOverflow`), verifies every failure and `fix:` Repair line (`TestGoShardsFailureMessages`, `TestGoShardsMergeFailures`), fails closed on failing/empty `uname`, and keeps non-Windows defaults |
 
 ## 4. Test cases
 
@@ -3902,7 +3966,7 @@ file needs its row in the same change.
 | TC-221 | Run `scripts/tier2.sh` with a stand-in `go`: once with a valid stamp answer, once with a junk answer, and once with none | The stamped tree ends Tier 2 at once with the stamped coverage and runs no test; the junk answer and no stamp run Tier 2 in full through the shards; a full pass writes the stamp for the tree, the coverage, and the Go context | 2 |
 | TC-222 | Write a Tier 2 stamp, then check it with another tree, another context, a bad tree or context, a forged coverage, a junk file, no vault key, and bad write values | Only the same tree and context pass; every other case is refused with its reason, and a refused check means Tier 2 runs in full | 2 |
 | TC-223 | Verify an A1A6 receipt on a commit at the receipt-format baseline, with one needed record missing, and on a later commit; check the frozen A1A6 counts | At the baseline it passes, and a missing record is named (never stale); after the baseline it is stale; the frozen rules keep their A1A6 counts (14, 13, and 21 skills for the user manual, `README.md`, and a gate Go file), and A1A7 needs fewer | 2 |
-| TC-224 | Run `scripts/go-shards.sh` with a stand-in `go` and 7 tests: with no times file, with a times file holding bad lines, with sub-0.01 s (`0 S`, `0.01 P` at 2 threads) vs `0.025 S` and `0.05 S` times (`TestGoShardsPlanEveryTestOnce`), with a failing shard, and with shard counts 0, `x`, and `-1`; with 8, 2, and 1 cores; with 1 shard (direct and core-capped to 1) and 300 long names (`^(Test\|Fuzz\|Example)`) and 2+ shards at 30,000 and 30,001 characters, capped and not; with the timeouts `20x`, `m`, `0m`, `1h`, `-5s`, `1.5m`, and `1000000m`, and the largest good one, `999999s`; and with the script stopped by `TERM`, `INT`, or `HUP` while its shards run (`TestGoShardsKillStopsShards`) | Every test runs in exactly one shard and the other packages in one more; the 90-second test gets its own shard; the `0.01 s` floor spreads sub-floor tests cleanly without outranking `0.025 s` or `0.05 s`; coverage merges under one mode line; a failed shard fails the run; a pass saves the times; a bad count exits 64 before any test runs; 1 shard (direct or capped) runs 300 long names while 2+ shards enforce the 30,000-char limit; `TERM`, `INT`, and `HUP` exit `143`, `130`, and `129`, stop and wait on all shard PIDs before removing `$work`, and leave no `go-shards.*` work folder or `.cache/go-shards/times.new.*` temp file behind | 2 |
+| TC-224 | Run `scripts/go-shards.sh` with a stand-in `go` and 7 tests: with no times file, with a times file holding bad lines, with sub-0.01 s (`0 S`, `0.01 P` at 2 threads) vs `0.025 S` and `0.05 S` times (`TestGoShardsPlanEveryTestOnce`), with a failing shard, and with shard counts 0, `00`, `x`, and `-1`; with `000001`, `999999`, `1000000`, `9223372036854775808`, and `18446744073709551617` (`TestGoShardsBoundsAndOverflow`); with 8, 2, and 1 cores; with fake `uname` returning `MINGW64_NT-10.0` (12, 10, 8, 4, and 1 cores omitted, 12 cores empty `$4=""`, 12 cores `$4="6"`, and 12 cores `$4="20"` with `LONG_TESTS=12 LONG_W=4`, 19 tests total), `MSYS_NT-10.0`, `CYGWIN_NT-10.0`, `Linux`, exit-1 `uname`, and empty `uname` (`TestGoShardsWindowsCap`, `TestGoShardsUnameFailure`, reusing `shardProcs`); with every shell, `go`, and merge failure branch (`TestGoShardsFailureMessages`, `TestGoShardsMergeFailures`: empty `$1`/`$3`, failing `mktemp`, failing/empty `go test -list`, failing `go list`, `bad timeout`, core-capped and uncapped pattern-too-long, directory `EVENTS`/`COVER`, missing `cov0`, and failing `tail`); with 1 shard (direct and core-capped to 1) and 300 long names (`^(Test\|Fuzz\|Example)`) and 2+ shards at 30,000 and 30,001 characters, capped and not; with the timeouts `20x`, `m`, `0m`, `1h`, `-5s`, `1.5m`, and `1000000m`, and the largest good seconds value, `999999s`; and with the script stopped by `TERM`, `INT`, or `HUP` while its shards run (`TestGoShardsKillStopsShards`) | Every test runs in exactly one shard and the other packages in one more; on Windows (`MINGW*`, `MSYS*`, `CYGWIN*`), when `$4` is omitted or empty, default gate shards cap at 3 (an explicit `$4` still wins up to `max(1, cores - extra)`), 1 core splits sequentially with half timeout (`30s`), and `-parallel` equals `$threads` unconditionally on Windows (`2 × $threads` on non-Windows); failing or empty `uname -s` exits `1` with `SHARD FAIL: cannot detect OS (uname -s failed).` and `fix: install coreutils on PATH, then retry.`; bad or 7+ digit / 64-bit-overflow `SHARDS` exits `64` with `SHARD FAIL: bad shard count.` and `fix: pass a whole number from 1 to 999999 for SHARDS.` before any test runs, while `000001` runs 2 shards and `999999` clamps to 4 runs on 4 cores; every non-`:?` failure and merge branch (including distinct missing `cov0`) exits with its exact §3.1.1 `SHARD FAIL:` and `fix:` line, and empty `$1`/`$3` exit `1` with the Bash `:?` error text from §3.1.1; the 90-second test gets its own shard; the `0.01 s` floor spreads sub-floor tests cleanly without outranking `0.025 s` or `0.05 s`; coverage merges under one mode line; a failed shard fails the run; a pass saves the times; 1 shard (direct or capped) runs 300 long names while 2+ shards enforce the 30,000-char limit; `TERM`, `INT`, and `HUP` exit `143`, `130`, and `129`, stop and wait on all shard PIDs before removing `$work`, and leave no `go-shards.*` work folder or `.cache/go-shards/times.new.*` temp file behind | 2 |
 | TC-225 | `lm-gate needed --paths` on a change of a gate Go file, a doc, and an unknown file; on a CUDA change, an unknown change, and `--full`; repeated flags | Each reviewer lists only its own paths; the other canaries read `*`, while `spec-depth-review` lists every tracked `specs/` file plus every changed path (or `*` when the change list is unknown); builders are absent; the unknown file goes to the security and defect reviewers; a full or fail-closed sweep gives every other reviewer `*`; a repeated flag exits 64 | 2 |
 | TC-226 | Ask the needed skills for single paths across the domain table: rulebooks, specs, `.opencode/`, plugins, CMS plugins, tests, migrations, `third_party/`, gate code, app code, and an unknown name | Each path wakes the reviewers whose domain holds it and no code reviewer reads plain text; gate tooling wakes no app-only reviewer; an unknown name wakes the security and defect reviewers; every skill is reachable | 2 |
 | TC-227 | Ask `scripts/mutate-shard.sh` for every shard of 4 of a package, check that `heavy-mutate.sh` starts the mutation tool under a 6 GiB address-space cap, and replay the mutation tool's own exclude rule (walk the package folder, match each pattern against the path inside it) on each plan; then for more shards than files; then for shards `0`, `00`, `x`, `100`, and one past the count, a package outside the repository, a missing folder, the root package `.`, a folder name with a space or `;`, a count of `1x`, empty values, a folder with no Go file, a file name holding a character outside `A-Za-z0-9_.-` or a space, a long folder whose first file name is not plain, and a stand-in `grep` that fails (exit 2) or reports a bad name (exit 0), both refused, or finds nothing (exit 1, passes and still plans the shard); then the edges `1 1` and `99 99`; then run `scripts/heavy-mutate.sh` with a stand-in `go` and tool, for a good shard, one shard of one, two packages, an empty package list, a shard that owns no file, and a bad shard | Every non-test Go file is kept by exactly one shard and the line totals differ by at most the longest file; a shard that owns no file prints `skip` and mutates nothing; each bad value is refused with exit 64 and no output; the run passes the other shards' files as exclude flags with dots escaped, names each report after its shard and place, passes no exclude flag when one shard owns every file, mutates nothing for an empty list or a `skip`, and stops before the tool runs when the plan fails, so a bad plan never mutates everything | 2 |
@@ -4106,7 +4170,7 @@ receipt records the review run and session IDs so a human can audit it.
 | E-136 | A Tier 2 stamp is forged, copied from another tree, platform, or Go, git, or Bash version, carries a coverage below 95.0%, or the vault key is missing | The check fails and Tier 2 runs in full; a stamp never lowers a gate (TC-221, TC-222) |
 | E-137 | A changed path is in no review domain (an unknown file kind or folder), or is any path other than a plain document (`.md`, `.adoc`, `.txt`) outside every `security-review` scope | `security-review` and `defect-hunting-review` read it, so nothing goes unreviewed (TC-225, TC-226) |
 | E-138 | A commit at or before the receipt-format baseline carries an A1A6 receipt | It is checked by the frozen A1A6 rules; after the baseline, an A1A6 receipt is stale and is signed again (TC-223) |
-| E-139 | A machine has too few cores for every shard and the other packages at once, or a shard's name pattern grows too long for a Windows command line | Shards are capped, the other packages run after the gate shards when two processes do not fit, 1 gate shard (direct or core-capped) uses `^(Test\|Fuzz\|Example)` directly, and with 2 or more shards a pattern over 30,000 characters fails before any test runs, telling you to raise the shard count, or that the cores cap it (TC-224) |
+| E-139 | A machine has too few cores for every shard and the other packages at once, a Windows host (`MINGW*`, `MSYS*`, `CYGWIN*`) runs default shards or explicit `$4` (including `""`, `cores = 8`, `cores = 1` with `extra = 1`, or `$4` above `max(1, cores - extra)`), `SHARDS` has 7+ digits or a 64-bit-overflow value (`1000000`, `9223372036854775808`, `18446744073709551617`), `uname -s` fails or returns empty, `$work/cov0` is missing when merging coverage, or a shard's name pattern grows too long for a Windows command line | Shards are capped to `max(1, cores - extra)` (and Windows defaults with omitted or empty `$4` cap at `3`; `-parallel` equals `$threads` unconditionally on Windows), 7+ digit and 64-bit-overflow `SHARDS` exit `64` before `10#` arithmetic with `fix: pass a whole number from 1 to 999999 for SHARDS.`, failing or empty `uname -s` exits `1` with `SHARD FAIL: cannot detect OS`, missing `$work/cov0` exits `1` pointing to `EVENTS` instead of `COVER` permissions, the other packages run after the gate shards when two processes do not fit, 1 gate shard (direct or core-capped) uses `^(Test\|Fuzz\|Example)` directly, and with 2 or more shards a pattern over 30,000 characters fails before any test runs, telling you to raise the shard count or that the cores cap it with a `fix:` line (TC-224) |
 | E-140 | One mutation run over the whole gate package outgrows the 90-minute heavy job (the 2026-12-14 nightly run was cancelled at 90 minutes; the step had taken 50 minutes before) | The `mutation` job runs 4 shards at once, each on about a quarter of the files, and every shard keeps the 95% thresholds; a shard that fails or times out fails its own job and the report job opens its issue; a plan that cannot be made stops the shard before the tool runs, so no shard silently mutates every file, and a package in the mutation list with no non-test Go file, the root package `.`, or a file name with any character outside `A-Za-z0-9_.-` (a space included), or any answer but a clean one from `grep` while the names are checked (exit 2 when it fails), fails every shard closed rather than being skipped (TC-227). Each shard holds the 95% thresholds on its own share, which is stricter than one package-wide threshold, never looser. Files that cannot build on the runner (such as `_windows.go`) are left out by the tool in every shard, as before. Gremlins v0.8.0 walks the package folder it is given and matches each exclude pattern against the path inside that folder (`a.go`, not `internal/gate/a.go`), so each pattern is the file name after a start or a slash, `(^|/)a\.go$`, which matches `a.go` and also `internal/gate/a.go` but never `xa.go`; a test replays that rule on every shard's plan (the hand-started heavy run 49413202474 on 2026-12-14 showed that module-root patterns matched nothing, so every shard mutated the whole package and ran out of time, issue #20). `heavy-mutate.sh` refuses to start outside GitHub Actions, like the other heavy scripts (TC-134). Known limit: a nested package folder is reached by every shard; `internal/gate` has none, and the next nightly run's reports show each shard's files (checked at release) |
 | E-141 | A mutant turns a loop into one that never ends, or one that grows memory without end (the 2026-12-15 hand-started heavy run 49439355589: shard 2's runner starved and lost its logs twice; shards 1 and 3 had timed-out mutants, which `--fail-on=timed-out` fails; shard 4 passed) | The loops that timed out or ran away (in `hookspath.go`, `hookspath_lex.go`, `rust_attrs.go`, `lints.go`, `build_tools.go`, `build_tools_cfg.go`, and `slug.go`) now move their index only through `range`, iterators, or a compare-only next index, so no single operator change can unbind them (`L-036`, `L-050`); other gate loops that still step by hand (for example `toml_value.go` `member` and `freeze_tools.go`) rely on the cap below and are rewritten when a heavy run shows one timing out; `heavy-mutate.sh` caps each process at 6 GiB of address space (`ulimit -v`), as a backstop: a runaway that reaches the cap crashes its own test, which the tool counts as killed, and the job and its logs survive while the runner's memory holds one capped process per worker (2 workers on the 4-core, 16 GB runner); one that grows slowly may still reach the 2-minute mutant timeout first and fail as timed out, which is why the loops themselves are bounded (TC-227) |
 | E-142 | A package-level constant or variable joins strings or numbers with an operator (the 2026-12-15 hand-started heavy run 49466851144: shard 2 scored 94.52% mutant coverage, and 28 of its 34 uncovered mutants were `+` or `*` signs in such initializers) | Go's coverage never counts a package-level initializer, so the mutation tool reports each operator in one as not covered: a mutant of a text `+` could not compile, and a mutant of a number (such as `2 * time.Hour` to `2 / time.Hour`) would compile but sits where no test's coverage is counted; the gate writes those values with no operator (`cat` for text, a literal with a comment for a duration or a size), so the tool makes no mutant there and every real mutant stays counted (TC-228) |
@@ -4648,6 +4712,13 @@ Then the suppression, deletion, or unpinned config edit is refused at
 its path and line (REQ-00-159, REQ-00-160, REQ-00-161, TC-259, TC-260,
 TC-261, TC-262, E-170, E-171, E-172).
 
+**BDD-67: Windows caps default Go shards and sets parallel equal to threads.**
+Given a 12-core or 10-core host with packages outside `internal/gate` (`extra = 1`) running `scripts/go-shards.sh`,
+When the optional fourth `SHARDS` argument is omitted or empty,
+Then on Windows default gate shards cap at 3 (`4` runs total, `threads`/`par` = `3/3` on 12 cores and `2/2` on 10 cores), while on non-Windows (for example Linux) default gate shards stay `min(max(1, floor(cores / 2) - 1), cap)` (`5` gate shards, `6` runs total, `threads`/`par` = `2/4` on 12 cores).
+When an explicit fourth `SHARDS` argument such as `6` is supplied on 12-core Windows,
+Then gate shards are `min(6, cap) = 6` (`7` runs total) and `-parallel` stays equal to `$threads` (`1/1`) unconditionally (REQ-00-131, TC-224).
+
 ## 7. Clean-room implementation notes
 
 - The gate rules are derived from the owner's instructions and the old
@@ -5134,6 +5205,10 @@ Cheriton 1989 (leases), Baker 1995 (finding duplication), and Broder
 | SRC-00-384 | doc | `https://spec.commonmark.org/0.31.2/#fenced-code-blocks` | REQ-00-164, REQ-00-165, REQ-00-166, REQ-00-168 | CommonMark fenced code blocks: a run of three or more backticks or tildes opens a block, a backtick opener's info string holds no backtick, and only a run of the same character at least as long with nothing after it closes the block |
 | SRC-00-385 | paper | doi:10.1109/SEQUEN.1997.666900 | REQ-00-051 | Andrei Z. Broder (Compression and Complexity of Sequences 1997) defines shingling resemblance as the Jaccard overlap of k-gram sets, which backs our 5-gram overlap check with a chosen 0.9 policy cutoff |
 | SRC-00-386 | doc | `https://learn.microsoft.com/en-us/windows/win32/fileio/naming-a-file` | REQ-00-144 | Windows drive-letter, colon, and separator naming rules parsed by drivePath to reject absolute drive paths |
+| SRC-00-387 | decision | docs/adr/0027-scoped-workflow-windows-caps-and-clone-ban.md | REQ-00-131 | Owner approval on 2026-12-18 for the Windows default 3-shard cap, unconditional `-parallel=$threads`, and fail-closed `uname -s` detection |
+| SRC-00-388 | doc | `https://www.gnu.org/software/coreutils/manual/html_node/uname-invocation.html` | REQ-00-131 | GNU coreutils `uname -s` specification defining kernel-name printing and non-zero exit status on failure |
+| SRC-00-389 | doc | `https://cygwin.com/git/?p=newlib-cygwin.git;a=blob_plain;f=winsup/cygwin/uname.cc;hb=HEAD` | REQ-00-131 | Cygwin upstream `winsup/cygwin/uname.cc` source showing `uname -s` formats `name->sysname` with prefix `CYGWIN_` |
+| SRC-00-390 | doc | `https://raw.githubusercontent.com/msys2/msys2-runtime/msys2-3.6.12/winsup/cygwin/uname.cc` | REQ-00-131 | MSYS2 `msys2-runtime` (`msys2-3.6.12`) `winsup/cygwin/uname.cc` source showing `get_sysname()` maps `MSYSTEM` to `MSYS`, `CYGWIN`, `MINGW32`, or `MINGW64` before `uname_x` formats `%s_%s-%u` |
 
 ## 8. Requirement IDs and trace
 
@@ -5267,7 +5342,7 @@ Cheriton 1989 (leases), Baker 1995 (finding duplication), and Broder
 | REQ-00-126 | No candidate code runs on the developer PC before the 52-skill PASS and the owner's written yes: no build, test, resolver, hook, or tool config from it; `lm-gate check --no-compile` starts only Git plumbing; a fork may never change a gate-pinned path, and a changed agent or tool config, risky attribute, or hook token is refused | TC-152, TC-202, TC-203, TC-205, TC-218 | E-91, E-128, E-130 |
 | REQ-00-127 | Before adopt, an untrusted candidate is read only from Git objects in a bare scratch repository under `{CACHE_ROOT}/untrusted/`, twice and byte-identical, without filters; it is never checked out or archived, the working tree is never used as a fallback, and an unsafe name, link, submodule, or tracked cache is refused | TC-204, TC-206, TC-207, TC-208 | E-128 |
 | REQ-00-130 | `lm-gate check --no-compile` exit 0 means "pre-review clean" and is never a receipt pass; its report lists every skipped and deferred check, and no receipt is read or written | TC-209 | E-77 |
-| REQ-00-131 | Tier 2 and the CI `test` job run the Go tests as balanced parallel shards (`scripts/go-shards.sh`), with no CPU overcommit; times only move tests between shards, and `lm-gate gotest` still refuses a failed, skipped, or missing test | TC-224, TC-221 | E-134, E-135, E-139 |
+| REQ-00-131 | Tier 2 and the CI `test` job run the Go tests as balanced parallel shards (`scripts/go-shards.sh`), with no CPU overcommit; `uname -s` detection fails closed, `SHARDS` accepts only 1 to 6 base-10 digits (`1..999999`) before `10#` arithmetic, on Windows default gate shards cap at 3 when `$4` is omitted or empty (an explicit `$4` still wins up to `max(1, cores - extra)`), and `-parallel` equals `$threads` unconditionally (`2 × $threads` on non-Windows, for example Linux); times only move tests between shards, and `lm-gate gotest` still refuses a failed, skipped, or missing test | TC-224, TC-221 | E-134, E-135, E-139 |
 | REQ-00-132 | A full Tier 2 pass writes a vault-key-signed stamp for the tree, the coverage, and the context of §3.1.1 (platform and Go, git, and Bash versions); a valid stamp ends a later Tier 2 on the same tree at once, and any other state runs it in full | TC-221, TC-222 | E-136 |
 | REQ-00-133 | Gate A1A9 wakes each reviewer only for changed paths in its own domain, gives each reviewer its own paths (`lm-gate needed --paths`, `needed-paths.txt`) except `spec-depth-review`, which always lists every tracked `specs/` file plus every changed path; sends a path in no domain to the security and defect reviewers; keeps the frozen A1A8, A1A7, and A1A6 rules for their receipts at or before the baseline; and the review pack always holds every tracked `specs/` file in the whole-tree `files/` export and `specs-files.txt` | TC-223, TC-225, TC-226, TC-268 | E-137, E-138, E-178 |
 | REQ-00-134 | Every long step, on the developer PC, on GitHub, and in an agent's background shell, can run under `scripts/watch-run.sh` with a hard limit under its outer stop and an idle limit above its longest normal silence; a hit limit stops the whole process tree and fails with a plain-English line, never silently; agents start every long background shell command through it, and the 3/6/10-minute watchdog of rulebook section 14.1 covers every background task (shell commands, workflow runs, and CI watches), not only subagents; and no agent cancels a heavy run by hand (§3.9.1, a Tier 0 review-process rule) | TC-229 | E-110, E-143 |
